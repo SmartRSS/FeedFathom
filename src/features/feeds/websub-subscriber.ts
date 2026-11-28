@@ -58,8 +58,8 @@ export class WebSubSubscriber {
     const subscriptions =
       await this.websubStateService.getWebSubSubscriptionsNeedingRenewal();
     await Promise.all(
-      subscriptions.map(
-        async (subscription) => await this.request(publicOrigin, subscription),
+      subscriptions.map((subscription) =>
+        this.request(publicOrigin, subscription),
       ),
     );
   }

@@ -63,13 +63,6 @@ export function hasHeaderWebSubHub(headers: Headers): boolean {
   return parseLinkHeaderRels(headers.get("link") ?? "").has("hub");
 }
 
-function bodyLinkRels(
-  body: ReadonlyMap<string, string> | string,
-): ReadonlyMap<string, string> | undefined {
-  if (typeof body !== "string") return body;
-  return relAttributePattern.test(body) ? scanFeedBodyRels(body) : undefined;
-}
-
 export function discoverWebSub(
   headers: Headers,
   body: ReadonlyMap<string, string> | string,
@@ -77,10 +70,11 @@ export function discoverWebSub(
   jsonFeedHubUrl?: string,
 ): WebSubDiscovery | undefined {
   const headerRels = parseLinkHeaderRels(headers.get("link") ?? "");
-  const bodyRels =
-    headerRels.has("hub") && headerRels.has("self")
-      ? undefined
-      : bodyLinkRels(body);
+  let bodyRels: ReadonlyMap<string, string> | undefined;
+  if (!headerRels.has("hub") || !headerRels.has("self")) {
+    if (typeof body !== "string") bodyRels = body;
+    else if (relAttributePattern.test(body)) bodyRels = scanFeedBodyRels(body);
+  }
 
   const hubUrl =
     headerRels.get("hub") ?? bodyRels?.get("hub") ?? jsonFeedHubUrl;

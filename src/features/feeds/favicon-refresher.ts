@@ -10,9 +10,9 @@ import type { SourcesDataService } from "#features/feeds/source-data-service.ts"
 import {
   imageDimensions,
   isBetterFavicon,
+  normalizeFavicon,
   targetFaviconSize,
 } from "#features/feeds/favicon-selection.ts";
-import { normalizeFavicon } from "#features/feeds/favicon-normalization.ts";
 import {
   finishedJobRetention,
   JobDeferral,
