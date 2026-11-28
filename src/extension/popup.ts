@@ -1,7 +1,6 @@
 import type { FeedData } from "#shared/scanners/feed-data-type.ts";
-import { openTarget } from "./instance.ts";
 import { isListFeedsMessage, scanRequestMessage } from "./messages.ts";
-import { readFoundFeeds } from "./settings.ts";
+import { openTarget, readFoundFeeds } from "./settings.ts";
 import type { OpenTarget } from "./url-helpers.ts";
 
 const openAndClose = async (target: OpenTarget): Promise<void> => {

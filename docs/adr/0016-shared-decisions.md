@@ -93,7 +93,7 @@ The in-document declaration (XML prolog, HTML `<meta>`) is ASCII-compatible, so 
 
 ### Both scanner extractors take the first match of each single-valued selector
 
-**Where:** `src/shared/scanners/scanner-page.ts`, `scannerSelectors`; `src/extension/document-scanner.ts`; `src/features/feeds/html-scanner.ts`
+**Where:** `src/shared/scanners/scanner-page.ts`, `scannerSelectors`; `src/extension/content-script.ts`, `scannerPage()`; `src/features/feeds/html-scanner.ts`
 
 The extension's extractor over the live Document and the server's HTMLRewriter pass both build a `ScannerPage` from this table, and both take the first match of each single-valued selector. An extractor that took a different match would make discovery in the extension and on the server disagree.
 

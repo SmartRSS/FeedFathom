@@ -1,6 +1,19 @@
-import { pingInstance } from "./instance.ts";
-import { clearInstance, readSettings, writeSettings } from "./settings.ts";
+import {
+  clearInstance,
+  pingInstance,
+  readSettings,
+  writeSettings,
+} from "./settings.ts";
 import { canonicalizeInstance } from "./url-helpers.ts";
+
+const rejectionMessage =
+  "Enter the full address of your FeedFathom instance, such as " +
+  "https://feeds.example.com. Plain http:// is accepted only for localhost.";
+
+const toggles = [
+  ["#show-badge", "showBadge"],
+  ["#show-openrss", "showOpenRss"],
+] as const;
 
 void (async () => {
   const instanceInput = document.querySelector("#instance");
@@ -8,20 +21,20 @@ void (async () => {
     return;
   }
   const instanceError = document.querySelector("#instance-error");
+  const connectionStatus = document.querySelector("#connection-status");
+  const testButton = document.querySelector("#test-connection");
 
   let displayedValue = "";
-
-  const rejectionMessage =
-    "Enter the full address of your FeedFathom instance, such as " +
-    "https://feeds.example.com. Plain http:// is accepted only for localhost.";
+  const showValue = (value: string) => {
+    displayedValue = value;
+    instanceInput.value = value;
+  };
   const showError = (message: string) => {
     if (instanceError) instanceError.textContent = message;
   };
-  const connectionStatus = document.querySelector("#connection-status");
   const showStatus = (message: string) => {
     if (connectionStatus) connectionStatus.textContent = message;
   };
-  const testButton = document.querySelector("#test-connection");
 
   testButton?.addEventListener("click", () => {
     void (async () => {
@@ -61,8 +74,7 @@ void (async () => {
       const value = instanceInput.value;
       if (value.trim() === "") {
         await clearInstance();
-        displayedValue = "";
-        instanceInput.value = displayedValue;
+        showValue("");
         return;
       }
 
@@ -74,31 +86,21 @@ void (async () => {
       }
 
       await writeSettings({ instance: canonicalInstance });
-      displayedValue = canonicalInstance;
-      instanceInput.value = displayedValue;
+      showValue(canonicalInstance);
     })();
   });
 
-  const badgeToggle = document.querySelector("#show-badge");
-  if (badgeToggle instanceof HTMLInputElement) {
-    badgeToggle.addEventListener("change", () => {
-      void writeSettings({ showBadge: badgeToggle.checked });
+  const toggleInputs = toggles.flatMap(([selector, key]) => {
+    const input = document.querySelector(selector);
+    if (!(input instanceof HTMLInputElement)) return [];
+    input.addEventListener("change", () => {
+      void writeSettings({ [key]: input.checked });
     });
-  }
-
-  const openRssToggle = document.querySelector("#show-openrss");
-  if (openRssToggle instanceof HTMLInputElement) {
-    openRssToggle.addEventListener("change", () => {
-      void writeSettings({ showOpenRss: openRssToggle.checked });
-    });
-  }
+    return [{ input, key }];
+  });
 
   const settings = await readSettings();
   const storedValue = settings.instance ?? "";
-  displayedValue = canonicalizeInstance(storedValue) ?? storedValue;
-  instanceInput.value = displayedValue;
-  if (badgeToggle instanceof HTMLInputElement)
-    badgeToggle.checked = settings.showBadge;
-  if (openRssToggle instanceof HTMLInputElement)
-    openRssToggle.checked = settings.showOpenRss;
+  showValue(canonicalizeInstance(storedValue) ?? storedValue);
+  for (const { input, key } of toggleInputs) input.checked = settings[key];
 })();

@@ -241,7 +241,7 @@ Anything that needs a unit test has to come out of the component first.
   advertises. Runs both in the worker and inside the extension content script,
   which is why the scanners live in `shared`. Each side builds the page the
   scanners read with its own extractor from one selector table: the
-  extension from the live `Document` in `extension/document-scanner.ts`, the
+  extension from the live `Document` in `extension/content-script.ts`, the
   worker with Bun's `HTMLRewriter` in `features/feeds/html-scanner.ts`. The OpenRSS fallback is not a
   scanner: it sends the page address to a third party, so each caller decides
   whether to offer it.

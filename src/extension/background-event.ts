@@ -1,8 +1,7 @@
 import { isReaderRequest, type ReaderResponse } from "#shared/reader-bridge.ts";
 import { badgeColor, formatBadgeCount } from "./badge.ts";
-import { contextMenuOperations } from "./context-menu.ts";
-import { getInstanceUrl, openTarget } from "./instance.ts";
 import {
+  contextMenuOperations,
   createMenuSync,
   newsletterMenuId,
   subscribeMenuId,
@@ -12,15 +11,12 @@ import { isListFeedsMessage, isVisibilityLostMessage } from "./messages.ts";
 import { handleReaderRequest } from "./reader-fetch.ts";
 import {
   forgetFoundFeeds,
+  getInstanceUrl,
   onBadgeTurnedOff,
+  openTarget,
   readSettings,
   storeFoundFeeds,
 } from "./settings.ts";
-
-const hasContextMenus = Boolean(chrome.contextMenus);
-if (!hasContextMenus) {
-  void chrome.action.setPopup({ popup: "popup.html" });
-}
 
 const setTabBadge = (tabId: number, feedsFound: number): void => {
   void chrome.action.setBadgeText({
@@ -45,14 +41,12 @@ onBadgeTurnedOff(() => {
   })();
 });
 
-const menuSync = hasContextMenus
-  ? createMenuSync(
-      contextMenuOperations(chrome.contextMenus, chrome.runtime),
-      timerSchedule,
-    )
-  : undefined;
-
-if (hasContextMenus) {
+let menuSync: ReturnType<typeof createMenuSync> | undefined;
+if (chrome.contextMenus) {
+  menuSync = createMenuSync(
+    contextMenuOperations(chrome.contextMenus, chrome.runtime),
+    timerSchedule,
+  );
   chrome.contextMenus.onClicked.addListener((info) => {
     if (info.menuItemId === subscribeMenuId) return;
     if (info.menuItemId === newsletterMenuId) {
@@ -61,6 +55,8 @@ if (hasContextMenus) {
     }
     void openTarget({ feedUrl: String(info.menuItemId) });
   });
+} else {
+  void chrome.action.setPopup({ popup: "popup.html" });
 }
 
 const projectReaderSender = (sender: chrome.runtime.MessageSender) => ({
