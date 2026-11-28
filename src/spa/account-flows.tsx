@@ -26,35 +26,38 @@ import { PasswordInput } from "./password-input.tsx";
 import { type AccountField, accountFieldErrors } from "./account-validation.ts";
 import { forgetAccountData } from "./sw-protocol.ts";
 import { AppLink } from "./page-toolbar.tsx";
+import { navigate } from "./shell.ts";
 
 type FieldErrors = Partial<Record<AccountField, string>>;
 
-async function submitForm(
-  event: SubmitEvent & { currentTarget: HTMLFormElement },
-  form: {
-    fallback: string;
-    send(): Promise<void>;
-    setErrors(errors: FieldErrors): void;
-    setMessage(message: string): void;
-    values: FieldErrors;
-  },
-) {
-  event.preventDefault();
-  form.setMessage("");
-  const errors = accountFieldErrors(form.values);
-  form.setErrors(errors);
-  if (Object.keys(errors).length > 0) {
-    const element = event.currentTarget;
-    queueMicrotask(() =>
-      element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
-    );
-    return;
+function createAccountForm(form: {
+  fallback: string;
+  send(): Promise<void>;
+  values(): FieldErrors;
+}) {
+  const [message, setMessage] = createSignal("");
+  const [errors, setErrors] = createSignal<FieldErrors>({});
+  async function submit(
+    event: SubmitEvent & { currentTarget: HTMLFormElement },
+  ) {
+    event.preventDefault();
+    setMessage("");
+    const found = accountFieldErrors(form.values());
+    setErrors(found);
+    if (Object.keys(found).length > 0) {
+      const element = event.currentTarget;
+      queueMicrotask(() =>
+        element.querySelector<HTMLElement>('[aria-invalid="true"]')?.focus(),
+      );
+      return;
+    }
+    try {
+      await form.send();
+    } catch (cause) {
+      setMessage(messageOf(cause, form.fallback));
+    }
   }
-  try {
-    await form.send();
-  } catch (cause) {
-    form.setMessage(messageOf(cause, form.fallback));
-  }
+  return { errors, message, setMessage, submit };
 }
 
 function FieldError(props: { id: string; message: string | undefined }) {
@@ -69,11 +72,9 @@ function FieldError(props: { id: string; message: string | undefined }) {
   );
 }
 
-export function Login(props: { navigate(to: string): void; next: string }) {
+export function Login(props: { next: string }) {
   const [email, setEmail] = createSignal("");
   const [password, setPassword] = createSignal("");
-  const [error, setError] = createSignal("");
-  const [errors, setErrors] = createSignal<FieldErrors>({});
   const [resetEnabled, setResetEnabled] = createSignal(false);
   onSettled(() => void loadResetEnabled());
   async function loadResetEnabled() {
@@ -85,23 +86,24 @@ export function Login(props: { navigate(to: string): void; next: string }) {
       setResetEnabled(false);
     }
   }
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) =>
-    submitForm(event, {
-      fallback: "Could not sign in.",
-      async send() {
-        await api("/login", successResponse, {
-          json: { email: email(), password: password() },
-          method: "POST",
-          request: loginRequest,
-        });
-        forgetAccount();
-        await forgetAccountData(false);
-        props.navigate(props.next);
-      },
-      setErrors,
-      setMessage: setError,
-      values: { email: email(), password: password() },
-    });
+  const {
+    errors,
+    message: error,
+    submit,
+  } = createAccountForm({
+    fallback: "Could not sign in.",
+    async send() {
+      await api("/login", successResponse, {
+        json: { email: email(), password: password() },
+        method: "POST",
+        request: loginRequest,
+      });
+      forgetAccount();
+      await forgetAccountData(false);
+      navigate(props.next);
+    },
+    values: () => ({ email: email(), password: password() }),
+  });
   return (
     <main>
       <form class="account-form" novalidate onSubmit={submit}>
@@ -141,19 +143,15 @@ export function Login(props: { navigate(to: string): void; next: string }) {
         </Show>
         <button class="button-primary">Login</button>
         <Show when={resetEnabled()}>
-          <AppLink href="/password-reset" navigate={props.navigate}>
-            Forgot your password?
-          </AppLink>
+          <AppLink href="/password-reset">Forgot your password?</AppLink>
         </Show>
-        <AppLink href={registerPath(props.next)} navigate={props.navigate}>
-          Register instead
-        </AppLink>
+        <AppLink href={registerPath(props.next)}>Register instead</AppLink>
       </form>
     </main>
   );
 }
 
-export function Register(props: { navigate(to: string): void; next: string }) {
+export function Register(props: { next: string }) {
   let turnstileContainer!: HTMLDivElement;
   let turnstileScript: HTMLScriptElement | undefined;
   let turnstileLoaded: (() => void) | undefined;
@@ -165,8 +163,6 @@ export function Register(props: { navigate(to: string): void; next: string }) {
   const [password, setPassword] = createSignal("");
   const [confirm, setConfirm] = createSignal("");
   const [turnstileToken, setTurnstileToken] = createSignal("");
-  const [message, setMessage] = createSignal("");
-  const [errors, setErrors] = createSignal<FieldErrors>({});
   const [registered, setRegistered] = createSignal(false);
 
   function renderTurnstile(sitekey: string) {
@@ -224,37 +220,34 @@ export function Register(props: { navigate(to: string): void; next: string }) {
       turnstileScript?.removeEventListener("load", turnstileLoaded);
   });
 
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) =>
-    submitForm(event, {
-      fallback: "Could not register.",
-      async send() {
-        const sitekey = registration()?.turnstileSiteKey;
-        if (sitekey && !turnstileToken()) {
-          setMessage("Please complete the CAPTCHA before submitting.");
-          return;
-        }
-        await api("/register", successResponse, {
-          json: {
-            email: email(),
-            password: password(),
-            passwordConfirm: confirm(),
-            username: username(),
-            ...(sitekey ? { "cf-turnstile-response": turnstileToken() } : {}),
-          },
-          method: "POST",
-          request: registerRequest,
-        });
-        setRegistered(true);
-      },
-      setErrors,
-      setMessage,
-      values: {
-        confirm: confirm(),
-        email: email(),
-        password: password(),
-        username: username(),
-      },
-    });
+  const { errors, message, setMessage, submit } = createAccountForm({
+    fallback: "Could not register.",
+    async send() {
+      const sitekey = registration()?.turnstileSiteKey;
+      if (sitekey && !turnstileToken()) {
+        setMessage("Please complete the CAPTCHA before submitting.");
+        return;
+      }
+      await api("/register", successResponse, {
+        json: {
+          email: email(),
+          password: password(),
+          passwordConfirm: confirm(),
+          username: username(),
+          ...(sitekey ? { "cf-turnstile-response": turnstileToken() } : {}),
+        },
+        method: "POST",
+        request: registerRequest,
+      });
+      setRegistered(true);
+    },
+    values: () => ({
+      confirm: confirm(),
+      email: email(),
+      password: password(),
+      username: username(),
+    }),
+  });
   return (
     <main>
       <Switch>
@@ -264,12 +257,12 @@ export function Register(props: { navigate(to: string): void; next: string }) {
         <Match when={registration() === null}>
           <h1>Register</h1>
           <p role="alert">{message()}</p>
-          <LoginLink navigate={props.navigate} next={props.next} />
+          <LoginLink next={props.next} />
         </Match>
         <Match when={registration()?.registrationStatus === "DISABLED"}>
           <h1>Registration unavailable</h1>
           <p>New user registrations are currently not being accepted.</p>
-          <LoginLink navigate={props.navigate} next={props.next} />
+          <LoginLink next={props.next} />
         </Match>
         <Match when={registered()}>
           <section class="account-result">
@@ -282,7 +275,7 @@ export function Register(props: { navigate(to: string): void; next: string }) {
               No email? Check your spam folder. If it failed to send or the link
               expired, register again with the same address for a new one.
             </p>
-            <LoginLink navigate={props.navigate} next={props.next} />
+            <LoginLink next={props.next} />
           </section>
         </Match>
         <Match when={registration()}>
@@ -346,7 +339,7 @@ export function Register(props: { navigate(to: string): void; next: string }) {
                 {(text) => <p role="alert">{text()}</p>}
               </Show>
               <button class="button-primary">Register</button>
-              <LoginLink navigate={props.navigate} next={props.next} />
+              <LoginLink next={props.next} />
             </form>
           )}
         </Match>
@@ -355,17 +348,13 @@ export function Register(props: { navigate(to: string): void; next: string }) {
   );
 }
 
-function LoginLink(props: { navigate(to: string): void; next?: string }) {
+function LoginLink(props: { next?: string }) {
   const path = () =>
     props.next === undefined ? "/login" : loginPath(props.next);
-  return (
-    <AppLink href={path()} navigate={props.navigate}>
-      Login
-    </AppLink>
-  );
+  return <AppLink href={path()}>Login</AppLink>;
 }
 
-export function Activate(props: { token: string; navigate(to: string): void }) {
+export function Activate(props: { token: string }) {
   const [result, setResult] = createSignal<"idle" | "success" | "error">(
     "idle",
   );
@@ -408,33 +397,27 @@ export function Activate(props: { token: string; navigate(to: string): void }) {
             <button class="button-primary">Activate account</button>
           </form>
         </Show>
-        <LoginLink navigate={props.navigate} />
+        <LoginLink />
       </section>
     </main>
   );
 }
 
-export function PasswordReset(props: { navigate(to: string): void }) {
+export function PasswordReset() {
   const [email, setEmail] = createSignal("");
   const [sent, setSent] = createSignal(false);
-  const [message, setMessage] = createSignal("");
-  const [errors, setErrors] = createSignal<FieldErrors>({});
-
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) =>
-    submitForm(event, {
-      fallback: "Could not send the email.",
-      async send() {
-        await api("/password-reset", successResponse, {
-          json: { email: email() },
-          method: "POST",
-          request: passwordResetRequest,
-        });
-        setSent(true);
-      },
-      setErrors,
-      setMessage,
-      values: { email: email() },
-    });
+  const { errors, message, submit } = createAccountForm({
+    fallback: "Could not send the email.",
+    async send() {
+      await api("/password-reset", successResponse, {
+        json: { email: email() },
+        method: "POST",
+        request: passwordResetRequest,
+      });
+      setSent(true);
+    },
+    values: () => ({ email: email() }),
+  });
 
   return (
     <main>
@@ -447,7 +430,7 @@ export function PasswordReset(props: { navigate(to: string): void }) {
               If that address has an account here, a reset link is on its way.
               The link is good for {passwordResetLifetime.words}.
             </p>
-            <LoginLink navigate={props.navigate} />
+            <LoginLink />
           </section>
         }
       >
@@ -470,42 +453,33 @@ export function PasswordReset(props: { navigate(to: string): void }) {
           <FieldError id="reset-email-error" message={errors().email} />
           <Show when={message()}>{(text) => <p role="alert">{text()}</p>}</Show>
           <button class="button-primary">Send reset link</button>
-          <LoginLink navigate={props.navigate} />
+          <LoginLink />
         </form>
       </Show>
     </main>
   );
 }
 
-export function PasswordResetConfirm(props: {
-  navigate(to: string): void;
-  token: string;
-}) {
+export function PasswordResetConfirm(props: { token: string }) {
   const [password, setPassword] = createSignal("");
   const [confirm, setConfirm] = createSignal("");
   const [done, setDone] = createSignal(false);
-  const [message, setMessage] = createSignal("");
-  const [errors, setErrors] = createSignal<FieldErrors>({});
-
-  const submit = (event: SubmitEvent & { currentTarget: HTMLFormElement }) =>
-    submitForm(event, {
-      fallback: "Could not reset the password.",
-      async send() {
-        await api("/password-reset/confirm", successResponse, {
-          json: {
-            password1: password(),
-            password2: confirm(),
-            token: props.token,
-          },
-          method: "POST",
-          request: passwordResetConfirmRequest,
-        });
-        setDone(true);
-      },
-      setErrors,
-      setMessage,
-      values: { confirm: confirm(), password: password() },
-    });
+  const { errors, message, submit } = createAccountForm({
+    fallback: "Could not reset the password.",
+    async send() {
+      await api("/password-reset/confirm", successResponse, {
+        json: {
+          password1: password(),
+          password2: confirm(),
+          token: props.token,
+        },
+        method: "POST",
+        request: passwordResetConfirmRequest,
+      });
+      setDone(true);
+    },
+    values: () => ({ confirm: confirm(), password: password() }),
+  });
 
   return (
     <main>
@@ -518,7 +492,7 @@ export function PasswordResetConfirm(props: {
               Your password has been changed, and every other session has been
               signed out.
             </p>
-            <LoginLink navigate={props.navigate} />
+            <LoginLink />
           </section>
         }
       >
@@ -540,7 +514,7 @@ export function PasswordResetConfirm(props: {
           />
           <Show when={message()}>{(text) => <p role="alert">{text()}</p>}</Show>
           <button class="button-primary">Set new password</button>
-          <LoginLink navigate={props.navigate} />
+          <LoginLink />
         </form>
       </Show>
     </main>

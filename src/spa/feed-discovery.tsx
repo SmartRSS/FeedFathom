@@ -26,7 +26,7 @@ import {
 } from "#shared/contracts/requests.ts";
 import { isEmailAddress, isWebUrl } from "#shared/validation/address-shape.ts";
 import { previewPath, previewPathname } from "#shared/contracts/spa-routes.ts";
-import { readerHidden, type DashboardPane } from "./panes.ts";
+import { readerHidden } from "./panes.ts";
 import { Enclosures } from "./enclosures.tsx";
 import { api, ApiError, failureDetails, messageOf } from "./api.ts";
 import { ArticleMarkup } from "./article-markup.tsx";
@@ -39,10 +39,10 @@ import {
 import { formatDate } from "./format-date.ts";
 import { ReaderHeader } from "./reader-header.tsx";
 import { BackButton } from "./page-toolbar.tsx";
+import { focusPane, handleUnauthorized, pane } from "./shell.ts";
 
 export function FeedDiscovery(props: {
   admin: boolean;
-  backPane(): void;
   close(): void;
   editing?:
     | {
@@ -53,13 +53,10 @@ export function FeedDiscovery(props: {
         xmlUrl: string;
       }
     | undefined;
-  focusPane(next: DashboardPane): void;
-  handleUnauthorized(cause: unknown): boolean;
   initialFeedUrl?: string | undefined;
   initialFolder?: string | undefined;
   initialNewsletter?: boolean;
   mailDomain: string | undefined;
-  pane(): DashboardPane;
   saved(sourceId: number): void;
 }) {
   const [link, setLink] = createSignal(
@@ -78,15 +75,15 @@ export function FeedDiscovery(props: {
   const [articles, setArticles] = createSignal<PreviewArticle[]>([]);
   const [truncated, setTruncated] = createSignal(false);
   const [selectedIndex, setSelectedIndex] = createSignal<number>();
-  const [loading, setLoading] = createSignal(false);
   const [progress, setProgress] = createSignal("");
+  const loading = () => Boolean(progress());
   const [message, setMessage] = createSignal("");
   const [previewError, setPreviewError] = createSignal("");
   const [previewDetails, setPreviewDetails] =
     createSignal<ReturnType<typeof failureDetails>>();
   const [startupMessage, setStartupMessage] = createSignal("");
   const reportError = (cause: unknown, fallback: string) => {
-    if (props.handleUnauthorized(cause)) return;
+    if (handleUnauthorized(cause)) return;
     setMessage(messageOf(cause, fallback));
   };
   const selectedArticle = () => {
@@ -123,7 +120,7 @@ export function FeedDiscovery(props: {
           (props.editing ? props.editing.parentUid : props.initialFolder) ?? "",
         );
       } catch (cause) {
-        if (disposed || props.handleUnauthorized(cause)) return;
+        if (disposed || handleUnauthorized(cause)) return;
         setStartupMessage(messageOf(cause, "Could not load your folders."));
       }
     })();
@@ -155,7 +152,6 @@ export function FeedDiscovery(props: {
     }
     if (!websiteIsValid()) return;
     const signal = startRequest();
-    setLoading(true);
     setProgress("Finding feeds…");
     try {
       const found = await api(
@@ -169,16 +165,12 @@ export function FeedDiscovery(props: {
     } catch (cause) {
       if (!signal.aborted) reportError(cause, "Could not look for feeds.");
     } finally {
-      if (!signal.aborted) {
-        setLoading(false);
-        setProgress("");
-      }
+      if (!signal.aborted) setProgress("");
     }
   }
 
   async function preview(url = feedUrl()) {
     const signal = startRequest();
-    setLoading(true);
     setProgress("Loading preview…");
     setArticles([]);
     setTruncated(false);
@@ -202,17 +194,14 @@ export function FeedDiscovery(props: {
       );
       setFeeds([]);
       setMessage("");
-      props.focusPane("articles");
+      focusPane("articles");
     } catch (cause) {
-      if (signal.aborted || props.handleUnauthorized(cause)) return;
+      if (signal.aborted || handleUnauthorized(cause)) return;
       setPreviewDetails(failureDetails(cause));
       setPreviewError(messageOf(cause, "Could not load this feed."));
-      props.focusPane("sources");
+      focusPane("sources");
     } finally {
-      if (!signal.aborted) {
-        setLoading(false);
-        setProgress("");
-      }
+      if (!signal.aborted) setProgress("");
     }
   }
 
@@ -221,7 +210,7 @@ export function FeedDiscovery(props: {
       return;
     event.preventDefault();
     setSelectedIndex(index);
-    props.focusPane("reader");
+    focusPane("reader");
   }
 
   function mintNewsletterAddress(domain: string) {
@@ -245,7 +234,7 @@ export function FeedDiscovery(props: {
       });
       return true;
     } catch (cause) {
-      return disposed || props.handleUnauthorized(cause);
+      return disposed || handleUnauthorized(cause);
     }
   }
 
@@ -277,7 +266,6 @@ export function FeedDiscovery(props: {
   async function submit(event: Event) {
     event.preventDefault();
     const editing = props.editing;
-    setLoading(true);
     setProgress(editing ? "Saving…" : "Subscribing…");
     try {
       const result = editing
@@ -312,7 +300,6 @@ export function FeedDiscovery(props: {
         editing ? "Could not save changes" : "Could not subscribe",
       );
     } finally {
-      setLoading(false);
       setProgress("");
     }
   }
@@ -332,12 +319,12 @@ export function FeedDiscovery(props: {
           "dashboard-pane sources-pane",
           {
             "discovery-wide": !articles().length,
-            "focused-pane": props.pane() === "sources",
+            "focused-pane": pane() === "sources",
           },
         ]}
       >
         <div class="toolbar">
-          <BackButton always backPane={props.close} />
+          <BackButton always onClick={props.close} />
           <h2 class="toolbar-title">
             {props.editing ? "Edit feed" : "Discover feed"}
           </h2>
@@ -513,11 +500,11 @@ export function FeedDiscovery(props: {
           aria-label="Preview articles"
           class={[
             "dashboard-pane articles-pane",
-            { "focused-pane": props.pane() === "articles" },
+            { "focused-pane": pane() === "articles" },
           ]}
         >
           <div class="toolbar">
-            <BackButton backPane={props.backPane} />
+            <BackButton />
             <strong>{title() || "Preview"}</strong>
             <span />
           </div>
@@ -562,11 +549,11 @@ export function FeedDiscovery(props: {
         aria-label="Preview reader"
         class={[
           "dashboard-pane reader-pane",
-          { "focused-pane": props.pane() === "reader" },
+          { "focused-pane": pane() === "reader" },
         ]}
       >
         <div class="toolbar">
-          <BackButton backPane={props.backPane} />
+          <BackButton />
           <span />
         </div>
         <div class="reader">

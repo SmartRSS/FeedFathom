@@ -15,6 +15,7 @@ import { api, ApiError, messageOf } from "./api.ts";
 import { confirmDialog, promptDialog } from "./dialog.tsx";
 import { formatDate } from "./format-date.ts";
 import { AppLink, PageToolbar } from "./page-toolbar.tsx";
+import { handleUnauthorized } from "./shell.ts";
 
 function Timestamp(props: { iso: string | null }) {
   return (
@@ -58,10 +59,7 @@ const FETCH_TRIGGER_LABELS: Record<
   "websub-push": "WebSub push",
 };
 
-export function Admin(props: {
-  handleUnauthorized(cause: unknown): boolean;
-  navigate(to: string): void;
-}) {
+export function Admin() {
   const [sources, setSources] = createSignal<AdminSource[]>([]);
   const [message, setMessage] = createSignal("");
   const [forbidden, setForbidden] = createSignal(false);
@@ -74,7 +72,7 @@ export function Admin(props: {
       setMessage("");
       setSources(await api(`/admin?${query}`, adminSourcesResponse));
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       if (cause instanceof ApiError && cause.status === 403) {
         setForbidden(true);
         return;
@@ -123,7 +121,7 @@ export function Admin(props: {
       });
       await load();
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setMessage(messageOf(cause, "Could not update the URL."));
     }
   }
@@ -145,22 +143,20 @@ export function Admin(props: {
       });
       await load();
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setMessage(messageOf(cause, "Could not delete the source."));
     }
   }
 
   return (
     <main class="admin-page">
-      <PageToolbar navigate={props.navigate} title="Admin" />
+      <PageToolbar title="Admin" />
       <Show
         when={!forbidden()}
         fallback={
           <section class="account-result admin-forbidden">
             <p>This page is for administrators.</p>
-            <AppLink href="/" navigate={props.navigate}>
-              Back to your feeds
-            </AppLink>
+            <AppLink href="/">Back to your feeds</AppLink>
           </section>
         }
       >

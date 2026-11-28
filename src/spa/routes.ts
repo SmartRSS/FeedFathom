@@ -36,7 +36,8 @@ export function registerPath(next: string): string {
 
 export type Route =
   | { name: "activate"; token: string }
-  | { name: "login" | "register"; next: string }
+  | { name: "login"; next: string }
+  | { name: "register"; next: string }
   | { name: "admin" | "dashboard" | "notFound" | "options" | "passwordReset" }
   | { name: "passwordResetConfirm"; token: string }
   | { feedUrl?: string; name: "preview"; newsletter?: true };

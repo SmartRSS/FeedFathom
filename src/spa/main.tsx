@@ -1,33 +1,20 @@
 import {
   createEffect,
-  createMemo,
   createSignal,
   Errored,
   lazy,
   Loading,
   Match,
-  onSettled,
   Show,
   Switch,
 } from "solid-js";
 import { render } from "@solidjs/web";
-import { loginPath, resolveRoute, showsPanes, type Route } from "./routes.ts";
-import {
-  isDiscoveryEntry,
-  parseDashboardPane,
-  previousPath,
-  switchPane,
-  withDashboardPane,
-  withDiscovery,
-  type DashboardPane,
-  type PaneSwitchHost,
-} from "./panes.ts";
-import { Dashboard, type ShellProps } from "./dashboard.tsx";
+import { showsPanes, type Route } from "./routes.ts";
+import { path, route } from "./shell.ts";
+import { Dashboard } from "./dashboard.tsx";
 import { AppLink } from "./page-toolbar.tsx";
 import { DialogHost, isDialogOpen } from "./dialog.tsx";
 import { installDeleteTrace } from "./delete-trace.ts";
-import { ApiError, isUnauthorizedError } from "./api.ts";
-import { accountMismatchStatus } from "#shared/contracts/headers.ts";
 import {
   density,
   mobileListAnchor,
@@ -41,21 +28,16 @@ import { reloadForUpdate } from "./reading-session.ts";
 import { isWorkerMessage } from "./sw-protocol.ts";
 import "./style.css";
 
-const Activate = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Activate,
-}));
-const Login = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Login,
-}));
+const flows = () => import("./account-flows.tsx");
+const Activate = lazy(async () => ({ default: (await flows()).Activate }));
+const Login = lazy(async () => ({ default: (await flows()).Login }));
 const PasswordReset = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).PasswordReset,
+  default: (await flows()).PasswordReset,
 }));
 const PasswordResetConfirm = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).PasswordResetConfirm,
+  default: (await flows()).PasswordResetConfirm,
 }));
-const Register = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Register,
-}));
+const Register = lazy(async () => ({ default: (await flows()).Register }));
 const Admin = lazy(async () => ({
   default: (await import("./admin.tsx")).Admin,
 }));
@@ -94,27 +76,7 @@ window.addEventListener(
 
 const [offlineChangeLost, setOfflineChangeLost] = createSignal(false);
 
-const currentPath = () => location.pathname + location.search;
-const backPane = () => history.back();
-const paneSwitchHost: PaneSwitchHost = {
-  matches: (query) => matchMedia(query).matches,
-  startViewTransition:
-    "startViewTransition" in document
-      ? (update) => {
-          const transition = document.startViewTransition(update);
-          transition.ready.catch(() => {});
-          return transition;
-        }
-      : undefined,
-};
-
 function App() {
-  const initialPath = currentPath();
-  const initialRoute = resolveRoute(initialPath);
-  const [path, setPath] = createSignal(initialPath);
-  const [pane, setPane] = createSignal<DashboardPane>("sources");
-  const [discovery, setDiscovery] = createSignal(false);
-
   const { dataset } = document.documentElement;
   const datasetPreferences: [string, () => boolean | string][] = [
     ["theme", resolvedTheme],
@@ -127,96 +89,6 @@ function App() {
     createEffect(read, (value) => {
       dataset[key] = String(value);
     });
-
-  if (showsPanes(initialRoute))
-    history.replaceState(
-      withDiscovery(withDashboardPane(history.state, "sources"), false),
-      "",
-    );
-
-  const navigate = (to: string) => {
-    if (!showsPanes(route()) && to === previousPath(history.state)) {
-      history.back();
-      return;
-    }
-    const nextRoute = resolveRoute(to);
-    const nextPane = showsPanes(nextRoute) ? "sources" : undefined;
-    const state = { feedFathomFrom: currentPath() };
-    history.pushState(
-      nextPane ? withDashboardPane(state, nextPane) : state,
-      "",
-      to,
-    );
-    setPath(to);
-    setPane(nextPane ?? "sources");
-    setDiscovery(false);
-  };
-  const handleUnauthorized = (cause: unknown) => {
-    if (cause instanceof ApiError && cause.status === accountMismatchStatus) {
-      location.reload();
-      return true;
-    }
-    if (!isUnauthorizedError(cause)) return false;
-    navigate(loginPath(currentPath()));
-    return true;
-  };
-  let paneShown: Promise<void> | undefined;
-  const showPane = (update: () => void, browserAnimated?: boolean) => {
-    const shown = switchPane(update, paneSwitchHost, browserAnimated);
-    paneShown = shown;
-    void shown?.then(() => {
-      if (paneShown === shown) paneShown = undefined;
-    });
-  };
-  const whenPaneShown = (run: () => void) => {
-    if (paneShown) void paneShown.then(run);
-    else queueMicrotask(run);
-  };
-  const focusPane = (next: DashboardPane) => {
-    if (next === (parseDashboardPane(history.state) ?? pane())) return;
-    history.pushState(withDashboardPane(history.state, next), "");
-    showPane(() => setPane(next));
-  };
-  const openDiscovery = () => {
-    if (isDiscoveryEntry(history.state)) return;
-    if ((parseDashboardPane(history.state) ?? pane()) !== "sources")
-      showPane(() => setPane("sources"));
-    history.pushState(
-      withDiscovery(withDashboardPane(history.state, "sources"), true),
-      "",
-    );
-    setDiscovery(true);
-  };
-  let leavingDiscovery: (() => void) | undefined;
-  const closeDiscovery = () => {
-    setDiscovery(false);
-    if (!isDiscoveryEntry(history.state)) return Promise.resolve();
-    return new Promise<void>((resolve) => {
-      leavingDiscovery = resolve;
-      history.back();
-    });
-  };
-  const popstate = (event: PopStateEvent) => {
-    const inDiscovery = isDiscoveryEntry(event.state);
-    if (leavingDiscovery) {
-      if (inDiscovery) {
-        history.back();
-        return;
-      }
-      leavingDiscovery();
-      leavingDiscovery = undefined;
-    }
-    showPane(() => {
-      setPath(currentPath());
-      setPane(parseDashboardPane(event.state) ?? "sources");
-      setDiscovery(inDiscovery);
-    }, event.hasUAVisualTransition);
-  };
-  const route = () => resolveRoute(path());
-  const loginRoute = () => {
-    const current = route();
-    return current.name === "login" ? current : undefined;
-  };
 
   createEffect(
     () => {
@@ -243,10 +115,6 @@ function App() {
     },
     { defer: true },
   );
-  onSettled(() => {
-    addEventListener("popstate", popstate);
-    return () => removeEventListener("popstate", popstate);
-  });
 
   createEffect(
     () => route().name,
@@ -258,7 +126,7 @@ function App() {
 
   return (
     <>
-      <AppLink class="skip-link" href="/options" navigate={navigate}>
+      <AppLink class="skip-link" href="/options">
         Skip to accessibility settings
       </AppLink>
       <DialogHost />
@@ -288,24 +156,8 @@ function App() {
         }
       >
         <Loading>
-          <Show
-            when={loginRoute()}
-            fallback={
-              <Router
-                route={route()}
-                backPane={backPane}
-                closeDiscovery={closeDiscovery}
-                discovery={discovery}
-                focusPane={focusPane}
-                handleUnauthorized={handleUnauthorized}
-                navigate={navigate}
-                openDiscovery={openDiscovery}
-                pane={pane}
-                whenPaneShown={whenPaneShown}
-              />
-            }
-          >
-            {(login) => <Login navigate={navigate} next={login().next} />}
+          <Show when={routeNamed("login")} fallback={<Router />}>
+            {(login) => <Login next={login().next} />}
           </Show>
         </Loading>
       </Errored>
@@ -313,73 +165,53 @@ function App() {
   );
 }
 
-function Router(props: ShellProps & { route: Route }) {
-  const preview = createMemo(() =>
-    props.route.name === "preview" ? props.route : undefined,
-  );
+const isNamed = <N extends Route["name"]>(
+  current: Route,
+  name: N,
+): current is Extract<Route, { name: N }> => current.name === name;
+
+function routeNamed<N extends Route["name"]>(name: N) {
+  const current = route();
+  return isNamed(current, name) ? current : undefined;
+}
+
+function Router() {
   return (
     <Show
-      when={showsPanes(props.route)}
+      when={showsPanes(route())}
       fallback={
         <Switch>
-          <Match
-            when={props.route.name === "register" ? props.route : undefined}
-          >
-            {(route) => (
-              <Register next={route().next} navigate={props.navigate} />
-            )}
+          <Match when={routeNamed("register")}>
+            {(register) => <Register next={register().next} />}
           </Match>
-          <Match
-            when={props.route.name === "activate" ? props.route : undefined}
-          >
-            {(route) => (
-              <Activate token={route().token} navigate={props.navigate} />
-            )}
+          <Match when={routeNamed("activate")}>
+            {(activate) => <Activate token={activate().token} />}
           </Match>
-          <Match when={props.route.name === "passwordReset"}>
-            <PasswordReset navigate={props.navigate} />
+          <Match when={route().name === "passwordReset"}>
+            <PasswordReset />
           </Match>
-          <Match
-            when={
-              props.route.name === "passwordResetConfirm"
-                ? props.route
-                : undefined
-            }
-          >
-            {(route) => (
-              <PasswordResetConfirm
-                token={route().token}
-                navigate={props.navigate}
-              />
-            )}
+          <Match when={routeNamed("passwordResetConfirm")}>
+            {(reset) => <PasswordResetConfirm token={reset().token} />}
           </Match>
-          <Match when={props.route.name === "options"}>
-            <Options
-              handleUnauthorized={props.handleUnauthorized}
-              navigate={props.navigate}
-            />
+          <Match when={route().name === "options"}>
+            <Options />
           </Match>
-          <Match when={props.route.name === "notFound"}>
+          <Match when={route().name === "notFound"}>
             <main>
               <section class="account-result">
                 <h1>Page not found</h1>
                 <p>There is nothing at this address.</p>
-                <AppLink href="/" navigate={props.navigate}>
-                  Home
-                </AppLink>
+                <AppLink href="/">Home</AppLink>
               </section>
             </main>
           </Match>
-          <Match when={props.route.name === "admin"}>
-            <Admin
-              handleUnauthorized={props.handleUnauthorized}
-              navigate={props.navigate}
-            />
+          <Match when={route().name === "admin"}>
+            <Admin />
           </Match>
         </Switch>
       }
     >
-      <Dashboard {...props} preview={preview()} />
+      <Dashboard />
     </Show>
   );
 }

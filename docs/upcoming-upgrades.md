@@ -87,7 +87,7 @@ queues a microtask behind the flush.
 ternary or `&&` expression compiles to a getter that creates a memo. Reading
 it inside `onSettled` or an effect's apply phase throws
 (`PRIMITIVE_IN_FORBIDDEN_SCOPE`, `PRIMITIVE_IN_EFFECT_CALLBACK`). Give such a
-prop a memo at the call site (`preview` in `main.tsx`, `editedSource` in
+prop a memo at the call site (`preview` in `dashboard.tsx`, `editedSource` in
 `dashboard.tsx`).
 
 **Reads outside a tracking scope warn.** A component body, a `<For>`/`<Show>`
