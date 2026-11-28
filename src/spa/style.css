@@ -630,9 +630,11 @@
    list rows draw their own cursor ring (below). */
 main:focus,
 .reader-pane:focus,
-.source:focus,
-.article:focus {
+.source:focus {
   outline: none;
+}
+.article:focus {
+  outline: 0;
 }
 
 .skip-link {
