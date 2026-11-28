@@ -156,6 +156,30 @@
   --inset-left: 0px;
   color: var(--grey-90);
   font-family: var(--font-family);
+  /* The field edge mixed from the canvas, where color-mix() is supported. */
+  @supports (color: color-mix(in srgb, CanvasText 45%, Canvas)) {
+    --control-border: 1px solid color-mix(in srgb, CanvasText 45%, Canvas);
+  }
+  /* viewport-fit=cover lets an installed app draw under the status and
+     navigation bars, which swallowed the toolbars; the insets keep them in
+     the visible area. Only there: in an ordinary browser tab the page
+     already ends above the bars, yet Firefox still reports a bottom inset,
+     which drew a blank band under the bottom toolbar. */
+  @media (display-mode: standalone), (display-mode: fullscreen) {
+    --inset-top: env(safe-area-inset-top, 0px);
+    --inset-right: env(safe-area-inset-right, 0px);
+    --inset-bottom: env(safe-area-inset-bottom, 0px);
+    --inset-left: env(safe-area-inset-left, 0px);
+  }
+  /* A mouse gets tight rows and tight chrome: the same text as touch, with
+     less air. The list filter is as tall as the icon buttons beside it, and
+     the filter and search rows keep one step above and below their field,
+     so the bars above the first row take no more height than their
+     controls need. Article rows close up too (.article). */
+  @media (pointer: fine) and (hover: hover) {
+    --toolbar-control-h: var(--toolbar-button);
+    --search-row-pad: var(--space-1);
+  }
 }
 
 /* "auto" (the default): CSS system-color keywords, resolved live by the
@@ -207,11 +231,6 @@
 @supports (color: oklch(from AccentColor l c h)) {
   :root[data-theme="auto"] {
     --selected-bg: oklch(from AccentColor min(l, 0.5) c h);
-  }
-}
-@supports (color: color-mix(in srgb, CanvasText 45%, Canvas)) {
-  :root {
-    --control-border: 1px solid color-mix(in srgb, CanvasText 45%, Canvas);
   }
 }
 /* Only under an OS/browser dark color scheme: surfaces and text follow
@@ -1262,20 +1281,6 @@ a {
     var(--inset-left);
   overflow: hidden;
   overflow: clip;
-}
-/* viewport-fit=cover lets an installed app draw under the status and
-   navigation bars, which swallowed the toolbars; the insets keep them in
-   the visible area. Only there: in an ordinary browser tab the page already
-   ends above the bars, yet Firefox still reports a bottom inset, which drew
-   a blank band under the bottom toolbar. The plain values sit with the
-   other tokens on :root. */
-@media (display-mode: standalone), (display-mode: fullscreen) {
-  :root {
-    --inset-top: env(safe-area-inset-top, 0px);
-    --inset-right: env(safe-area-inset-right, 0px);
-    --inset-bottom: env(safe-area-inset-bottom, 0px);
-    --inset-left: env(safe-area-inset-left, 0px);
-  }
 }
 
 /* Every alert is a [role="alert"], which already has no margin. */
@@ -2490,6 +2495,9 @@ img.skeleton-row {
   content-visibility: auto;
   contain-intrinsic-block-size: auto
     calc(var(--title-h) + var(--row-gap) + var(--details-h));
+  @media (pointer: fine) and (hover: hover) {
+    --row-gap: var(--space-half);
+  }
 }
 .article-list {
   flex: 1;
@@ -2723,9 +2731,6 @@ img.skeleton-row {
   max-width: 100%;
   height: auto;
 }
-.reader pre {
-  overflow: auto;
-}
 /* Feed content: quotes, code and tables, drawn from the theme's own tokens
    so every theme carries them. */
 .reader hr {
@@ -2744,6 +2749,7 @@ img.skeleton-row {
   border-radius: var(--radius);
 }
 .reader pre {
+  overflow: auto;
   padding: var(--space-3);
 }
 .reader :not(pre) > code {
@@ -2960,20 +2966,6 @@ img.skeleton-row {
   }
 }
 
-/* A mouse gets tight rows and tight chrome: the same text as touch, with
-   less air. The list filter is as tall as the icon buttons beside it, and
-   the filter and search rows keep one step above and below their field,
-   so the bars above the first row take no more height than their
-   controls need. */
-@media (pointer: fine) and (hover: hover) {
-  :root {
-    --toolbar-control-h: var(--toolbar-button);
-    --search-row-pad: var(--space-1);
-  }
-  .article {
-    --row-gap: var(--space-half);
-  }
-}
 /* Labelled buttons, per pane, where that pane's bar is wide enough for all
    of its words: the reader's has three or four buttons, the list's six and
    a filter. A labelled button is as wide as its text. */
@@ -3383,9 +3375,7 @@ img.skeleton-row {
 @media (prefers-reduced-motion: reduce) {
   img.skeleton-row,
   .skeleton-row::after,
-  .skeleton-text::after {
-    animation: none;
-  }
+  .skeleton-text::after,
   .spinner {
     animation: none;
   }
