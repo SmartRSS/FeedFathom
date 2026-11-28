@@ -1,21 +1,9 @@
-import { articles } from "#platform/db/schemas/articles.ts";
-import { opmlImports } from "#platform/db/schemas/opml-imports.ts";
-import { sessions } from "#platform/db/schemas/sessions.ts";
-import { sources } from "#platform/db/schemas/sources.ts";
-import { userArticles } from "#platform/db/schemas/user-articles.ts";
-import { userFolders } from "#platform/db/schemas/user-folders.ts";
-import { userSourceSettings } from "#platform/db/schemas/user-source-settings.ts";
-import { userSources } from "#platform/db/schemas/user-sources.ts";
-import { users } from "#platform/db/schemas/users.ts";
-
-export {
-  users,
-  opmlImports,
-  sources,
-  userFolders,
-  userSources,
-  userSourceSettings,
-  articles,
-  userArticles,
-  sessions,
-};
+export { articles } from "#platform/db/schemas/articles.ts";
+export { opmlImports } from "#platform/db/schemas/opml-imports.ts";
+export { sessions } from "#platform/db/schemas/sessions.ts";
+export { sources } from "#platform/db/schemas/sources.ts";
+export { userArticles } from "#platform/db/schemas/user-articles.ts";
+export { userFolders } from "#platform/db/schemas/user-folders.ts";
+export { userSourceSettings } from "#platform/db/schemas/user-source-settings.ts";
+export { userSources } from "#platform/db/schemas/user-sources.ts";
+export { users } from "#platform/db/schemas/users.ts";
