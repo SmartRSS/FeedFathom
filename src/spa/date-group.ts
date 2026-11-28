@@ -18,21 +18,13 @@ export const getDateGroup = (
   boundaryDates: ReturnType<typeof generateBoundaryDates>,
   pubDate: Date,
 ) => {
-  if (pubDate >= boundaryDates.today) {
-    return "Today";
-  }
+  if (pubDate >= boundaryDates.today) return "Today";
 
-  if (pubDate >= boundaryDates.oneWeekAgo) {
-    return "Within the Last Week";
-  }
+  if (pubDate >= boundaryDates.oneWeekAgo) return "Within the Last Week";
 
-  if (pubDate >= boundaryDates.oneMonthAgo) {
-    return "Within the Last Month";
-  }
+  if (pubDate >= boundaryDates.oneMonthAgo) return "Within the Last Month";
 
-  if (pubDate >= boundaryDates.lastYear) {
-    return "Within the Last Year";
-  }
+  if (pubDate >= boundaryDates.lastYear) return "Within the Last Year";
 
   return "Older";
 };

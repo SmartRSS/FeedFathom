@@ -229,7 +229,7 @@ Beside a visible reader the first row opens at once. Where the reader is hidden 
 
 ### Each list row has its own selection flag
 
-**Where:** `src/spa/dashboard.tsx`, `createRowFlags()`
+**Where:** `src/spa/sources-pane.tsx`, `createFlags()`, used by `src/spa/dashboard.tsx` for rows and by `SourcesPane` for tree keys
 
 A selection change notifies only the rows whose flag flips, not every row of a list that infinite scroll grows without bound.
 

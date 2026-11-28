@@ -14,7 +14,7 @@ import {
 import { api, ApiError, messageOf } from "./api.ts";
 import { confirmDialog, promptDialog } from "./dialog.tsx";
 import { formatDate } from "./format-date.ts";
-import { PageToolbar } from "./page-toolbar.tsx";
+import { AppLink, PageToolbar } from "./page-toolbar.tsx";
 
 function Timestamp(props: { iso: string | null }) {
   return (
@@ -84,21 +84,21 @@ export function Admin(props: {
   }
   onSettled(() => void load());
 
-  function sortByChoice(value: string) {
-    const [column, direction] = value.split(":");
-    const choice = ADMIN_COLUMNS.find((item) => item.sort === column);
-    if (!choice || (direction !== "asc" && direction !== "desc")) return;
-    setSortBy(choice.sort);
-    setOrder(direction);
-    void load(choice.sort, direction);
-  }
-
-  function sortByColumn(column: SourceSort) {
-    const direction = sortBy() === column && order() === "asc" ? "desc" : "asc";
+  function sort(column: SourceSort, direction: SortOrder) {
     setSortBy(column);
     setOrder(direction);
     void load(column, direction);
   }
+
+  function sortByChoice(value: string) {
+    const [column, direction] = value.split(":");
+    const choice = ADMIN_COLUMNS.find((item) => item.sort === column);
+    if (choice && (direction === "asc" || direction === "desc"))
+      sort(choice.sort, direction);
+  }
+
+  const sortByColumn = (column: SourceSort) =>
+    sort(column, sortBy() === column && order() === "asc" ? "desc" : "asc");
 
   async function replaceUrl(source: AdminSource) {
     const oldUrl = source.url;
@@ -158,15 +158,9 @@ export function Admin(props: {
         fallback={
           <section class="account-result admin-forbidden">
             <p>This page is for administrators.</p>
-            <a
-              href="/"
-              onClick={(event) => {
-                event.preventDefault();
-                props.navigate("/");
-              }}
-            >
+            <AppLink href="/" navigate={props.navigate}>
               Back to your feeds
-            </a>
+            </AppLink>
           </section>
         }
       >

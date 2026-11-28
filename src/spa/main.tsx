@@ -22,7 +22,8 @@ import {
   type DashboardPane,
   type PaneSwitchHost,
 } from "./panes.ts";
-import { Dashboard } from "./dashboard.tsx";
+import { Dashboard, type ShellProps } from "./dashboard.tsx";
+import { AppLink } from "./page-toolbar.tsx";
 import { DialogHost, isDialogOpen } from "./dialog.tsx";
 import { installDeleteTrace } from "./delete-trace.ts";
 import { ApiError, isUnauthorizedError } from "./api.ts";
@@ -115,21 +116,17 @@ function App() {
   const [discovery, setDiscovery] = createSignal(false);
 
   const { dataset } = document.documentElement;
-  createEffect(resolvedTheme, (theme) => {
-    dataset["theme"] = theme;
-  });
-  createEffect(readerText.get, (text) => {
-    dataset["readerText"] = text;
-  });
-  createEffect(density.get, (value) => {
-    dataset["density"] = value;
-  });
-  createEffect(readerWidth.get, (width) => {
-    dataset["readerWidth"] = width;
-  });
-  createEffect(mobileListAnchor.get, (anchor) => {
-    dataset["mobileListAnchor"] = String(anchor);
-  });
+  const datasetPreferences: [string, () => boolean | string][] = [
+    ["theme", resolvedTheme],
+    ["readerText", readerText.get],
+    ["density", density.get],
+    ["readerWidth", readerWidth.get],
+    ["mobileListAnchor", mobileListAnchor.get],
+  ];
+  for (const [key, read] of datasetPreferences)
+    createEffect(read, (value) => {
+      dataset[key] = String(value);
+    });
 
   if (showsPanes(initialRoute))
     history.replaceState(
@@ -261,16 +258,9 @@ function App() {
 
   return (
     <>
-      <a
-        class="skip-link"
-        href="/options"
-        onClick={(event) => {
-          event.preventDefault();
-          navigate("/options");
-        }}
-      >
+      <AppLink class="skip-link" href="/options" navigate={navigate}>
         Skip to accessibility settings
-      </a>
+      </AppLink>
       <DialogHost />
       <Show when={offlineChangeLost()}>
         <div class="app-alert" role="alert">
@@ -303,14 +293,14 @@ function App() {
             fallback={
               <Router
                 route={route()}
-                navigate={navigate}
-                handleUnauthorized={handleUnauthorized}
-                pane={pane}
-                focusPane={focusPane}
                 backPane={backPane}
-                discovery={discovery}
-                openDiscovery={openDiscovery}
                 closeDiscovery={closeDiscovery}
+                discovery={discovery}
+                focusPane={focusPane}
+                handleUnauthorized={handleUnauthorized}
+                navigate={navigate}
+                openDiscovery={openDiscovery}
+                pane={pane}
                 whenPaneShown={whenPaneShown}
               />
             }
@@ -323,18 +313,7 @@ function App() {
   );
 }
 
-function Router(props: {
-  backPane(): void;
-  closeDiscovery(): Promise<void>;
-  discovery(): boolean;
-  focusPane(next: DashboardPane): void;
-  handleUnauthorized(cause: unknown): boolean;
-  navigate(to: string): void;
-  openDiscovery(): void;
-  pane(): DashboardPane;
-  route: Route;
-  whenPaneShown(run: () => void): void;
-}) {
+function Router(props: ShellProps & { route: Route }) {
   const preview = createMemo(() =>
     props.route.name === "preview" ? props.route : undefined,
   );
@@ -385,15 +364,9 @@ function Router(props: {
               <section class="account-result">
                 <h1>Page not found</h1>
                 <p>There is nothing at this address.</p>
-                <a
-                  href="/"
-                  onClick={(event) => {
-                    event.preventDefault();
-                    props.navigate("/");
-                  }}
-                >
+                <AppLink href="/" navigate={props.navigate}>
                   Home
-                </a>
+                </AppLink>
               </section>
             </main>
           </Match>
@@ -406,18 +379,7 @@ function Router(props: {
         </Switch>
       }
     >
-      <Dashboard
-        navigate={props.navigate}
-        handleUnauthorized={props.handleUnauthorized}
-        pane={props.pane}
-        focusPane={props.focusPane}
-        backPane={props.backPane}
-        discovery={props.discovery}
-        openDiscovery={props.openDiscovery}
-        closeDiscovery={props.closeDiscovery}
-        whenPaneShown={props.whenPaneShown}
-        preview={preview()}
-      />
+      <Dashboard {...props} preview={preview()} />
     </Show>
   );
 }

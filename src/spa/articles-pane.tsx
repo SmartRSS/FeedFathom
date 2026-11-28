@@ -5,13 +5,13 @@ import {
   emptyListState,
   isArticleFilter,
   type ArticleFilter,
+  type EmptyListState,
 } from "./article-list.ts";
 import { generateBoundaryDates, getDateGroup } from "./date-group.ts";
 import { FailingFeedPanel, type RetryState } from "./failure-details.tsx";
 import { isEmptyFolder, type ListNode } from "./feed-tree.ts";
 import { formatDate, formatDay, formatRowDate } from "./format-date.ts";
-import { Icon } from "./icon.tsx";
-import { BackButton } from "./page-toolbar.tsx";
+import { BackButton, ToolbarButton } from "./page-toolbar.tsx";
 import { articleSearchBox } from "./preferences.ts";
 import checkCircleRaw from "./assets/icons/System/check-circle-fill.svg?raw";
 import dotCircleRaw from "./assets/icons/System/dot-circle-fill.svg?raw";
@@ -28,6 +28,13 @@ const ARTICLE_SKELETON_TITLES = [
 ];
 
 const dayMs = 24 * 60 * 60 * 1000;
+
+const emptyMessages: Partial<Record<EmptyListState, string>> = {
+  caughtUp: "All caught up.",
+  feedsFailed: "Nothing to list until the feeds load.",
+  noMatches: "No articles match that.",
+  pickFeed: "Select a feed to read.",
+};
 
 export function ArticlesPane(props: {
   admin: boolean;
@@ -105,6 +112,10 @@ export function ArticlesPane(props: {
       selected: props.selected,
       signedIn: props.signedIn,
     });
+  const emptyMessage = () => {
+    const state = emptyState();
+    return state && emptyMessages[state];
+  };
   const editFeed = () =>
     failingCause()?.editable ? props.onEditFeed : undefined;
   const feedName = () => props.selected?.name ?? "This feed";
@@ -118,45 +129,36 @@ export function ArticlesPane(props: {
     >
       <div class="toolbar">
         <BackButton backPane={props.backPane} />
-        <button
-          aria-label="select all"
+        <ToolbarButton
+          icon={selectAllRaw}
+          label="select all"
           title="Select all"
           disabled={props.rows.length === 0}
           onClick={() => props.onSelectAll()}
-        >
-          <Icon raw={selectAllRaw} />
-          <span class="toolbar-label">Select all</span>
-        </button>
-        <button
-          aria-label={props.allSelectedRead ? "Mark unread" : "Mark read"}
+        />
+        <ToolbarButton
+          icon={props.allSelectedRead ? dotCircleRaw : checkCircleRaw}
+          label={props.allSelectedRead ? "Mark unread" : "Mark read"}
           title={props.allSelectedRead ? "Mark unread" : "Mark read"}
           disabled={!props.selectedCount}
           onClick={() => props.onToggleRead()}
-        >
-          <Icon raw={props.allSelectedRead ? dotCircleRaw : checkCircleRaw} />
-          <span class="toolbar-label">
-            {props.allSelectedRead ? "Mark unread" : "Mark read"}
-          </span>
-        </button>
+        />
         <span aria-hidden="true" class="toolbar-separator" />
-        <button
-          aria-label="delete articles"
+        <ToolbarButton
+          icon={removeRaw}
+          label="delete articles"
           title="Delete selected"
+          text="Delete"
           disabled={props.selectedCount === 0}
           onClick={(event) => props.onDelete(event)}
-        >
-          <Icon raw={removeRaw} />
-          <span class="toolbar-label">Delete</span>
-        </button>
+        />
         <span aria-hidden="true" class="toolbar-separator" />
-        <button
-          aria-label="refresh"
+        <ToolbarButton
+          icon={refreshRaw}
+          label="refresh"
           title="Refresh"
           onClick={() => props.onRefresh()}
-        >
-          <Icon raw={refreshRaw} />
-          <span class="toolbar-label">Refresh</span>
-        </button>
+        />
         <span />
         <label class="article-filter-field">
           <span class="article-filter-label">Show</span>
@@ -174,15 +176,13 @@ export function ArticlesPane(props: {
             <option value="read">Read</option>
           </select>
         </label>
-        <button
-          aria-label="options"
-          title="Options"
+        <ToolbarButton
           class="only-mobile"
+          icon={settingsRaw}
+          label="options"
+          title="Options"
           onClick={() => props.onOptions()}
-        >
-          <Icon raw={settingsRaw} />
-          <span class="toolbar-label">Options</span>
-        </button>
+        />
       </div>
       <Show when={props.selected}>
         {(node) => <h2 class="pane-title">{node().name}</h2>}
@@ -316,11 +316,6 @@ export function ArticlesPane(props: {
         </Show>
       </div>
       <Switch>
-        <Match when={emptyState() === "noMatches"}>
-          <div class="article-list-empty" role="status">
-            <p>No articles match that.</p>
-          </div>
-        </Match>
         <Match when={emptyState() === "failing" && failing()}>
           {(state) => (
             <FailingFeedPanel
@@ -357,20 +352,12 @@ export function ArticlesPane(props: {
             </div>
           </div>
         </Match>
-        <Match when={emptyState() === "caughtUp"}>
-          <div class="article-list-empty" role="status">
-            <p>All caught up.</p>
-          </div>
-        </Match>
-        <Match when={emptyState() === "pickFeed"}>
-          <div class="article-list-empty" role="status">
-            <p>Select a feed to read.</p>
-          </div>
-        </Match>
-        <Match when={emptyState() === "feedsFailed"}>
-          <div class="article-list-empty" role="status">
-            <p>Nothing to list until the feeds load.</p>
-          </div>
+        <Match when={emptyMessage()}>
+          {(message) => (
+            <div class="article-list-empty" role="status">
+              <p>{message()}</p>
+            </div>
+          )}
         </Match>
       </Switch>
     </section>

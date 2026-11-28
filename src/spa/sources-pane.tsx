@@ -10,7 +10,7 @@ import type { TreeNode } from "#shared/contracts/responses.ts";
 import type { failureDetails } from "./api.ts";
 import { FailingFeedPanel } from "./failure-details.tsx";
 import { treeNodeKey, treeTabStopKey, type ListNode } from "./feed-tree.ts";
-import { Icon } from "./icon.tsx";
+import { ToolbarButton } from "./page-toolbar.tsx";
 import { feedFilterBox } from "./preferences.ts";
 import { ForEachNode, TreeItem } from "./tree-item.tsx";
 import addFolderRaw from "./assets/icons/Document/folder-add-fill.svg?raw";
@@ -31,13 +31,15 @@ export type FeedsFailure = {
   message: string;
 };
 
-function createKeyFlag(activeKey: Accessor<string | undefined>) {
+const keyList = (key: string | undefined) => (key === undefined ? [] : [key]);
+
+export function createFlags(active: Accessor<readonly (number | string)[]>) {
   const flags = createProjection<Record<string, boolean>>((draft) => {
-    const next = activeKey();
-    for (const key of Object.keys(draft)) if (key !== next) delete draft[key];
-    if (next !== undefined) draft[next] = true;
+    const next = new Set(active().map(String));
+    for (const key of Object.keys(draft)) if (!next.has(key)) delete draft[key];
+    for (const key of next) draft[key] = true;
   }, {});
-  return (key: string) => flags[key] === true;
+  return (key: number | string) => flags[String(key)] === true;
 }
 
 export function SourcesPane(props: {
@@ -69,11 +71,11 @@ export function SourcesPane(props: {
   const tabStop = createMemo(() =>
     treeTabStopKey(props.visibleTree, focusedKey()),
   );
-  const isSelectedKey = createKeyFlag(() =>
-    props.selected ? treeNodeKey(props.selected) : undefined,
+  const isSelectedKey = createFlags(() =>
+    keyList(props.selected && treeNodeKey(props.selected)),
   );
-  const isFocusedKey = createKeyFlag(tabStop);
-  const isContextKey = createKeyFlag(() => props.contextKey);
+  const isFocusedKey = createFlags(() => keyList(tabStop()));
+  const isContextKey = createFlags(() => keyList(props.contextKey));
   const failedWithNoTree = () =>
     props.failure && !props.tree.length ? props.failure : undefined;
   return (
@@ -83,52 +85,42 @@ export function SourcesPane(props: {
       ref={props.ref}
     >
       <div class="toolbar">
-        <button
-          aria-label="add source"
+        <ToolbarButton
+          icon={addRaw}
+          label="add source"
           title="Add feed"
           ref={props.addSourceRef}
           onClick={() => props.onAddSource()}
-        >
-          <Icon raw={addRaw} />
-          <span class="toolbar-label">Add feed</span>
-        </button>
-        <button
-          aria-label="add folder"
+        />
+        <ToolbarButton
+          icon={addFolderRaw}
+          label="add folder"
           title="Add folder"
           onClick={() => props.onAddFolder()}
-        >
-          <Icon raw={addFolderRaw} />
-          <span class="toolbar-label">Add folder</span>
-        </button>
-        <button
-          aria-label="source properties"
+        />
+        <ToolbarButton
+          icon={editRaw}
+          label="source properties"
           title="Edit"
           disabled={!props.editable}
           ref={props.propertiesRef}
           onClick={() => props.onProperties()}
-        >
-          <Icon raw={editRaw} />
-          <span class="toolbar-label">Edit</span>
-        </button>
-        <button
-          aria-label="delete source"
+        />
+        <ToolbarButton
+          icon={removeRaw}
+          label="delete source"
           title="Delete"
           disabled={!props.editable}
           onClick={() => props.onDelete()}
-        >
-          <Icon raw={removeRaw} />
-          <span class="toolbar-label">Delete</span>
-        </button>
+        />
         <span />
-        <button
-          aria-label="options"
-          title="Options"
+        <ToolbarButton
           class="only-mobile"
+          icon={settingsRaw}
+          label="options"
+          title="Options"
           onClick={() => props.onOptions()}
-        >
-          <Icon raw={settingsRaw} />
-          <span class="toolbar-label">Options</span>
-        </button>
+        />
       </div>
       <Show
         when={!props.loading}
