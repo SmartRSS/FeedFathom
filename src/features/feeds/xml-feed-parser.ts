@@ -680,66 +680,49 @@ const parseItem = (
   return item;
 };
 
-const parseRssFeed = (
+const parseFeed = (
   root: XmlElementNode,
   rootCtx: XmlContext,
+  isAtom: boolean,
 ): ParsedXmlFeed => {
   const rootChildren = childrenByName(root);
-  const channel = rootChildren.first("channel")?.node;
+  const channel = isAtom ? root : rootChildren.first("channel")?.node;
   if (!channel) {
     throw new Error("The RSS feed does not have a channel element");
   }
-  const channelCtx = childContext(channel.attributes, rootCtx);
-  const children = childrenByName(channel);
+  const ctx = isAtom ? rootCtx : childContext(channel.attributes, rootCtx);
+  const children = isAtom ? rootChildren : childrenByName(channel);
   const contributors = contributorsOf(children);
   const feed: FeedScope = {
     authors:
-      extractAuthorsWithoutMarkup(contributors) ?? contactAuthors(contributors),
-    language:
-      languageTerm(collectRssCategoryTerms(channel, channelCtx)) ?? null,
-    url: rssLinkUrl(children.all("link"), channelCtx),
+      extractAuthorsWithoutMarkup(contributors) ??
+      (isAtom
+        ? atomAuthors(children.all("author"), ctx)
+        : contactAuthors(contributors)),
+    language: isAtom
+      ? extractAtomLanguageCategory(root)
+      : (languageTerm(collectRssCategoryTerms(channel, ctx)) ?? null),
+    url: isAtom
+      ? atomLinkUrl(children.all("link"), ctx)
+      : rssLinkUrl(children.all("link"), ctx),
   };
-  const items = [
-    ...children
-      .all("item")
-      .map(({ node }) => parseItem(node, channelCtx, feed, false)),
-    ...rootChildren
-      .all("item")
-      .map(({ node }) => parseItem(node, rootCtx, feed, false)),
-  ];
+  const items = isAtom
+    ? children.all("entry").map(({ node }) => parseItem(node, ctx, feed, true))
+    : [
+        ...children
+          .all("item")
+          .map(({ node }) => parseItem(node, ctx, feed, false)),
+        ...rootChildren
+          .all("item")
+          .map(({ node }) => parseItem(node, rootCtx, feed, false)),
+      ];
   return {
     authors: feed.authors,
     description:
-      textOf(children.first("description")) ||
-      textOf(children.first("subtitle")) ||
+      textOf(children.first(isAtom ? "subtitle" : "description")) ||
+      textOf(children.first(isAtom ? "tagline" : "subtitle")) ||
       null,
     items,
-    title: textOf(children.first("title")) || null,
-    url: feed.url,
-  };
-};
-
-const parseAtomFeed = (
-  root: XmlElementNode,
-  rootCtx: XmlContext,
-): ParsedXmlFeed => {
-  const children = childrenByName(root);
-  const feed: FeedScope = {
-    authors:
-      extractAuthorsWithoutMarkup(contributorsOf(children)) ??
-      atomAuthors(children.all("author"), rootCtx),
-    language: extractAtomLanguageCategory(root),
-    url: atomLinkUrl(children.all("link"), rootCtx),
-  };
-  return {
-    authors: feed.authors,
-    description:
-      textOf(children.first("subtitle")) ||
-      textOf(children.first("tagline")) ||
-      null,
-    items: children
-      .all("entry")
-      .map(({ node }) => parseItem(node, rootCtx, feed, true)),
     title: textOf(children.first("title")) || null,
     url: feed.url,
   };
@@ -770,8 +753,8 @@ const feedFromRoot = (root: XmlElementNode): ParsedXmlFeed => {
     inCapScope: false,
     namespaces: null,
   });
-  if (local === "feed") return parseAtomFeed(root, ctx);
-  if (local === "rss" || local === "rdf") return parseRssFeed(root, ctx);
+  if (local === "feed") return parseFeed(root, ctx, true);
+  if (local === "rss" || local === "rdf") return parseFeed(root, ctx, false);
   throw new Error("The XML document could not be parsed as a feed");
 };
 
