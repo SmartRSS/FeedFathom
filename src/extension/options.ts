@@ -33,42 +33,34 @@ void (async () => {
     displayedValue = value;
     instanceInput.value = value;
   };
-  const showError = (message: string) => {
-    instanceError.textContent = message;
-  };
-  const showStatus = (message: string) => {
-    connectionStatus.textContent = message;
-  };
-
   testButton.addEventListener("click", () => {
     void (async () => {
       const value = instanceInput.value.trim();
       if (value === "") {
-        showStatus("Enter an instance address to test first.");
+        connectionStatus.textContent =
+          "Enter an instance address to test first.";
         return;
       }
       const candidate = canonicalizeInstance(value);
       if (!candidate) {
-        showError(rejectionMessage);
+        instanceError.textContent = rejectionMessage;
         return;
       }
 
       testButton.disabled = true;
-      showStatus("Checking…");
+      connectionStatus.textContent = "Checking…";
       const reachable = await pingInstance(candidate);
       testButton.disabled = false;
-      showStatus(
-        reachable
-          ? `Connected to ${candidate}.`
-          : `Could not reach ${candidate}. Check the address and that the instance is running.`,
-      );
+      connectionStatus.textContent = reachable
+        ? `Connected to ${candidate}.`
+        : `Could not reach ${candidate}. Check the address and that the instance is running.`;
     })();
   });
 
   instanceInput.addEventListener("change", () => {
     void (async () => {
-      showError("");
-      showStatus("");
+      instanceError.textContent = "";
+      connectionStatus.textContent = "";
       const value = instanceInput.value;
       if (value.trim() === "") {
         await clearInstance();
@@ -78,7 +70,7 @@ void (async () => {
 
       const canonicalInstance = canonicalizeInstance(value);
       if (!canonicalInstance) {
-        showError(rejectionMessage);
+        instanceError.textContent = rejectionMessage;
         instanceInput.value = displayedValue;
         return;
       }
