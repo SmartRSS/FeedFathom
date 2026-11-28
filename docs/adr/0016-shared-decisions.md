@@ -45,7 +45,7 @@ Only an absolute http(s) URL with no username or password passes. A URL that car
 
 ### Host matching requires the domain or a dot before it
 
-**Where:** `src/shared/scanners/host.ts`, `hostIs()`
+**Where:** `src/shared/scanners/scanner.ts`, `hostIs()`
 
 A host matches when it equals the domain or ends with `.` plus the domain. A bare suffix test would also accept `evilhive.blog` for `hive.blog`.
 
