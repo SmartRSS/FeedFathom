@@ -9,9 +9,8 @@ const internalSubset =
   /^(?:\s|<\?(?:[^?]|\?(?!>))*\?>|<!--(?:[^-]|-(?!->))*-->)*<!DOCTYPE\b[^[>]*\[/i;
 
 export const rejectXmlEntityDeclarations = (xml: string): void => {
-  if (internalSubset.test(xml)) {
+  if (internalSubset.test(xml))
     throw new Error("XML entity declarations are not allowed");
-  }
 };
 
 const rootNamePattern =

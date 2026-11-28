@@ -67,6 +67,13 @@ const parseFetched = async (
   };
 };
 
+type FetchOptions = {
+  priority: Priority;
+  signal?: AbortSignal | undefined;
+  skipCache?: boolean | undefined;
+  subscribers?: number | undefined;
+};
+
 const sha256Hex = (data: ArrayBuffer): string =>
   new Bun.CryptoHasher("sha256").update(data).digest("hex");
 
@@ -207,12 +214,8 @@ export class FeedParser {
       skipCache = false,
       subscribers,
       websub = true,
-    }: {
+    }: Partial<FetchOptions> & {
       metadataOnly?: boolean;
-      priority?: Priority;
-      signal?: AbortSignal | undefined;
-      skipCache?: boolean | undefined;
-      subscribers?: number | undefined;
       websub?: boolean;
     } = {},
   ) {
@@ -258,17 +261,7 @@ export class FeedParser {
 
   private async fetchFeed(
     originalUrl: string,
-    {
-      priority,
-      signal,
-      skipCache = false,
-      subscribers,
-    }: {
-      priority: Priority;
-      signal?: AbortSignal | undefined;
-      skipCache?: boolean | undefined;
-      subscribers?: number | undefined;
-    },
+    { priority, signal, skipCache = false, subscribers }: FetchOptions,
   ) {
     const fetchedUrl = await this.redirectMap.resolveUrl(originalUrl);
     const response = await this.httpClient.get(fetchedUrl, {
@@ -277,9 +270,8 @@ export class FeedParser {
       skipCache,
       ...(subscribers === undefined ? {} : { subscribers }),
     });
-    if (response.status !== 200) {
+    if (response.status !== 200)
       throw new Error(httpStatusFailure(fetchedUrl, response.status));
-    }
     const finalUrl = response.url;
     const rememberRedirect = response.redirectedPermanently
       ? (from: string, to: string) =>

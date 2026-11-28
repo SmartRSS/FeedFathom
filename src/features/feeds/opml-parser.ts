@@ -14,8 +14,7 @@ const maximumNodes = 10_000;
 const sourceTypes = new Set(["atom", "jsonfeed", "rdf", "rss"]);
 
 export function parseOpml(opml: string): OpmlNode[] {
-  const parsed = parseXml(opml);
-  const root = parsed["opml"];
+  const root = parseXml(opml)["opml"];
   if (!isXmlElement(root)) throw new Error("Invalid OPML document");
   const body = root["body"];
   if (body === undefined) throw new Error("Invalid OPML body");

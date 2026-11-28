@@ -121,15 +121,6 @@ const resolveUrl = (url: string, baseUrl: string | null): string => {
   return resolved ?? url;
 };
 
-const getAttrAsUrl = (
-  attrs: XmlAttributes | undefined,
-  lowerName: string,
-  baseUrl: string | null,
-): string | null => {
-  const value = getAttr(attrs, lowerName);
-  return value ? resolveUrl(value.trim(), baseUrl) : null;
-};
-
 const getAttrAsNumber = (
   attrs: XmlAttributes | undefined,
   lowerName: string,
@@ -164,6 +155,17 @@ const childContext = (
     if (isCapNamespace(value.trim())) inCapScope = true;
   }
   return { baseUrl, inCapScope, namespaces };
+};
+
+const getAttrAsUrl = (
+  node: XmlElementNode,
+  parentCtx: XmlContext,
+  lowerName: string,
+): string | null => {
+  const value = getAttr(node.attributes, lowerName);
+  if (!value) return null;
+  const { baseUrl } = childContext(node.attributes, parentCtx);
+  return resolveUrl(value.trim(), baseUrl);
 };
 
 const namespaceOf = (child: Child, parentCtx: XmlContext) =>
@@ -325,13 +327,7 @@ const readMrssHostMetadata = (
   const thumbnail = mrssChild("thumbnail");
   return {
     description: textOf(mrssChild("description")) || null,
-    thumbnail: thumbnail
-      ? getAttrAsUrl(
-          thumbnail.node.attributes,
-          "url",
-          childContext(thumbnail.node.attributes, hostCtx).baseUrl,
-        )
-      : null,
+    thumbnail: thumbnail ? getAttrAsUrl(thumbnail.node, hostCtx, "url") : null,
     title: textOf(mrssChild("title")) || null,
   };
 };
@@ -362,7 +358,7 @@ const parseMrssItem = (
 ): ParsedMediaItem | null => {
   const attrs = content.attributes;
   const mediaCtx = childContext(attrs, parentCtx);
-  const url = getAttrAsUrl(attrs, "url", mediaCtx.baseUrl);
+  const url = getAttrAsUrl(content, parentCtx, "url");
   if (!url) return null;
   const medium = getAttr(attrs, "medium")?.toLowerCase() ?? null;
   const ownMeta = readMrssHostMetadata(content, mediaCtx);
@@ -448,10 +444,9 @@ const readCapFields = (
 ): CapAlert | undefined => {
   const fields = new Map<string, string>();
   for (const child of elementChildren(entry)) {
+    if (fields.has(child.local)) continue;
     if (!isCapNamespace(namespaceOf(child, entryCtx))) continue;
-    if (!fields.has(child.local)) {
-      fields.set(child.local, textContent(child.node).trim());
-    }
+    fields.set(child.local, textContent(child.node).trim());
   }
   return buildCapAlert(fields);
 };
@@ -552,12 +547,7 @@ const atomLinkUrl = (
 ): string | null => {
   const withRel = (rel: string | null) =>
     links.find(({ node }) => getAttr(node.attributes, "rel") === rel);
-  const hrefOf = ({ node }: Child): string | null =>
-    getAttrAsUrl(
-      node.attributes,
-      "href",
-      childContext(node.attributes, parentCtx).baseUrl,
-    );
+  const hrefOf = ({ node }: Child) => getAttrAsUrl(node, parentCtx, "href");
   const alternate = withRel("alternate");
   const noRel = withRel(null);
   let url = alternate ? hrefOf(alternate) : null;
@@ -643,8 +633,7 @@ const parseItem = (
   const media: ParsedMediaItem[] = [];
   for (const { node } of enclosures) {
     const attrs = node.attributes;
-    const encCtx = childContext(attrs, ctx);
-    const url = getAttrAsUrl(attrs, isAtom ? "href" : "url", encCtx.baseUrl);
+    const url = getAttrAsUrl(node, ctx, isAtom ? "href" : "url");
     if (!url) continue;
     media.push(mediaItem(attrs, url, isAtom ? getAttr(attrs, "title") : null));
   }
