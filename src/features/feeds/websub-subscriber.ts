@@ -3,9 +3,9 @@ import type { WebSubStateService } from "#features/feeds/websub-state-service.ts
 import {
   type HubPoster,
   requestHubSubscription,
+  shouldAttemptWebSubSubscribe,
   type WebSubDiscovery,
 } from "#features/feeds/websub.ts";
-import { shouldAttemptWebSubSubscribe } from "#features/feeds/websub-lease-policy.ts";
 
 export const webSubRenewalIntervalMs = 24 * 60 * 60_000;
 

@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { WebSubStatus } from "#platform/db/schemas/sources.ts";
 import { parseHttpUrl } from "#platform/http/http-native-transport.ts";
 
 const supportedSignatureAlgorithms = new Set([
@@ -164,4 +165,17 @@ export function verifyHubSignature(
   )
     return false;
   return timingSafeEqual(expectedBuffer, providedBuffer);
+}
+
+const defaultLeaseSeconds = 24 * 60 * 60;
+
+export function resolveLeaseSeconds(requested: string | undefined): number {
+  const parsed = Number(requested);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultLeaseSeconds;
+}
+
+export function shouldAttemptWebSubSubscribe(
+  status: undefined | WebSubStatus,
+): boolean {
+  return status === undefined || status === "none" || status === "pending";
 }
