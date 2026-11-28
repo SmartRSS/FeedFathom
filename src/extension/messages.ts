@@ -26,13 +26,8 @@ const isFeedData = (value: unknown): value is FeedData =>
   typeof value.title === "string" &&
   typeof value.url === "string";
 
-export const isFeedDataList = (value: unknown): value is FeedData[] => {
-  if (!Array.isArray(value)) {
-    return false;
-  }
-  const items: readonly unknown[] = value;
-  return items.every((item) => isFeedData(item));
-};
+export const isFeedDataList = (value: unknown): value is FeedData[] =>
+  Array.isArray(value) && value.every((item) => isFeedData(item));
 
 export const isListFeedsMessage = (value: unknown): value is ListFeedsMessage =>
   hasExactKeys(value, ["action", "feedsData"]) &&

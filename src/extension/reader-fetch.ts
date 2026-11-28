@@ -19,8 +19,6 @@ export type Fetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-type ValidatedUrl = { error: ReaderErrorCode } | { url: URL };
-
 const isReaderSender = (sender: unknown, origin: string): boolean => {
   if (typeof sender !== "object" || sender === null) return false;
   const keys = Object.keys(sender);
@@ -31,7 +29,9 @@ const isReaderSender = (sender: unknown, origin: string): boolean => {
   return URL.parse(url)?.origin === origin;
 };
 
-const validateArticleUrl = (value: string): ValidatedUrl => {
+const validateArticleUrl = (
+  value: string,
+): { error: ReaderErrorCode } | { url: URL } => {
   const url = httpUrlWithoutCredentials(value);
   if (!url) return { error: "INVALID_URL" };
   return isBlockedHostname(url.hostname) ? { error: "PRIVATE_URL" } : { url };
@@ -46,7 +46,7 @@ const readBoundedHtml = async (
   if (!response.body) return { html: "" };
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0;
   /* eslint-disable no-await-in-loop -- Stream chunks and cancellation are ordered. */
   while (true) {
@@ -60,12 +60,7 @@ const readBoundedHtml = async (
     chunks.push(chunk.value);
   }
   /* eslint-enable no-await-in-loop */
-  const body = new Uint8Array(bytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const body = new Uint8Array(await new Blob(chunks).arrayBuffer());
   return { html: decodeHtml(body, response.headers.get("content-type")) };
 };
 

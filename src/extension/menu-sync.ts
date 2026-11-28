@@ -5,6 +5,43 @@ export type MenuOperations = {
   removeAll(): Promise<void>;
 };
 
+type ContextMenusApi = {
+  create(
+    properties: chrome.contextMenus.CreateProperties,
+    callback: () => void,
+  ): number | string;
+  removeAll(callback: () => void): void;
+};
+
+type RuntimeErrors = {
+  readonly lastError?: { message?: string } | undefined;
+};
+
+const callbackPromise = (
+  operation: (callback: () => void) => void,
+  runtime: RuntimeErrors,
+): Promise<void> =>
+  new Promise((resolve, reject) => {
+    operation(() => {
+      const error = runtime.lastError;
+      if (error)
+        reject(new Error(error.message ?? "Extension operation failed"));
+      else resolve();
+    });
+  });
+
+export const contextMenuOperations = (
+  api: ContextMenusApi,
+  runtime: RuntimeErrors,
+): MenuOperations => ({
+  create: (properties) =>
+    callbackPromise((callback) => {
+      api.create(properties, callback);
+    }, runtime),
+  removeAll: () =>
+    callbackPromise((callback) => api.removeAll(callback), runtime),
+});
+
 export type Schedule = (callback: () => void, delayMs: number) => () => void;
 
 export const timerSchedule: Schedule = (callback, delayMs) => {
