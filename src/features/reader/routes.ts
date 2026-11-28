@@ -145,9 +145,6 @@ export async function getEventsHandler(
       const sendBytes = (chunk: Uint8Array) => {
         if (!closed) controller.enqueue(chunk);
       };
-      const send = (chunk: string) => {
-        if (!closed) controller.enqueue(encoder.encode(chunk));
-      };
       const end = () => {
         if (closed) return;
         stop?.();
@@ -185,7 +182,7 @@ export async function getEventsHandler(
         onClose: end,
         onEvent: (event) => {
           if (sourceIds.has(event.sourceId))
-            send(`data: ${JSON.stringify(event)}\n\n`);
+            sendBytes(encoder.encode(`data: ${JSON.stringify(event)}\n\n`));
         },
         onUserInvalidated: (userId) => {
           if (userId === user.id) void refresh();

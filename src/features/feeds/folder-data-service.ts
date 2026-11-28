@@ -12,16 +12,9 @@ export class FoldersDataService {
   public async createFolder(userId: number, name: string) {
     const [folder] = await this.drizzleConnection
       .insert(userFolders)
-      .values({
-        name,
-        userId,
-      })
+      .values({ name, userId })
       .returning();
-
-    if (!folder) {
-      throw new Error("couldn't create folder");
-    }
-
+    if (!folder) throw new Error("couldn't create folder");
     return folder;
   }
 

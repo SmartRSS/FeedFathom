@@ -15,6 +15,7 @@ import {
 import {
   subscriptionSeesArticle,
   unreadCondition,
+  userArticleStateJoin,
 } from "#features/feeds/article-read-state.ts";
 
 type SubscriptionResult = {
@@ -24,6 +25,9 @@ type SubscriptionResult = {
   subscriptionCreatedAt: Date;
   subscriptionId: number;
 };
+
+const subscriptionOf = (userId: number, sourceId: number) =>
+  and(eq(userSources.userId, userId), eq(userSources.sourceId, sourceId));
 
 export class UserSourcesDataService {
   constructor(
@@ -117,12 +121,7 @@ export class UserSourcesDataService {
         await this.drizzleConnection
           .select()
           .from(userSources)
-          .where(
-            and(
-              eq(userSources.sourceId, source.id),
-              eq(userSources.userId, userId),
-            ),
-          )
+          .where(subscriptionOf(userId, source.id))
           .limit(1)
       ).at(0);
 
@@ -145,9 +144,7 @@ export class UserSourcesDataService {
     const rows = await this.drizzleConnection
       .select({ id: userSources.id })
       .from(userSources)
-      .where(
-        and(eq(userSources.sourceId, sourceId), eq(userSources.userId, userId)),
-      )
+      .where(subscriptionOf(userId, sourceId))
       .limit(1);
     return rows.length > 0;
   }
@@ -226,12 +223,7 @@ export class UserSourcesDataService {
       await this.drizzleConnection
         .update(userSources)
         .set({ name: changes.name, parentId: changes.parentId })
-        .where(
-          and(
-            eq(userSources.userId, userId),
-            eq(userSources.sourceId, sourceId),
-          ),
-        )
+        .where(subscriptionOf(userId, sourceId))
         .returning({ id: userSources.sourceId })
     ).at(0);
   }
@@ -249,9 +241,7 @@ export class UserSourcesDataService {
   public async removeSourceFromUser(userId: number, sourceId: number) {
     await this.drizzleConnection
       .delete(userSources)
-      .where(
-        and(eq(userSources.userId, userId), eq(userSources.sourceId, sourceId)),
-      );
+      .where(subscriptionOf(userId, sourceId));
     this.userEventPublisher?.publish(userId);
   }
 
@@ -264,12 +254,7 @@ export class UserSourcesDataService {
       await this.drizzleConnection
         .update(userSources)
         .set({ pausedUntil })
-        .where(
-          and(
-            eq(userSources.userId, userId),
-            eq(userSources.sourceId, sourceId),
-          ),
-        )
+        .where(subscriptionOf(userId, sourceId))
         .returning({
           id: userSources.sourceId,
           pausedUntil: userSources.pausedUntil,
@@ -315,14 +300,7 @@ export class UserSourcesDataService {
     const unread = this.drizzleConnection
       .select({ count: count() })
       .from(articles)
-      .leftJoin(
-        userArticles,
-        and(
-          eq(userArticles.userId, userSources.userId),
-          eq(userArticles.sourceId, userSources.sourceId),
-          eq(userArticles.guid, articles.guid),
-        ),
-      )
+      .leftJoin(userArticles, userArticleStateJoin(userSources.userId))
       .where(
         and(
           eq(articles.sourceId, userSources.sourceId),
@@ -330,12 +308,7 @@ export class UserSourcesDataService {
             articles.lastSeenInFeedAt,
             userSources.createdAt,
           ),
-          unreadCondition({
-            articleUpdatedAt: articles.updatedAt,
-            deletedAt: userArticles.deletedAt,
-            readAt: userArticles.readAt,
-            userId: userArticles.userId,
-          }),
+          unreadCondition,
         ),
       );
     const recount = this.drizzleConnection
