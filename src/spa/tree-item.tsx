@@ -56,19 +56,20 @@ export function ForEachNode(props: {
   );
 }
 
-export function TreeItem(props: {
+export type TreeRows = {
   isContext(key: string): boolean;
   isFocused(key: string): boolean;
   isSelected(key: string): boolean;
-  node: ListNode;
   onContext(x: number, y: number, node: ListNode): void;
   onFocus(node: ListNode): void;
   select(node: ListNode): void;
-}) {
+};
+
+export function TreeItem(props: { node: ListNode; rows: TreeRows }) {
   const nodeKey = () => treeNodeKey(props.node);
-  const isSelected = () => props.isSelected(nodeKey());
+  const isSelected = () => props.rows.isSelected(nodeKey());
   const longPress = longPressHandlers((x, y) =>
-    props.onContext(x, y, props.node),
+    props.rows.onContext(x, y, props.node),
   );
   const folderState =
     untrack(() => props.node.type) === "folder"
@@ -106,7 +107,7 @@ export function TreeItem(props: {
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
       if (isFolder() && !open()) toggle();
-      else props.select(props.node);
+      else props.rows.select(props.node);
     } else if (event.key === "ArrowLeft" && isFolder()) {
       event.preventDefault();
       if (open()) toggle();
@@ -121,23 +122,23 @@ export function TreeItem(props: {
         class={[
           "source",
           {
-            "context-target": props.isContext(nodeKey()),
+            "context-target": props.rows.isContext(nodeKey()),
             folder: isFolder(),
             selected: isSelected(),
             unread: unread() > 0,
           },
         ]}
         data-tree-key={nodeKey()}
-        onClick={() => props.select(props.node)}
+        onClick={() => props.rows.select(props.node)}
         onContextMenu={(event) => {
           event.preventDefault();
-          props.onContext(event.clientX, event.clientY, props.node);
+          props.rows.onContext(event.clientX, event.clientY, props.node);
         }}
         onKeyDown={handleKeyDown}
         {...longPress}
         role="treeitem"
-        tabindex={props.isFocused(nodeKey()) ? 0 : -1}
-        onFocus={() => props.onFocus(props.node)}
+        tabindex={props.rows.isFocused(nodeKey()) ? 0 : -1}
+        onFocus={() => props.rows.onFocus(props.node)}
       >
         <Show
           when={isFolder()}
@@ -222,17 +223,7 @@ export function TreeItem(props: {
       <Show when={isFolder() && open()}>
         <ul class="tree nested" id={groupId()} role="group">
           <ForEachNode each={children()}>
-            {(child) => (
-              <TreeItem
-                isContext={props.isContext}
-                isFocused={props.isFocused}
-                isSelected={props.isSelected}
-                node={child()}
-                onContext={props.onContext}
-                onFocus={props.onFocus}
-                select={props.select}
-              />
-            )}
+            {(child) => <TreeItem node={child()} rows={props.rows} />}
           </ForEachNode>
         </ul>
       </Show>

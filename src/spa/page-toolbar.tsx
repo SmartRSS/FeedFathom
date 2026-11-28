@@ -1,12 +1,13 @@
 import type { Element } from "solid-js";
 import { Icon } from "./icon.tsx";
+import { backPane, navigate } from "./shell.ts";
 import backRaw from "./assets/icons/Arrows/arrow-left-fill.svg?raw";
+import settingsRaw from "./assets/icons/System/settings-5-fill.svg?raw";
 
 export function AppLink(props: {
   children: Element;
   class?: string;
   href: string;
-  navigate(to: string): void;
 }) {
   return (
     <a
@@ -14,7 +15,7 @@ export function AppLink(props: {
       href={props.href}
       onClick={(event) => {
         event.preventDefault();
-        props.navigate(props.href);
+        navigate(props.href);
       }}
     >
       {props.children}
@@ -22,10 +23,7 @@ export function AppLink(props: {
   );
 }
 
-export function PageToolbar(props: {
-  navigate(to: string): void;
-  title: string;
-}) {
+export function PageToolbar(props: { title: string }) {
   return (
     <div class="toolbar page-toolbar">
       <a
@@ -35,7 +33,7 @@ export function PageToolbar(props: {
         href="/"
         onClick={(event) => {
           event.preventDefault();
-          props.navigate("/");
+          navigate("/");
         }}
       >
         <Icon raw={backRaw} />
@@ -46,7 +44,7 @@ export function PageToolbar(props: {
 }
 
 export function ToolbarButton(props: {
-  class?: string | Record<string, boolean>;
+  class?: string | Record<string, boolean> | undefined;
   disabled?: boolean;
   icon: string;
   label: string;
@@ -70,14 +68,26 @@ export function ToolbarButton(props: {
   );
 }
 
-export function BackButton(props: { always?: boolean; backPane(): void }) {
+export function BackButton(props: { always?: boolean; onClick?(): void }) {
   return (
     <ToolbarButton
       class={{ "only-mobile": !props.always }}
       icon={backRaw}
       label="back"
       title="Back"
-      onClick={() => props.backPane()}
+      onClick={() => (props.onClick ?? backPane)()}
+    />
+  );
+}
+
+export function OptionsButton(props: { class?: string }) {
+  return (
+    <ToolbarButton
+      class={props.class}
+      icon={settingsRaw}
+      label="options"
+      title="Options"
+      onClick={() => navigate("/options")}
     />
   );
 }

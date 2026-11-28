@@ -52,6 +52,7 @@ import {
 import { describeUserAgent } from "./user-agent.ts";
 import { helpDialog } from "./dialog.tsx";
 import { AppLink, PageToolbar } from "./page-toolbar.tsx";
+import { currentPath, handleUnauthorized, navigate } from "./shell.ts";
 
 type SessionUser = NonNullable<Static<typeof sessionResponse>["user"]>;
 
@@ -152,7 +153,7 @@ function PreferenceSelect<T extends boolean | string>(props: {
   );
 }
 
-function createFormStatus(handleUnauthorized: (cause: unknown) => boolean) {
+function createFormStatus() {
   const [loading, setLoading] = createSignal(false);
   const [message, setMessage] = createSignal("");
   const [failed, setFailed] = createSignal(false);
@@ -203,18 +204,15 @@ function scrollToHashTarget() {
   }
 }
 
-export function Options(props: {
-  handleUnauthorized(cause: unknown): boolean;
-  navigate(to: string): void;
-}) {
+export function Options() {
   const [oldPassword, setOldPassword] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [passwordConfirm, setPasswordConfirm] = createSignal("");
-  const passwordStatus = createFormStatus(props.handleUnauthorized);
+  const passwordStatus = createFormStatus();
   const [passwordErrors, setPasswordErrors] = createSignal<
     Partial<Record<AccountField, string>>
   >({});
-  const opmlStatus = createFormStatus(props.handleUnauthorized);
+  const opmlStatus = createFormStatus();
   const [user, setUser] = createSignal<SessionUser>();
   const [sessionMessage, setSessionMessage] = createSignal("");
   const [logoutLoading, setLogoutLoading] = createSignal(false);
@@ -242,13 +240,13 @@ export function Options(props: {
     try {
       const session = await requestSession();
       if (!session.user) {
-        props.navigate(loginPath(location.pathname + location.search));
+        navigate(loginPath(currentPath()));
         return;
       }
       setUser(session.user);
       void loadSessions();
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setSessionMessage(messageOf(cause, "Could not load your account."));
     }
     if (location.hash) queueMicrotask(scrollToHashTarget);
@@ -259,7 +257,7 @@ export function Options(props: {
       const listed = await api("/options/sessions", sessionsResponse);
       setSessions(listed.sessions);
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setSessionsMessage(messageOf(cause, "Could not load your sessions."));
     }
   }
@@ -271,7 +269,7 @@ export function Options(props: {
       await api(path, successResponse, { method: "DELETE" });
       await loadSessions();
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setSessionsMessage(messageOf(cause, fallback));
     } finally {
       setRevokingId(undefined);
@@ -285,9 +283,9 @@ export function Options(props: {
       await api("/logout", successResponse, { method: "POST" });
       forgetAccount();
       await forgetAccountData(true);
-      props.navigate("/login");
+      navigate("/login");
     } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
+      if (handleUnauthorized(cause)) return;
       setSessionMessage(messageOf(cause, "Could not log out."));
       setLogoutLoading(false);
     }
@@ -335,7 +333,7 @@ export function Options(props: {
 
   return (
     <>
-      <PageToolbar navigate={props.navigate} title="Options" />
+      <PageToolbar title="Options" />
       <main class="options-page">
         <nav class="options-nav" aria-label="Options sections">
           <For each={sections}>
@@ -532,9 +530,7 @@ export function Options(props: {
                     {account().name} ({account().email})
                   </p>
                   <Show when={account().isAdmin}>
-                    <AppLink href="/admin" navigate={props.navigate}>
-                      Admin
-                    </AppLink>
+                    <AppLink href="/admin">Admin</AppLink>
                   </Show>
                   <button
                     type="button"
