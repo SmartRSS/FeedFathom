@@ -20,15 +20,11 @@ type XmlAttributes = Record<string, string>;
 
 type XmlElementNode = {
   attributes?: XmlAttributes;
-  children?: readonly XmlChildNode[];
+  children?: readonly unknown[];
   name: string;
 };
 
-type XmlChildNode =
-  | string
-  | XmlElementNode
-  | { comment: string }
-  | { data?: string; target: string };
+type Child = { local: string; node: XmlElementNode; prefix: string };
 
 type ParsedAuthor = {
   email: string | null;
@@ -36,9 +32,7 @@ type ParsedAuthor = {
   url: string | null;
 };
 
-type ParsedMediaItem = FeedItemMedia & {
-  length: number | null;
-};
+type ParsedMediaItem = FeedItemMedia & { length: number | null };
 
 type ParsedFeedItem = Omit<FeedMapperItem, "authors" | "media"> & {
   authors: ParsedAuthor[];
@@ -52,14 +46,14 @@ export type ParsedXmlFeed = Omit<FeedMapperInput, "items"> & {
 
 type XmlContext = {
   baseUrl: string | null;
-  hasMrss: boolean;
   inCapScope: boolean;
   namespaces: ReadonlyMap<string, string> | null;
 };
 
-type SplitName = {
-  local: string;
-  prefix: string;
+type FeedScope = {
+  authors: ParsedAuthor[];
+  language: () => string | null;
+  url: string | null;
 };
 
 const groupClosers: Readonly<Record<string, string>> = {
@@ -67,10 +61,12 @@ const groupClosers: Readonly<Record<string, string>> = {
   "<": ">",
   "[": "]",
 };
-const mailtoPattern = /^mailto:/i;
-const mrssHttp = "http://search.yahoo.com/mrss/";
-const mrssHttps = "https://search.yahoo.com/mrss/";
+const mrssUris = new Set([
+  "http://search.yahoo.com/mrss/",
+  "https://search.yahoo.com/mrss/",
+]);
 const itunesNs = "http://www.itunes.com/dtds/podcast-1.0.dtd";
+const languagePrefix = "language=";
 
 const isElementNode = (node: unknown): node is XmlElementNode =>
   typeof node === "object" &&
@@ -78,39 +74,48 @@ const isElementNode = (node: unknown): node is XmlElementNode =>
   "name" in node &&
   typeof node.name === "string";
 
-const splitName = (rawName: string): SplitName => {
-  const lower = rawName.toLowerCase();
+const splitName = (node: XmlElementNode): Child => {
+  const lower = node.name.toLowerCase();
   const colon = lower.indexOf(":");
-  if (colon === -1) return { local: lower, prefix: "" };
-  return { local: lower.slice(colon + 1), prefix: lower.slice(0, colon) };
+  return {
+    local: lower.slice(colon + 1),
+    node,
+    prefix: colon === -1 ? "" : lower.slice(0, colon),
+  };
 };
+
+const elementChildren = (node: XmlElementNode): Child[] =>
+  (node.children ?? []).filter(isElementNode).map(splitName);
+
+const childrenByName = (node: XmlElementNode): Map<string, Child[]> => {
+  const byName = new Map<string, Child[]>();
+  for (const child of elementChildren(node)) {
+    const list = byName.get(child.local);
+    if (list) list.push(child);
+    else byName.set(child.local, [child]);
+  }
+  return byName;
+};
+
+const nonEmpty = (value: string | undefined): string | null =>
+  value === undefined || value === "" ? null : value;
 
 const getAttr = (
   attrs: XmlAttributes | undefined,
   lowerName: string,
 ): string | null => {
   if (!attrs) return null;
-  if (Object.hasOwn(attrs, lowerName)) {
-    const direct = attrs[lowerName];
-    return direct !== undefined && direct.length > 0 ? direct : null;
-  }
+  if (Object.hasOwn(attrs, lowerName)) return nonEmpty(attrs[lowerName]);
   let matched: string | null = null;
-  for (const key in attrs) {
-    if (Object.hasOwn(attrs, key) && key.toLowerCase() === lowerName) {
-      const value = attrs[key];
-      matched = value !== undefined && value.length > 0 ? value : null;
-    }
+  for (const [key, value] of Object.entries(attrs)) {
+    if (key.toLowerCase() === lowerName) matched = nonEmpty(value);
   }
   return matched;
 };
 
 const resolveUrl = (url: string, baseUrl: string | null): string => {
-  if (baseUrl) {
-    try {
-      return new URL(url, baseUrl).href;
-    } catch {}
-  }
-  return url;
+  const resolved = baseUrl ? URL.parse(url, baseUrl)?.href : undefined;
+  return resolved ?? url;
 };
 
 const getAttrAsUrl = (
@@ -137,84 +142,36 @@ const childContext = (
   parent: XmlContext,
 ): XmlContext => {
   if (!attrs) return parent;
-  let hasXmlBase = false;
-  let hasXmlns = false;
-  for (const key in attrs) {
-    if (!Object.hasOwn(attrs, key)) continue;
-    const first = key.charCodeAt(0);
-    if (first !== 120 && first !== 88) continue;
-    const lower = key.toLowerCase();
-    if (lower === "xml:base") hasXmlBase = true;
-    else if (lower === "xmlns" || lower.startsWith("xmlns:")) hasXmlns = true;
-  }
-  if (!hasXmlBase && !hasXmlns) return parent;
-
   let baseUrl = parent.baseUrl;
-  if (hasXmlBase) {
-    const xmlBase = getAttr(attrs, "xml:base");
-    if (xmlBase) {
-      if (parent.baseUrl) {
-        try {
-          baseUrl = new URL(xmlBase, parent.baseUrl).href;
-        } catch {
-          baseUrl = xmlBase;
-        }
-      } else {
-        baseUrl = xmlBase;
-      }
-    }
+  const xmlBase = getAttr(attrs, "xml:base");
+  if (xmlBase) {
+    baseUrl = parent.baseUrl
+      ? (URL.parse(xmlBase, parent.baseUrl)?.href ?? xmlBase)
+      : xmlBase;
   }
-
   let namespaces = parent.namespaces;
   let inCapScope = parent.inCapScope;
-  let hasMrss = parent.hasMrss;
-  if (hasXmlns) {
-    const next = new Map(parent.namespaces ?? undefined);
-    for (const key in attrs) {
-      if (!Object.hasOwn(attrs, key)) continue;
-      const lower = key.toLowerCase();
-      if (lower === "xmlns") {
-        const uri = String(attrs[key]).trim();
-        next.set("", uri);
-        if (isCapNamespace(uri)) inCapScope = true;
-        if (isMediaRssUri(uri)) hasMrss = true;
-      } else if (lower.startsWith("xmlns:")) {
-        const uri = String(attrs[key]).trim();
-        next.set(lower.slice(6), uri);
-        if (isCapNamespace(uri)) inCapScope = true;
-        if (isMediaRssUri(uri)) hasMrss = true;
-      }
-    }
-    namespaces = next;
+  for (const [key, value] of Object.entries(attrs)) {
+    const lower = key.toLowerCase();
+    if (lower !== "xmlns" && !lower.startsWith("xmlns:")) continue;
+    namespaces = new Map([
+      ...(namespaces ?? []),
+      [lower.slice(6), value.trim()],
+    ]);
+    if (isCapNamespace(value.trim())) inCapScope = true;
   }
-
-  return { baseUrl, hasMrss, inCapScope, namespaces };
+  return { baseUrl, inCapScope, namespaces };
 };
 
-const isMediaRssUri = (uri: string | undefined): boolean =>
-  uri === mrssHttp || uri === mrssHttps;
+const namespaceOf = (child: Child, parentCtx: XmlContext) =>
+  childContext(child.node.attributes, parentCtx).namespaces?.get(child.prefix);
 
-const isMediaRssNode = (
-  node: XmlElementNode,
-  prefix: string,
-  parentCtx: XmlContext,
-): boolean => {
-  if (!parentCtx.hasMrss && !node.attributes) return false;
-  const ctx = childContext(node.attributes, parentCtx);
-  if (!ctx.hasMrss) return false;
-  return isMediaRssUri(ctx.namespaces?.get(prefix));
-};
+const isMediaRss = (child: Child, parentCtx: XmlContext): boolean =>
+  mrssUris.has(namespaceOf(child, parentCtx) ?? "");
 
 const textContent = (node: XmlElementNode): string => {
-  const children = node.children;
-  if (!children || children.length === 0) return "";
-  if (children.length === 1) {
-    const only = children[0];
-    if (typeof only === "string") return only;
-    return isElementNode(only) ? textContent(only) : "";
-  }
   let out = "";
-  for (const child of children) {
+  for (const child of node.children ?? []) {
     if (typeof child === "string") out += child;
     else if (isElementNode(child)) out += textContent(child);
   }
@@ -226,14 +183,8 @@ const textContentNormalized = (node: XmlElementNode): string => {
   return trimmed.includes("&") ? decodeHtmlReferences(trimmed) : trimmed;
 };
 
-const hasOnlyTextChildren = (node: XmlElementNode): boolean => {
-  const children = node.children;
-  if (!children) return true;
-  for (const child of children) {
-    if (isElementNode(child)) return false;
-  }
-  return true;
-};
+const textOf = (child: Child | undefined): string =>
+  child ? textContentNormalized(child.node) : "";
 
 const escapeXml = (value: string): string =>
   value
@@ -243,23 +194,14 @@ const escapeXml = (value: string): string =>
     .replaceAll('"', "&quot;")
     .replaceAll("'", "&apos;");
 
-const serializeChildren = (
-  children: readonly XmlChildNode[] | undefined,
-): string => {
-  if (!children || children.length === 0) return "";
+const serializeChildren = (children: readonly unknown[] = []): string => {
   let xml = "";
   for (const child of children) {
-    if (typeof child === "string") {
-      xml += escapeXml(child);
-      continue;
-    }
+    if (typeof child === "string") xml += escapeXml(child);
     if (!isElementNode(child)) continue;
     let attributes = "";
-    if (child.attributes) {
-      for (const key in child.attributes) {
-        if (!Object.hasOwn(child.attributes, key)) continue;
-        attributes += ` ${key}="${escapeXml(String(child.attributes[key]))}"`;
-      }
+    for (const [key, value] of Object.entries(child.attributes ?? {})) {
+      attributes += ` ${key}="${escapeXml(value)}"`;
     }
     xml += `<${child.name}${attributes}>${serializeChildren(child.children)}</${child.name}>`;
   }
@@ -274,13 +216,10 @@ const innerHtml = (node: XmlElementNode): string => {
 };
 
 const unwrapGrouped = (text: string): string => {
-  const first = text[0];
-  if (first === undefined) return text;
-  const closer = groupClosers[first];
-  if (closer !== undefined && text.at(-1) === closer) {
-    return text.slice(1, -1);
-  }
-  return text;
+  const closer = groupClosers[text[0] ?? ""];
+  return closer !== undefined && text.at(-1) === closer
+    ? text.slice(1, -1)
+    : text;
 };
 
 const parseContactString = (authorString: string): ParsedAuthor | null => {
@@ -293,10 +232,9 @@ const parseContactString = (authorString: string): ParsedAuthor | null => {
     const lower = text.toLowerCase();
     const isUrl = lower.startsWith("http://") || lower.startsWith("https://");
     const isEmail = !isUrl && text.includes("@");
-    if (isEmail) text = text.replace(mailtoPattern, "");
+    if (isEmail) text = text.replace(/^mailto:/i, "");
     return { isEmail, isUrl, text };
   });
-
   const email = words.find(({ isEmail }) => isEmail)?.text ?? null;
   const url = words.find(({ isUrl }) => isUrl)?.text ?? null;
   let name: string | null = authorString;
@@ -312,75 +250,63 @@ const parseContactString = (authorString: string): ParsedAuthor | null => {
   return { email, name, url };
 };
 
-const findFirstChild = (
-  node: XmlElementNode,
-  targetLocal: string,
-): { node: XmlElementNode; prefix: string } | null => {
-  const children = node.children;
-  if (!children) return null;
-  for (const child of children) {
-    if (!isElementNode(child)) continue;
-    const { local, prefix } = splitName(child.name);
-    if (local === targetLocal) return { node: child, prefix };
+const contactAuthors = (elements: readonly Child[]): ParsedAuthor[] => {
+  const authors: ParsedAuthor[] = [];
+  for (const element of elements) {
+    const contact = parseContactString(textOf(element));
+    if (contact !== null) authors.push(contact);
   }
-  return null;
+  return authors;
 };
 
 const extractAuthorsWithoutMarkup = (
-  managingEditors: readonly XmlElementNode[],
-  authors: readonly XmlElementNode[],
-  creators: readonly XmlElementNode[],
+  contributors: readonly Child[],
 ): ParsedAuthor[] | undefined => {
-  const raw: string[] = [];
-  let foundMarkup = false;
-  for (const list of [managingEditors, authors, creators]) {
-    for (const element of list) {
-      if (!hasOnlyTextChildren(element)) continue;
-      const text = textContentNormalized(element);
-      if (hasHtmlTag(text)) foundMarkup = true;
-      raw.push(text);
-    }
-  }
-  if (!foundMarkup) return undefined;
+  const texts = contributors
+    .filter(({ node }) => !(node.children ?? []).some(isElementNode))
+    .map(textOf);
+  if (!texts.some(hasHtmlTag)) return undefined;
   const parsed: ParsedAuthor[] = [];
-  for (const text of raw) {
+  for (const text of texts) {
     const contact = parseContactString(stripHtmlTags(text));
     if (contact !== null) parsed.push(contact);
   }
   return parsed;
 };
 
-const parseAtomAuthor = (
-  author: XmlElementNode,
+const atomAuthors = (
+  authors: readonly Child[],
   parentCtx: XmlContext,
-): ParsedAuthor | null => {
-  const authorCtx = childContext(author.attributes, parentCtx);
-  let name: string | null = null;
-  let uri: string | null = null;
-  let url: string | null = null;
-  let email: string | null = null;
-  if (author.children) {
-    for (const child of author.children) {
-      if (!isElementNode(child)) continue;
-      const { local } = splitName(child.name);
-      if (local === "name" && name === null) {
-        name = textContentNormalized(child) || null;
-      } else if (local === "uri" && uri === null) {
-        const ctx = childContext(child.attributes, authorCtx);
-        uri = resolveUrl(textContent(child).trim(), ctx.baseUrl) || null;
-      } else if (local === "url" && url === null) {
-        const ctx = childContext(child.attributes, authorCtx);
-        url = resolveUrl(textContent(child).trim(), ctx.baseUrl) || null;
-      } else if (local === "email" && email === null) {
-        email = textContentNormalized(child) || null;
+): ParsedAuthor[] => {
+  const parsed: ParsedAuthor[] = [];
+  for (const { node: author } of authors) {
+    const authorCtx = childContext(author.attributes, parentCtx);
+    const fields = childrenByName(author);
+    const firstValue = (
+      local: string,
+      read: (child: Child) => string | null,
+    ): string | null => {
+      for (const child of fields.get(local) ?? []) {
+        const value = read(child);
+        if (value !== null) return value;
       }
-    }
+      return null;
+    };
+    const text = (child: Child) => textOf(child) || null;
+    const link = (child: Child) => {
+      const ctx = childContext(child.node.attributes, authorCtx);
+      return resolveUrl(textContent(child.node).trim(), ctx.baseUrl) || null;
+    };
+    const name = firstValue("name", text);
+    const url = firstValue("uri", link) ?? firstValue("url", link);
+    const email = firstValue("email", text);
+    const contact =
+      name || url || email
+        ? { email, name, url }
+        : parseContactString(textContentNormalized(author));
+    if (contact !== null) parsed.push(contact);
   }
-  const resolvedUrl = uri ?? url;
-  if (name || resolvedUrl || email) {
-    return { email, name, url: resolvedUrl };
-  }
-  return parseContactString(textContentNormalized(author));
+  return parsed;
 };
 
 type MrssHostMetadata = {
@@ -389,139 +315,125 @@ type MrssHostMetadata = {
   title: string | null;
 };
 
-const emptyMrssHostMetadata: MrssHostMetadata = {
-  description: null,
-  thumbnail: null,
-  title: null,
-};
-
 const readMrssHostMetadata = (
   host: XmlElementNode,
   hostCtx: XmlContext,
 ): MrssHostMetadata => {
-  const children = host.children;
-  if (!children || children.length === 0) return emptyMrssHostMetadata;
-  let seenThumb = false;
-  let seenTitle = false;
-  let seenDesc = false;
-  let thumbnail: string | null = null;
-  let title: string | null = null;
-  let description: string | null = null;
-  for (const child of children) {
-    if (!isElementNode(child)) continue;
-    const { local, prefix } = splitName(child.name);
-    if (local === "thumbnail" && !seenThumb) {
-      seenThumb = true;
-      if (isMediaRssNode(child, prefix, hostCtx)) {
-        const thumbCtx = childContext(child.attributes, hostCtx);
-        thumbnail = getAttrAsUrl(child.attributes, "url", thumbCtx.baseUrl);
-      }
-    } else if (local === "title" && !seenTitle) {
-      seenTitle = true;
-      if (isMediaRssNode(child, prefix, hostCtx)) {
-        title = textContentNormalized(child) || null;
-      }
-    } else if (local === "description" && !seenDesc) {
-      seenDesc = true;
-      if (isMediaRssNode(child, prefix, hostCtx)) {
-        description = textContentNormalized(child) || null;
-      }
-    }
-    if (seenThumb && seenTitle && seenDesc) break;
-  }
-  return { description, thumbnail, title };
+  const children = childrenByName(host);
+  const mrssChild = (local: string): Child | undefined => {
+    const child = children.get(local)?.[0];
+    return child && isMediaRss(child, hostCtx) ? child : undefined;
+  };
+  const thumbnail = mrssChild("thumbnail");
+  return {
+    description: textOf(mrssChild("description")) || null,
+    thumbnail: thumbnail
+      ? getAttrAsUrl(
+          thumbnail.node.attributes,
+          "url",
+          childContext(thumbnail.node.attributes, hostCtx).baseUrl,
+        )
+      : null,
+    title: textOf(mrssChild("title")) || null,
+  };
+};
+
+const mediaItem = (
+  attrs: XmlAttributes | undefined,
+  url: string,
+  title: string | null,
+  medium: string | null = null,
+): ParsedMediaItem => {
+  const mimeType = getAttr(attrs, "type")?.toLowerCase() ?? null;
+  const type =
+    medium ?? (mimeType !== null ? (mimeType.split("/")[0] ?? null) : null);
+  return {
+    image: type === "image" ? url : null,
+    length: getAttrAsNumber(attrs, "length"),
+    mimeType,
+    title,
+    type,
+    url,
+  };
 };
 
 const parseMrssItem = (
-  mediaItem: XmlElementNode,
+  content: XmlElementNode,
   parentMeta: MrssHostMetadata,
   parentCtx: XmlContext,
 ): ParsedMediaItem | null => {
-  const mediaCtx = childContext(mediaItem.attributes, parentCtx);
-  const url = getAttrAsUrl(mediaItem.attributes, "url", mediaCtx.baseUrl);
+  const attrs = content.attributes;
+  const mediaCtx = childContext(attrs, parentCtx);
+  const url = getAttrAsUrl(attrs, "url", mediaCtx.baseUrl);
   if (!url) return null;
-
-  const length =
-    getAttrAsNumber(mediaItem.attributes, "length") ??
-    getAttrAsNumber(mediaItem.attributes, "filesize");
-  const mimeType = getAttr(mediaItem.attributes, "type")?.toLowerCase() ?? null;
-  const medium = getAttr(mediaItem.attributes, "medium")?.toLowerCase() ?? null;
-  const type =
-    medium ?? (mimeType !== null ? (mimeType.split("/")[0] ?? null) : null);
-
-  const ownMeta = readMrssHostMetadata(mediaItem, mediaCtx);
-  const thumbnail =
-    ownMeta.thumbnail ??
-    parentMeta.thumbnail ??
-    (type === "image" ? url : null);
-  const title =
+  const medium = getAttr(attrs, "medium")?.toLowerCase() ?? null;
+  const ownMeta = readMrssHostMetadata(content, mediaCtx);
+  const media = mediaItem(attrs, url, null, medium);
+  media.image = ownMeta.thumbnail ?? parentMeta.thumbnail ?? media.image;
+  media.length ??= getAttrAsNumber(attrs, "filesize");
+  media.title =
     ownMeta.title ??
     parentMeta.title ??
     ownMeta.description ??
     parentMeta.description;
-
-  return { image: thumbnail, length, mimeType, title, type, url };
+  return media;
 };
 
 const collectMrssMedia = (
   itemNode: XmlElementNode,
   itemCtx: XmlContext,
-  mrssContents: readonly XmlElementNode[],
-  mrssGroups: readonly { ctx: XmlContext; node: XmlElementNode }[],
+  contents: readonly Child[],
+  groups: readonly Child[],
   out: ParsedMediaItem[],
 ): void => {
-  if (mrssContents.length > 0) {
-    const itemMeta = readMrssHostMetadata(itemNode, itemCtx);
-    for (const content of mrssContents) {
-      const media = parseMrssItem(content, itemMeta, itemCtx);
+  const add = (
+    host: XmlElementNode,
+    ctx: XmlContext,
+    hostContents: readonly Child[],
+  ): void => {
+    if (hostContents.length === 0) return;
+    const meta = readMrssHostMetadata(host, ctx);
+    for (const content of hostContents) {
+      const media = parseMrssItem(content.node, meta, ctx);
       if (media) out.push(media);
     }
-  }
-  for (const { ctx: groupCtx, node: group } of mrssGroups) {
-    if (!group.children) continue;
-    let groupMeta: MrssHostMetadata | null = null;
-    for (const child of group.children) {
-      if (!isElementNode(child)) continue;
-      const { local, prefix } = splitName(child.name);
-      if (local === "content" && isMediaRssNode(child, prefix, groupCtx)) {
-        groupMeta ??= readMrssHostMetadata(group, groupCtx);
-        const media = parseMrssItem(child, groupMeta, groupCtx);
-        if (media) out.push(media);
-      }
-    }
+  };
+  add(itemNode, itemCtx, contents);
+  for (const group of groups) {
+    const ctx = childContext(group.node.attributes, itemCtx);
+    const groupContents = elementChildren(group.node).filter(
+      (child) => child.local === "content" && isMediaRss(child, ctx),
+    );
+    add(group.node, ctx, groupContents);
   }
 };
 
 const dedupeMedia = (items: ParsedMediaItem[]): ParsedMediaItem[] => {
-  if (items.length <= 1) return items;
   const seen = new Set<string>();
-  const deduped: ParsedMediaItem[] = [];
-  for (const item of items) {
-    if (seen.has(item.url)) continue;
+  return items.filter((item) => {
+    if (seen.has(item.url)) return false;
     seen.add(item.url);
-    deduped.push(item);
-  }
-  return deduped;
+    return true;
+  });
 };
 
 const findMediaDescription = (
-  itemDescriptions: readonly XmlElementNode[],
-  mrssGroups: readonly { ctx: XmlContext; node: XmlElementNode }[],
+  descriptions: readonly Child[],
+  groups: readonly Child[],
+  itemCtx: XmlContext,
 ): string | undefined => {
-  for (const desc of itemDescriptions) {
-    const text = textContent(desc);
-    if (text.trim()) return text;
-  }
-  for (const { ctx: groupCtx, node: group } of mrssGroups) {
-    if (!group.children) continue;
-    for (const child of group.children) {
-      if (!isElementNode(child)) continue;
-      const { local, prefix } = splitName(child.name);
-      if (local !== "description" || !isMediaRssNode(child, prefix, groupCtx))
-        continue;
-      const text = textContent(child);
-      if (text.trim()) return text;
+  const candidates = [...descriptions];
+  for (const group of groups) {
+    const ctx = childContext(group.node.attributes, itemCtx);
+    for (const child of elementChildren(group.node)) {
+      if (child.local === "description" && isMediaRss(child, ctx)) {
+        candidates.push(child);
+      }
     }
+  }
+  for (const { node } of candidates) {
+    const text = textContent(node);
+    if (text.trim()) return text;
   }
   return undefined;
 };
@@ -530,110 +442,73 @@ const readCapFields = (
   entry: XmlElementNode,
   entryCtx: XmlContext,
 ): CapAlert | undefined => {
-  if (!entry.children) return undefined;
   const fields = new Map<string, string>();
-  for (const child of entry.children) {
-    if (!isElementNode(child)) continue;
-    const { local, prefix } = splitName(child.name);
-    const ctx = childContext(child.attributes, entryCtx);
-    if (!isCapNamespace(ctx.namespaces?.get(prefix))) continue;
-    if (!fields.has(local)) fields.set(local, textContent(child).trim());
+  for (const child of elementChildren(entry)) {
+    if (!isCapNamespace(namespaceOf(child, entryCtx))) continue;
+    if (!fields.has(child.local)) {
+      fields.set(child.local, textContent(child.node).trim());
+    }
   }
   return buildCapAlert(fields);
 };
 
+const languageTerm = (terms: readonly string[]): string | undefined =>
+  terms
+    .find((term) => term.startsWith(languagePrefix))
+    ?.slice(languagePrefix.length);
+
 const extractAtomLanguageCategory = (node: XmlElementNode): string | null => {
-  if (!node.children) return null;
   let subjectMatch: string | null = null;
-  for (const child of node.children) {
-    if (!isElementNode(child)) continue;
-    const { local } = splitName(child.name);
-    if (local === "category") {
-      const term = getAttr(child.attributes, "term");
-      if (term?.startsWith("language=")) return term.slice("language=".length);
-    } else if (local === "subject" && subjectMatch === null) {
-      const term = textContentNormalized(child);
-      if (term.startsWith("language="))
-        subjectMatch = term.slice("language=".length);
+  for (const child of elementChildren(node)) {
+    if (child.local === "category") {
+      const term = getAttr(child.node.attributes, "term");
+      if (term?.startsWith(languagePrefix)) {
+        return term.slice(languagePrefix.length);
+      }
+    } else if (child.local === "subject") {
+      subjectMatch ??= languageTerm([textOf(child)]) ?? null;
     }
   }
   return subjectMatch;
 };
 
-const hasAnyAtomCategory = (node: XmlElementNode): boolean => {
-  if (!node.children) return false;
-  for (const child of node.children) {
-    if (!isElementNode(child)) continue;
-    const { local } = splitName(child.name);
-    if (local === "category" && getAttr(child.attributes, "term")) return true;
-    if (local === "subject" && textContentNormalized(child)) return true;
-  }
-  return false;
-};
+const hasAnyAtomCategory = (node: XmlElementNode): boolean =>
+  elementChildren(node).some(
+    (child) =>
+      (child.local === "category" &&
+        getAttr(child.node.attributes, "term") !== null) ||
+      (child.local === "subject" && textOf(child) !== ""),
+  );
 
-const isItunesElement = (
-  node: XmlElementNode,
-  prefix: string,
-  parentCtx: XmlContext,
-): boolean => {
-  if (prefix === "itunes") return true;
-  const ctx = childContext(node.attributes, parentCtx);
-  return ctx.namespaces?.get(prefix) === itunesNs;
-};
-
-const collectItunesSubcategories = (
-  child: XmlElementNode,
-  level1: string,
-  level1Ctx: XmlContext,
-  out: string[],
-): boolean => {
-  if (!child.children) return false;
-  let addedChild = false;
-  for (const sub of child.children) {
-    if (!isElementNode(sub)) continue;
-    const subName = splitName(sub.name);
-    if (
-      subName.local !== "category" ||
-      !isItunesElement(sub, subName.prefix, level1Ctx)
-    ) {
-      continue;
-    }
-    const level2 = getAttr(sub.attributes, "text");
-    if (level2) {
-      out.push(`${level1}/${level2}`);
-      addedChild = true;
-    }
-  }
-  return addedChild;
-};
+const isItunes = (child: Child, parentCtx: XmlContext): boolean =>
+  child.prefix === "itunes" || namespaceOf(child, parentCtx) === itunesNs;
 
 const collectRssCategoryTerms = (
   node: XmlElementNode,
   nodeCtx: XmlContext,
 ): string[] => {
-  if (!node.children) return [];
   const plain: string[] = [];
   const itunes: string[] = [];
   const subjects: string[] = [];
-  for (const child of node.children) {
-    if (!isElementNode(child)) continue;
-    const { local, prefix } = splitName(child.name);
-    if (local === "category") {
-      if (isItunesElement(child, prefix, nodeCtx)) {
-        const level1 = getAttr(child.attributes, "text");
-        if (!level1) continue;
-        const level1Ctx = childContext(child.attributes, nodeCtx);
-        if (!collectItunesSubcategories(child, level1, level1Ctx, itunes)) {
-          itunes.push(level1);
-        }
-      } else {
-        const term = textContentNormalized(child);
-        if (term) plain.push(term);
-      }
-    } else if (local === "subject") {
-      const term = textContentNormalized(child);
-      if (term) subjects.push(term);
+  for (const child of elementChildren(node)) {
+    if (child.local === "subject") {
+      if (textOf(child)) subjects.push(textOf(child));
+      continue;
     }
+    if (child.local !== "category") continue;
+    if (!isItunes(child, nodeCtx)) {
+      if (textOf(child)) plain.push(textOf(child));
+      continue;
+    }
+    const level1 = getAttr(child.node.attributes, "text");
+    if (!level1) continue;
+    const level1Ctx = childContext(child.node.attributes, nodeCtx);
+    const level2 = elementChildren(child.node)
+      .filter((sub) => sub.local === "category" && isItunes(sub, level1Ctx))
+      .map((sub) => getAttr(sub.node.attributes, "text"))
+      .filter((text) => text !== null);
+    if (level2.length === 0) itunes.push(level1);
+    for (const text of level2) itunes.push(`${level1}/${text}`);
   }
   return [...plain, ...itunes, ...subjects];
 };
@@ -642,7 +517,7 @@ const extractCapLanguage = (
   item: XmlElementNode,
   itemCtx: XmlContext,
   isAtom: boolean,
-  feedLanguageFallback: () => string | null,
+  feed: FeedScope,
 ): string => {
   const xmlLang = getAttr(item.attributes, "xml:lang");
   if (xmlLang !== null) return xmlLang;
@@ -650,635 +525,198 @@ const extractCapLanguage = (
     const own = extractAtomLanguageCategory(item);
     if (own !== null) return own;
     if (hasAnyAtomCategory(item)) return "";
-    return feedLanguageFallback() ?? "";
+    return feed.language() ?? "";
   }
   const terms = collectRssCategoryTerms(item, itemCtx);
-  if (terms.length > 0) {
-    const found = terms.find((term) => term.startsWith("language="));
-    return found ? found.slice("language=".length) : "";
-  }
-  return feedLanguageFallback() ?? "";
+  if (terms.length > 0) return languageTerm(terms) ?? "";
+  return feed.language() ?? "";
 };
 
-const resolveAgainstFeedUrl = (
-  url: string | null,
-  feedUrl: string | null,
+const rssLinkUrl = (
+  links: readonly Child[],
+  parentCtx: XmlContext,
 ): string | null => {
-  if (!url) return null;
-  try {
-    return new URL(url, feedUrl ?? undefined).href;
-  } catch {
-    return url;
-  }
+  const link = links.find(({ node }) => textContent(node).trim());
+  if (!link) return null;
+  const linkCtx = childContext(link.node.attributes, parentCtx);
+  return resolveUrl(textContent(link.node).trim(), linkCtx.baseUrl) || null;
 };
 
-const parseRssItem = (
+const atomLinkUrl = (
+  links: readonly Child[],
+  parentCtx: XmlContext,
+): string | null => {
+  const withRel = (rel: string | null) =>
+    links.find(({ node }) => getAttr(node.attributes, "rel") === rel);
+  const hrefOf = ({ node }: Child): string | null =>
+    getAttrAsUrl(
+      node.attributes,
+      "href",
+      childContext(node.attributes, parentCtx).baseUrl,
+    );
+  const alternate = withRel("alternate");
+  const noRel = withRel(null);
+  let url = alternate ? hrefOf(alternate) : null;
+  if (!url && noRel) url = hrefOf(noRel);
+  return url;
+};
+
+const contributorsOf = (byName: ReadonlyMap<string, Child[]>): Child[] => [
+  ...(byName.get("managingeditor") ?? []),
+  ...(byName.get("author") ?? []),
+  ...(byName.get("creator") ?? []),
+];
+
+const parseItem = (
   itemNode: XmlElementNode,
   parentCtx: XmlContext,
-  feedUrl: string | null,
-  feedAuthors: ParsedAuthor[],
-  feedLanguageFallback: () => string | null,
+  feed: FeedScope,
+  isAtom: boolean,
 ): ParsedFeedItem => {
-  const itemCtx = childContext(itemNode.attributes, parentCtx);
-  let guidNode: XmlElementNode | null = null;
-  let titleNode: XmlElementNode | null = null;
-  let descNode: XmlElementNode | null = null;
-  let encodedNode: { node: XmlElementNode; prefix: string } | null = null;
-  let pubDateNode: XmlElementNode | null = null;
-  let dateNode: XmlElementNode | null = null;
-  let firstLinkUrl: string | null = null;
-  let managingEditors: XmlElementNode[] | null = null;
-  let authorNodes: XmlElementNode[] | null = null;
-  let creatorNodes: XmlElementNode[] | null = null;
-  let enclosures: XmlElementNode[] | null = null;
-  let mrssContents: XmlElementNode[] | null = null;
-  let mrssGroups: { ctx: XmlContext; node: XmlElementNode }[] | null = null;
-  let mrssDescriptions: XmlElementNode[] | null = null;
-
-  if (itemNode.children) {
-    for (const child of itemNode.children) {
-      if (!isElementNode(child)) continue;
-      const { local, prefix } = splitName(child.name);
-      switch (local) {
-        case "guid": {
-          guidNode ??= child;
-          break;
-        }
-        case "title": {
-          titleNode ??= child;
-          break;
-        }
-        case "description": {
-          descNode ??= child;
-          if (isMediaRssNode(child, prefix, itemCtx)) {
-            mrssDescriptions ??= [];
-            mrssDescriptions.push(child);
-          }
-          break;
-        }
-        case "encoded": {
-          encodedNode ??= { node: child, prefix };
-          break;
-        }
-        case "link": {
-          if (firstLinkUrl === null) {
-            const raw = textContent(child).trim();
-            if (raw) {
-              const linkCtx = childContext(child.attributes, itemCtx);
-              firstLinkUrl = resolveUrl(raw, linkCtx.baseUrl) || null;
-            }
-          }
-          break;
-        }
-        case "pubdate": {
-          pubDateNode ??= child;
-          break;
-        }
-        case "date": {
-          dateNode ??= child;
-          break;
-        }
-        case "managingeditor": {
-          managingEditors ??= [];
-          managingEditors.push(child);
-          break;
-        }
-        case "author": {
-          authorNodes ??= [];
-          authorNodes.push(child);
-          break;
-        }
-        case "creator": {
-          creatorNodes ??= [];
-          creatorNodes.push(child);
-          break;
-        }
-        case "enclosure": {
-          enclosures ??= [];
-          enclosures.push(child);
-          break;
-        }
-        case "content": {
-          if (isMediaRssNode(child, prefix, itemCtx)) {
-            mrssContents ??= [];
-            mrssContents.push(child);
-          }
-          break;
-        }
-        case "group": {
-          if (isMediaRssNode(child, prefix, itemCtx)) {
-            mrssGroups ??= [];
-            mrssGroups.push({
-              ctx: childContext(child.attributes, itemCtx),
-              node: child,
-            });
-          }
-          break;
-        }
-        default:
-          break;
-      }
+  const ctx = childContext(itemNode.attributes, parentCtx);
+  const byName = childrenByName(itemNode);
+  const all = (local: string): Child[] => byName.get(local) ?? [];
+  const first = (local: string): Child | undefined => byName.get(local)?.[0];
+  const firstDate = (...locals: string[]): Date | null => {
+    for (const local of locals) {
+      const child = first(local);
+      const date = child ? parseFeedDate(textContent(child.node)) : null;
+      if (date !== null) return date;
     }
-  }
-
-  const content =
-    encodedNode?.prefix === "content"
-      ? textContentNormalized(encodedNode.node) || null
-      : null;
-  let description = descNode ? textContentNormalized(descNode) || null : null;
-  if (
-    content === null &&
-    description === null &&
-    (mrssDescriptions !== null || mrssGroups !== null)
-  ) {
-    const mediaDesc = asHtmlText(
-      findMediaDescription(mrssDescriptions ?? [], mrssGroups ?? []),
-    );
-    if (mediaDesc) description = mediaDesc;
-  }
-
-  const parsedDate = dateNode ? parseFeedDate(textContent(dateNode)) : null;
-  const published =
-    (pubDateNode ? parseFeedDate(textContent(pubDateNode)) : null) ??
-    parsedDate;
-  const updated = parsedDate ?? published;
-
-  let authors: ParsedAuthor[];
-  const stripped =
-    managingEditors || authorNodes || creatorNodes
-      ? extractAuthorsWithoutMarkup(
-          managingEditors ?? [],
-          authorNodes ?? [],
-          creatorNodes ?? [],
-        )
-      : undefined;
-  if (stripped !== undefined) {
-    authors = stripped;
-  } else if (authorNodes || creatorNodes) {
-    const itemAuthors: ParsedAuthor[] = [];
-    for (const list of [authorNodes, creatorNodes]) {
-      if (!list) continue;
-      for (const el of list) {
-        const contact = parseContactString(textContentNormalized(el));
-        if (contact !== null) itemAuthors.push(contact);
-      }
-    }
-    authors = itemAuthors.length > 0 ? itemAuthors : feedAuthors;
-  } else {
-    authors = feedAuthors;
-  }
-
-  let media: ParsedMediaItem[] = [];
-  if (enclosures || mrssContents || mrssGroups) {
-    const list: ParsedMediaItem[] = [];
-    if (enclosures) {
-      for (const enclosure of enclosures) {
-        const encCtx = childContext(enclosure.attributes, itemCtx);
-        const encUrl = getAttrAsUrl(
-          enclosure.attributes,
-          "url",
-          encCtx.baseUrl,
-        );
-        if (!encUrl) continue;
-        const length = getAttrAsNumber(enclosure.attributes, "length");
-        const mimeType =
-          getAttr(enclosure.attributes, "type")?.toLowerCase() ?? null;
-        const type =
-          mimeType !== null ? (mimeType.split("/")[0] ?? null) : null;
-        list.push({
-          image: type === "image" ? encUrl : null,
-          length,
-          mimeType,
-          title: null,
-          type,
-          url: encUrl,
-        });
-      }
-    }
-    if (mrssContents || mrssGroups) {
-      collectMrssMedia(
-        itemNode,
-        itemCtx,
-        mrssContents ?? [],
-        mrssGroups ?? [],
-        list,
-      );
-    }
-    media = dedupeMedia(list);
-  }
-
-  const item: ParsedFeedItem = {
-    authors,
-    content,
-    description,
-    id: guidNode ? textContentNormalized(guidNode) || null : null,
-    media,
-    published,
-    title: titleNode ? textContentNormalized(titleNode) || null : null,
-    updated,
-    url: resolveAgainstFeedUrl(firstLinkUrl, feedUrl),
+    return null;
   };
-
-  if (itemCtx.inCapScope) {
-    const language = extractCapLanguage(
-      itemNode,
-      itemCtx,
-      false,
-      feedLanguageFallback,
-    );
-    const cap = readCapFields(itemNode, itemCtx);
-    item.language = language;
-    if (cap !== undefined) item.cap = cap;
-  }
-
-  return item;
-};
-
-const parseAtomItem = (
-  entryNode: XmlElementNode,
-  parentCtx: XmlContext,
-  feedUrl: string | null,
-  feedAuthors: ParsedAuthor[],
-  feedLanguageFallback: () => string | null,
-): ParsedFeedItem => {
-  const entryCtx = childContext(entryNode.attributes, parentCtx);
-  let idNode: XmlElementNode | null = null;
-  let titleNode: XmlElementNode | null = null;
-  let summaryNode: XmlElementNode | null = null;
-  let contentNode: XmlElementNode | null = null;
-  let publishedNode: XmlElementNode | null = null;
-  let issuedNode: XmlElementNode | null = null;
-  let modifiedNode: XmlElementNode | null = null;
-  let updatedNode: XmlElementNode | null = null;
-  let firstAltLink: XmlElementNode | null = null;
-  let firstNoRelLink: XmlElementNode | null = null;
-  let enclosureLinks: XmlElementNode[] | null = null;
-  let managingEditors: XmlElementNode[] | null = null;
-  let authorNodes: XmlElementNode[] | null = null;
-  let creatorNodes: XmlElementNode[] | null = null;
-  let mrssContents: XmlElementNode[] | null = null;
-  let mrssGroups: { ctx: XmlContext; node: XmlElementNode }[] | null = null;
-  let mrssDescriptions: XmlElementNode[] | null = null;
-
-  if (entryNode.children) {
-    for (const child of entryNode.children) {
-      if (!isElementNode(child)) continue;
-      const { local, prefix } = splitName(child.name);
-      switch (local) {
-        case "id": {
-          idNode ??= child;
-          break;
-        }
-        case "title": {
-          titleNode ??= child;
-          break;
-        }
-        case "summary": {
-          summaryNode ??= child;
-          break;
-        }
-        case "content": {
-          contentNode ??= child;
-          if (isMediaRssNode(child, prefix, entryCtx)) {
-            mrssContents ??= [];
-            mrssContents.push(child);
-          }
-          break;
-        }
-        case "published": {
-          publishedNode ??= child;
-          break;
-        }
-        case "issued": {
-          issuedNode ??= child;
-          break;
-        }
-        case "modified": {
-          modifiedNode ??= child;
-          break;
-        }
-        case "updated": {
-          updatedNode ??= child;
-          break;
-        }
-        case "link": {
-          const rel = getAttr(child.attributes, "rel");
-          if (rel === "alternate" && firstAltLink === null) {
-            firstAltLink = child;
-          } else if (rel === null && firstNoRelLink === null) {
-            firstNoRelLink = child;
-          } else if (rel === "enclosure") {
-            enclosureLinks ??= [];
-            enclosureLinks.push(child);
-          }
-          break;
-        }
-        case "managingeditor": {
-          managingEditors ??= [];
-          managingEditors.push(child);
-          break;
-        }
-        case "author": {
-          authorNodes ??= [];
-          authorNodes.push(child);
-          break;
-        }
-        case "creator": {
-          creatorNodes ??= [];
-          creatorNodes.push(child);
-          break;
-        }
-        case "group": {
-          if (isMediaRssNode(child, prefix, entryCtx)) {
-            mrssGroups ??= [];
-            mrssGroups.push({
-              ctx: childContext(child.attributes, entryCtx),
-              node: child,
-            });
-          }
-          break;
-        }
-        case "description": {
-          if (isMediaRssNode(child, prefix, entryCtx)) {
-            mrssDescriptions ??= [];
-            mrssDescriptions.push(child);
-          }
-          break;
-        }
-        default:
-          break;
-      }
-    }
-  }
+  const mrss = (local: string): Child[] =>
+    all(local).filter((child) => isMediaRss(child, ctx));
+  const mrssDescriptions = mrss("description");
+  const mrssGroups = mrss("group");
 
   let content: string | null = null;
-  if (contentNode) {
+  const contentNode = first("content")?.node;
+  const encoded = first("encoded");
+  if (!isAtom) {
+    content = encoded?.prefix === "content" ? textOf(encoded) || null : null;
+  } else if (contentNode) {
     const innerDiv =
       getAttr(contentNode.attributes, "type") === "xhtml"
-        ? findFirstChild(contentNode, "div")
-        : null;
+        ? elementChildren(contentNode).find(({ local }) => local === "div")
+        : undefined;
     content = innerDiv
       ? innerHtml(innerDiv.node)
       : textContentNormalized(contentNode) || null;
   }
 
-  let description = summaryNode
-    ? textContentNormalized(summaryNode) || null
-    : null;
+  let description = textOf(first(isAtom ? "summary" : "description")) || null;
   if (
     content === null &&
     description === null &&
-    (mrssDescriptions !== null || mrssGroups !== null)
+    (mrssDescriptions.length > 0 || mrssGroups.length > 0)
   ) {
-    const mediaDesc = asHtmlText(
-      findMediaDescription(mrssDescriptions ?? [], mrssGroups ?? []),
+    const mediaDescription = asHtmlText(
+      findMediaDescription(mrssDescriptions, mrssGroups, ctx),
     );
-    if (mediaDesc) description = mediaDesc;
+    if (mediaDescription) description = mediaDescription;
   }
 
-  let rawUrl: string | null = null;
-  if (firstAltLink) {
-    const linkCtx = childContext(firstAltLink.attributes, entryCtx);
-    rawUrl = getAttrAsUrl(firstAltLink.attributes, "href", linkCtx.baseUrl);
-  }
-  if (!rawUrl && firstNoRelLink) {
-    const linkCtx = childContext(firstNoRelLink.attributes, entryCtx);
-    rawUrl = getAttrAsUrl(firstNoRelLink.attributes, "href", linkCtx.baseUrl);
-  }
-
-  const published =
-    (publishedNode ? parseFeedDate(textContent(publishedNode)) : null) ??
-    (issuedNode ? parseFeedDate(textContent(issuedNode)) : null);
+  const published = isAtom
+    ? firstDate("published", "issued")
+    : firstDate("pubdate", "date");
   const updated =
-    (modifiedNode ? parseFeedDate(textContent(modifiedNode)) : null) ??
-    (updatedNode ? parseFeedDate(textContent(updatedNode)) : null) ??
+    (isAtom ? firstDate("modified", "updated") : firstDate("date")) ??
     published;
 
-  let authors: ParsedAuthor[];
-  const stripped =
-    managingEditors || authorNodes || creatorNodes
-      ? extractAuthorsWithoutMarkup(
-          managingEditors ?? [],
-          authorNodes ?? [],
-          creatorNodes ?? [],
-        )
-      : undefined;
-  if (stripped !== undefined) {
-    authors = stripped;
-  } else if (authorNodes) {
-    const itemAuthors: ParsedAuthor[] = [];
-    for (const el of authorNodes) {
-      const parsed = parseAtomAuthor(el, entryCtx);
-      if (parsed !== null) itemAuthors.push(parsed);
-    }
-    authors = itemAuthors.length > 0 ? itemAuthors : feedAuthors;
-  } else {
-    authors = feedAuthors;
+  let authors = extractAuthorsWithoutMarkup(contributorsOf(byName));
+  if (authors === undefined) {
+    const own = isAtom
+      ? atomAuthors(all("author"), ctx)
+      : contactAuthors([...all("author"), ...all("creator")]);
+    authors = own.length > 0 ? own : feed.authors;
   }
 
-  let media: ParsedMediaItem[] = [];
-  if (enclosureLinks || mrssContents || mrssGroups) {
-    const list: ParsedMediaItem[] = [];
-    if (enclosureLinks) {
-      for (const link of enclosureLinks) {
-        const linkCtx = childContext(link.attributes, entryCtx);
-        const encUrl = getAttrAsUrl(link.attributes, "href", linkCtx.baseUrl);
-        if (!encUrl) continue;
-        const length = getAttrAsNumber(link.attributes, "length");
-        const mimeType =
-          getAttr(link.attributes, "type")?.toLowerCase() ?? null;
-        const type =
-          mimeType !== null ? (mimeType.split("/")[0] ?? null) : null;
-        list.push({
-          image: type === "image" ? encUrl : null,
-          length,
-          mimeType,
-          title: getAttr(link.attributes, "title"),
-          type,
-          url: encUrl,
-        });
-      }
-    }
-    if (mrssContents || mrssGroups) {
-      collectMrssMedia(
-        entryNode,
-        entryCtx,
-        mrssContents ?? [],
-        mrssGroups ?? [],
-        list,
-      );
-    }
-    media = dedupeMedia(list);
+  const enclosures = isAtom
+    ? all("link").filter(
+        ({ node }) => getAttr(node.attributes, "rel") === "enclosure",
+      )
+    : all("enclosure");
+  const media: ParsedMediaItem[] = [];
+  for (const { node } of enclosures) {
+    const attrs = node.attributes;
+    const encCtx = childContext(attrs, ctx);
+    const url = getAttrAsUrl(attrs, isAtom ? "href" : "url", encCtx.baseUrl);
+    if (!url) continue;
+    media.push(mediaItem(attrs, url, isAtom ? getAttr(attrs, "title") : null));
   }
+  collectMrssMedia(itemNode, ctx, mrss("content"), mrssGroups, media);
 
+  const rawUrl = isAtom
+    ? atomLinkUrl(all("link"), ctx)
+    : rssLinkUrl(all("link"), ctx);
   const item: ParsedFeedItem = {
     authors,
     content,
     description,
-    id: idNode ? textContentNormalized(idNode) || null : null,
-    media,
+    id: textOf(first(isAtom ? "id" : "guid")) || null,
+    media: dedupeMedia(media),
     published,
-    title: titleNode ? textContentNormalized(titleNode) || null : null,
+    title: textOf(first("title")) || null,
     updated,
-    url: resolveAgainstFeedUrl(rawUrl, feedUrl),
+    url: rawUrl
+      ? (URL.parse(rawUrl, feed.url ?? undefined)?.href ?? rawUrl)
+      : null,
   };
 
-  if (entryCtx.inCapScope) {
-    const language = extractCapLanguage(
-      entryNode,
-      entryCtx,
-      true,
-      feedLanguageFallback,
-    );
-    const cap = readCapFields(entryNode, entryCtx);
-    item.language = language;
+  if (ctx.inCapScope) {
+    item.language = extractCapLanguage(itemNode, ctx, isAtom, feed);
+    const cap = readCapFields(itemNode, ctx);
     if (cap !== undefined) item.cap = cap;
   }
-
   return item;
+};
+
+const memo = (compute: () => string | null): (() => string | null) => {
+  let cached: string | null | undefined;
+  return () => {
+    if (cached === undefined) cached = compute();
+    return cached;
+  };
 };
 
 const parseRssFeed = (
   root: XmlElementNode,
   rootCtx: XmlContext,
 ): ParsedXmlFeed => {
-  let channel: XmlElementNode | null = null;
-  let rootItems: XmlElementNode[] | null = null;
-  if (root.children) {
-    for (const child of root.children) {
-      if (!isElementNode(child)) continue;
-      const { local } = splitName(child.name);
-      if (local === "channel" && channel === null) {
-        channel = child;
-      } else if (local === "item") {
-        rootItems ??= [];
-        rootItems.push(child);
-      }
-    }
-  }
+  const rootChildren = childrenByName(root);
+  const channel = rootChildren.get("channel")?.[0]?.node;
   if (!channel) {
     throw new Error("The RSS feed does not have a channel element");
   }
-
   const channelCtx = childContext(channel.attributes, rootCtx);
-  let titleNode: XmlElementNode | null = null;
-  let descNode: XmlElementNode | null = null;
-  let subtitleNode: XmlElementNode | null = null;
-  let feedUrl: string | null = null;
-  const managingEditors: XmlElementNode[] = [];
-  const authorNodes: XmlElementNode[] = [];
-  const creatorNodes: XmlElementNode[] = [];
-  const channelItems: XmlElementNode[] = [];
-
-  if (channel.children) {
-    for (const child of channel.children) {
-      if (!isElementNode(child)) continue;
-      const { local } = splitName(child.name);
-      switch (local) {
-        case "item": {
-          channelItems.push(child);
-          break;
-        }
-        case "title": {
-          titleNode ??= child;
-          break;
-        }
-        case "description": {
-          descNode ??= child;
-          break;
-        }
-        case "subtitle": {
-          subtitleNode ??= child;
-          break;
-        }
-        case "link": {
-          if (feedUrl === null) {
-            const raw = textContent(child).trim();
-            if (raw) {
-              const linkCtx = childContext(child.attributes, channelCtx);
-              feedUrl = resolveUrl(raw, linkCtx.baseUrl) || null;
-            }
-          }
-          break;
-        }
-        case "managingeditor": {
-          managingEditors.push(child);
-          break;
-        }
-        case "author": {
-          authorNodes.push(child);
-          break;
-        }
-        case "creator": {
-          creatorNodes.push(child);
-          break;
-        }
-        default:
-          break;
-      }
-    }
-  }
-
-  let feedAuthors = extractAuthorsWithoutMarkup(
-    managingEditors,
-    authorNodes,
-    creatorNodes,
-  );
-  if (feedAuthors === undefined) {
-    feedAuthors = [];
-    for (const list of [managingEditors, authorNodes, creatorNodes]) {
-      for (const el of list) {
-        const contact = parseContactString(textContentNormalized(el));
-        if (contact !== null) feedAuthors.push(contact);
-      }
-    }
-  }
-
-  let cachedFeedLang: string | null | undefined;
-  const feedLanguageFallback = (): string | null => {
-    if (cachedFeedLang === undefined) {
-      const terms = collectRssCategoryTerms(channel, channelCtx);
-      const found = terms.find((term) => term.startsWith("language="));
-      cachedFeedLang = found ? found.slice("language=".length) : null;
-    }
-    return cachedFeedLang;
+  const byName = childrenByName(channel);
+  const contributors = contributorsOf(byName);
+  const feed: FeedScope = {
+    authors:
+      extractAuthorsWithoutMarkup(contributors) ?? contactAuthors(contributors),
+    language: memo(
+      () => languageTerm(collectRssCategoryTerms(channel, channelCtx)) ?? null,
+    ),
+    url: rssLinkUrl(byName.get("link") ?? [], channelCtx),
   };
-
-  const items: ParsedFeedItem[] = [];
-  for (const itemNode of channelItems) {
-    items.push(
-      parseRssItem(
-        itemNode,
-        channelCtx,
-        feedUrl,
-        feedAuthors,
-        feedLanguageFallback,
-      ),
-    );
-  }
-  if (rootItems) {
-    for (const itemNode of rootItems) {
-      items.push(
-        parseRssItem(
-          itemNode,
-          rootCtx,
-          feedUrl,
-          feedAuthors,
-          feedLanguageFallback,
-        ),
-      );
-    }
-  }
-
+  const items = [
+    ...(byName.get("item") ?? []).map(({ node }) =>
+      parseItem(node, channelCtx, feed, false),
+    ),
+    ...(rootChildren.get("item") ?? []).map(({ node }) =>
+      parseItem(node, rootCtx, feed, false),
+    ),
+  ];
   return {
-    authors: feedAuthors,
+    authors: feed.authors,
     description:
-      (descNode ? textContentNormalized(descNode) : "") ||
-      (subtitleNode ? textContentNormalized(subtitleNode) : "") ||
+      textOf(byName.get("description")?.[0]) ||
+      textOf(byName.get("subtitle")?.[0]) ||
       null,
     items,
-    title: titleNode ? textContentNormalized(titleNode) || null : null,
-    url: feedUrl,
+    title: textOf(byName.get("title")?.[0]) || null,
+    url: feed.url,
   };
 };
 
@@ -1286,119 +724,26 @@ const parseAtomFeed = (
   root: XmlElementNode,
   rootCtx: XmlContext,
 ): ParsedXmlFeed => {
-  let titleNode: XmlElementNode | null = null;
-  let subtitleNode: XmlElementNode | null = null;
-  let taglineNode: XmlElementNode | null = null;
-  let firstAltLink: XmlElementNode | null = null;
-  let firstNoRelLink: XmlElementNode | null = null;
-  const managingEditors: XmlElementNode[] = [];
-  const authorNodes: XmlElementNode[] = [];
-  const creatorNodes: XmlElementNode[] = [];
-  const entries: XmlElementNode[] = [];
-
-  if (root.children) {
-    for (const child of root.children) {
-      if (!isElementNode(child)) continue;
-      const { local } = splitName(child.name);
-      switch (local) {
-        case "entry": {
-          entries.push(child);
-          break;
-        }
-        case "title": {
-          titleNode ??= child;
-          break;
-        }
-        case "subtitle": {
-          subtitleNode ??= child;
-          break;
-        }
-        case "tagline": {
-          taglineNode ??= child;
-          break;
-        }
-        case "link": {
-          const rel = getAttr(child.attributes, "rel");
-          if (rel === "alternate" && firstAltLink === null) {
-            firstAltLink = child;
-          } else if (rel === null && firstNoRelLink === null) {
-            firstNoRelLink = child;
-          }
-          break;
-        }
-        case "managingeditor": {
-          managingEditors.push(child);
-          break;
-        }
-        case "author": {
-          authorNodes.push(child);
-          break;
-        }
-        case "creator": {
-          creatorNodes.push(child);
-          break;
-        }
-        default:
-          break;
-      }
-    }
-  }
-
-  let feedUrl: string | null = null;
-  if (firstAltLink) {
-    const linkCtx = childContext(firstAltLink.attributes, rootCtx);
-    feedUrl = getAttrAsUrl(firstAltLink.attributes, "href", linkCtx.baseUrl);
-  }
-  if (!feedUrl && firstNoRelLink) {
-    const linkCtx = childContext(firstNoRelLink.attributes, rootCtx);
-    feedUrl = getAttrAsUrl(firstNoRelLink.attributes, "href", linkCtx.baseUrl);
-  }
-
-  let feedAuthors = extractAuthorsWithoutMarkup(
-    managingEditors,
-    authorNodes,
-    creatorNodes,
-  );
-  if (feedAuthors === undefined) {
-    feedAuthors = [];
-    for (const el of authorNodes) {
-      const parsed = parseAtomAuthor(el, rootCtx);
-      if (parsed !== null) feedAuthors.push(parsed);
-    }
-  }
-
-  let cachedFeedLang: string | null | undefined;
-  const feedLanguageFallback = (): string | null => {
-    if (cachedFeedLang === undefined) {
-      cachedFeedLang = extractAtomLanguageCategory(root);
-    }
-    return cachedFeedLang;
+  const byName = childrenByName(root);
+  const feed: FeedScope = {
+    authors:
+      extractAuthorsWithoutMarkup(contributorsOf(byName)) ??
+      atomAuthors(byName.get("author") ?? [], rootCtx),
+    language: memo(() => extractAtomLanguageCategory(root)),
+    url: atomLinkUrl(byName.get("link") ?? [], rootCtx),
   };
-
-  const items: ParsedFeedItem[] = [];
-  for (const entry of entries) {
-    items.push(
-      parseAtomItem(entry, rootCtx, feedUrl, feedAuthors, feedLanguageFallback),
-    );
-  }
-
   return {
-    authors: feedAuthors,
+    authors: feed.authors,
     description:
-      (subtitleNode ? textContentNormalized(subtitleNode) : "") ||
-      (taglineNode ? textContentNormalized(taglineNode) : "") ||
+      textOf(byName.get("subtitle")?.[0]) ||
+      textOf(byName.get("tagline")?.[0]) ||
       null,
-    items,
-    title: titleNode ? textContentNormalized(titleNode) || null : null,
-    url: feedUrl,
+    items: (byName.get("entry") ?? []).map(({ node }) =>
+      parseItem(node, rootCtx, feed, true),
+    ),
+    title: textOf(byName.get("title")?.[0]) || null,
+    url: feed.url,
   };
-};
-
-const rootContext: XmlContext = {
-  baseUrl: null,
-  hasMrss: false,
-  inCapScope: false,
-  namespaces: null,
 };
 
 const parseRoot = (xml: string): XmlElementNode => {
@@ -1414,26 +759,29 @@ const collectLinkRels = (
   rels: Map<string, string>,
 ): void => {
   if (rels.size === 2) return;
-  const rawName = node.name;
-  if (rawName.length === 4 || rawName.length === 9) {
-    const name = rawName.toLowerCase();
-    if (name === "link" || name === "atom:link") {
-      const rel = getAttr(node.attributes, "rel")?.toLowerCase();
-      if ((rel === "hub" || rel === "self") && !rels.has(rel)) {
-        const href = getAttr(node.attributes, "href");
-        if (href) rels.set(rel, href);
-        if (rels.size === 2) return;
-      }
+  const name = node.name.toLowerCase();
+  if (name === "link" || name === "atom:link") {
+    const rel = getAttr(node.attributes, "rel")?.toLowerCase();
+    const href = getAttr(node.attributes, "href");
+    if ((rel === "hub" || rel === "self") && !rels.has(rel) && href) {
+      rels.set(rel, href);
     }
   }
-  const children = node.children;
-  if (!children) return;
-  for (const child of children) {
-    if (isElementNode(child)) {
-      collectLinkRels(child, rels);
-      if (rels.size === 2) return;
-    }
+  for (const child of node.children ?? []) {
+    if (isElementNode(child)) collectLinkRels(child, rels);
   }
+};
+
+const feedFromRoot = (root: XmlElementNode): ParsedXmlFeed => {
+  const { local } = splitName(root);
+  const ctx = childContext(root.attributes, {
+    baseUrl: null,
+    inCapScope: false,
+    namespaces: null,
+  });
+  if (local === "feed") return parseAtomFeed(root, ctx);
+  if (local === "rss" || local === "rdf") return parseRssFeed(root, ctx);
+  throw new Error("The XML document could not be parsed as a feed");
 };
 
 export const parseXmlFeedTree = (xml: string): ParsedXmlFeed =>
@@ -1446,12 +794,4 @@ export const parseXmlFeedTreeWithLinks = (
   const linkRels = new Map<string, string>();
   collectLinkRels(root, linkRels);
   return { feed: feedFromRoot(root), linkRels };
-};
-
-const feedFromRoot = (root: XmlElementNode): ParsedXmlFeed => {
-  const { local } = splitName(root.name);
-  const ctx = childContext(root.attributes, rootContext);
-  if (local === "feed") return parseAtomFeed(root, ctx);
-  if (local === "rss" || local === "rdf") return parseRssFeed(root, ctx);
-  throw new Error("The XML document could not be parsed as a feed");
 };
