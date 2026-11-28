@@ -33,12 +33,8 @@ export function runWorker({
     return shutdownPromise;
   };
 
-  process.on("SIGTERM", () => {
-    void shutdown();
-  });
-  process.on("SIGINT", () => {
-    void shutdown();
-  });
+  process.on("SIGTERM", () => void shutdown());
+  process.on("SIGINT", () => void shutdown());
 
   let consuming = false;
 
