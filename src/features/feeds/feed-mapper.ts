@@ -98,14 +98,8 @@ const baseArticleGuid = (
   parsedFeed: FeedMapperInput,
   sourceUrl: string,
 ): string => {
-  if (item.id) {
-    return item.id;
-  }
-
-  if (item.url && item.title) {
-    return `${item.url}_${item.title}`;
-  }
-
+  if (item.id) return item.id;
+  if (item.url && item.title) return `${item.url}_${item.title}`;
   const hashInput = [
     item.content,
     item.description,
@@ -150,7 +144,6 @@ const mapEnclosures = (
   items: readonly FeedItemMedia[],
   baseUrl: string,
 ): Enclosure[] => {
-  if (items.length === 0) return [];
   const enclosures: Enclosure[] = [];
   for (const item of items) {
     const url = safeHttpUrl(item.url, baseUrl);
@@ -167,41 +160,50 @@ const mapEnclosures = (
   return enclosures;
 };
 
-const resolveFeedHomepage = (
+type MapContext = {
+  fallbackLabel: string;
+  homepage: string;
+  now: number;
+  parsedFeed: FeedMapperInput;
+  sourceUrl: string;
+};
+
+const mapContext = (
   parsedFeed: FeedMapperInput,
   sourceUrl: string,
   baseUrl: string,
-): string => {
+  now: number,
+): MapContext => {
   const fallbackBase = safeHttpUrl(baseUrl, sourceUrl) || sourceUrl;
-  return safeHttpUrl(parsedFeed.url ?? "", fallbackBase) || fallbackBase;
+  return {
+    fallbackLabel: parsedFeed.title ?? parsedFeed.url ?? sourceUrl,
+    homepage: safeHttpUrl(parsedFeed.url ?? "", fallbackBase) || fallbackBase,
+    now,
+    parsedFeed,
+    sourceUrl,
+  };
 };
 
 const mapFeedItem = (
   item: FeedMapperItem,
-  parsedFeed: FeedMapperInput,
-  sourceUrl: string,
-  homepage: string,
-  fallbackLabel: string,
-  now: number,
-  precomputedBody?: string,
+  context: MapContext,
+  body = itemBody(item),
 ): FeedArticle => {
+  const { fallbackLabel, homepage } = context;
   const url = safeHttpUrl(item.url ?? "", homepage);
   const linkBase = url || homepage;
   const rawAuthor = item.authors[0]?.name;
-  const authorName = rawAuthor ? stripHtmlTags(rawAuthor) || null : null;
   const expiresAt = item.cap ? Date.parse(item.cap.expires) : Number.NaN;
-  const published = item.published;
-  const updated = item.updated;
-  const effectiveUpdated = updated ?? published;
+  const updatedAt = item.updated ?? item.published;
   const article: FeedArticle = {
-    author: authorName ?? fallbackLabel,
-    content: precomputedBody ?? itemBody(item),
+    author: (rawAuthor ? stripHtmlTags(rawAuthor) : "") || fallbackLabel,
+    content: body,
     contentBaseUrl: linkBase,
     enclosures: item.media ? mapEnclosures(item.media, linkBase) : [],
-    guid: generateArticleGuid(item, parsedFeed, sourceUrl),
-    publishedAt: new Date(published ?? updated ?? now),
+    guid: generateArticleGuid(item, context.parsedFeed, context.sourceUrl),
+    publishedAt: new Date(item.published ?? item.updated ?? context.now),
     title: item.title ?? fallbackLabel,
-    updatedAt: effectiveUpdated ? new Date(effectiveUpdated) : null,
+    updatedAt: updatedAt ? new Date(updatedAt) : null,
     url,
   };
   if (!Number.isNaN(expiresAt)) article.expiresAt = expiresAt;
@@ -214,14 +216,7 @@ export const mapFeedItemToArticle = (
   sourceUrl: string,
   { baseUrl = sourceUrl, now = Date.now() }: MapOptions = {},
 ): FeedArticle =>
-  mapFeedItem(
-    item,
-    parsedFeed,
-    sourceUrl,
-    resolveFeedHomepage(parsedFeed, sourceUrl, baseUrl),
-    parsedFeed.title ?? parsedFeed.url ?? sourceUrl,
-    now,
-  );
+  mapFeedItem(item, mapContext(parsedFeed, sourceUrl, baseUrl, now));
 
 export const previewArticleLimit = 50;
 export const previewContentBytesLimit = 512 * 1024;
@@ -235,16 +230,12 @@ export const mapFeedToArticles = (
     now = Date.now(),
   }: MapOptions & { items?: readonly FeedMapperItem[] } = {},
 ): FeedArticle[] => {
-  const homepage = resolveFeedHomepage(parsedFeed, sourceUrl, baseUrl);
-  const fallbackLabel = parsedFeed.title ?? parsedFeed.url ?? sourceUrl;
-  const articles: FeedArticle[] = [];
-  for (const item of items) {
-    if (item.cap !== undefined && !isCapAlertCurrent(item.cap, now)) continue;
-    articles.push(
-      mapFeedItem(item, parsedFeed, sourceUrl, homepage, fallbackLabel, now),
-    );
-  }
-  return articles;
+  const context = mapContext(parsedFeed, sourceUrl, baseUrl, now);
+  return items
+    .filter(
+      (item) => item.cap === undefined || isCapAlertCurrent(item.cap, now),
+    )
+    .map((item) => mapFeedItem(item, context));
 };
 
 export const mapFeedToPreview = (
@@ -252,8 +243,7 @@ export const mapFeedToPreview = (
   sourceUrl: string,
   { baseUrl = sourceUrl, now = Date.now() }: MapOptions = {},
 ): FeedPreview => {
-  const homepage = resolveFeedHomepage(parsedFeed, sourceUrl, baseUrl);
-  const fallbackLabel = parsedFeed.title ?? parsedFeed.url ?? sourceUrl;
+  const context = mapContext(parsedFeed, sourceUrl, baseUrl, now);
   const articles: FeedArticle[] = [];
   let bytes = 0;
   let truncated = false;
@@ -269,24 +259,14 @@ export const mapFeedToPreview = (
       truncated = true;
       break;
     }
-    articles.push(
-      mapFeedItem(
-        item,
-        parsedFeed,
-        sourceUrl,
-        homepage,
-        fallbackLabel,
-        now,
-        body,
-      ),
-    );
+    articles.push(mapFeedItem(item, context, body));
   }
   const preview: FeedPreview = {
     articles,
     description: parsedFeed.description ?? undefined,
     feedUrl: sourceUrl,
     link: feedHomeUrl(parsedFeed, baseUrl),
-    title: fallbackLabel,
+    title: context.fallbackLabel,
     truncated,
   };
   if (truncated) {

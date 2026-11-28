@@ -8,18 +8,15 @@ import { parseJsonFeed } from "#features/feeds/json-feed-parser.ts";
 import {
   type ParsedXmlFeed,
   parseXmlFeedTree,
-  parseXmlFeedTreeWithLinks,
 } from "#features/feeds/xml-feed-parser.ts";
 
-export const parseXmlFeed = (text: string): ParsedXmlFeed => {
+const parseXmlDocument = (text: string, collectLinks: boolean) => {
   rejectXmlEntityDeclarations(text);
-  return parseRepairingXml(text, parseXmlFeedTree);
+  return parseRepairingXml(text, (xml) => parseXmlFeedTree(xml, collectLinks));
 };
 
-const parseXmlFeedWithLinks = (text: string) => {
-  rejectXmlEntityDeclarations(text);
-  return parseRepairingXml(text, parseXmlFeedTreeWithLinks);
-};
+export const parseXmlFeed = (text: string): ParsedXmlFeed =>
+  parseXmlDocument(text, false).feed;
 
 const htmlDoctypePattern = /^\s*(?:<!doctype html|<html[\s>])/i;
 
@@ -64,9 +61,9 @@ export async function parseFeedDocument(
       await import("#features/feeds/microformat-feed-parser.ts");
     return { feed: parseMicroformatFeed(text, url), text };
   }
-  if (options?.collectLinks === false) {
-    return { feed: parseXmlFeed(text), text };
-  }
-  const { feed, linkRels } = parseXmlFeedWithLinks(text);
-  return { feed, linkRels, text };
+  const { feed, linkRels } = parseXmlDocument(
+    text,
+    options?.collectLinks !== false,
+  );
+  return linkRels === undefined ? { feed, text } : { feed, linkRels, text };
 }

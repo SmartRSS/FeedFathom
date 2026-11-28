@@ -261,7 +261,7 @@ A preview is a sample the user waits for, and its reply passes through Redis, so
 
 ### Large feeds are bounded before mapping, and feed-level fallbacks are computed once
 
-**Where:** `src/features/feeds/feed-mapper.ts`, `mapFeedToPreview()`; `src/features/feeds/xml-feed-parser.ts`, `parseRssFeed()`, `parseAtomFeed()`
+**Where:** `src/features/feeds/feed-mapper.ts`, `mapFeedToPreview()`; `src/features/feeds/xml-feed-parser.ts`, `parseFeed()`
 
 Mapping and sanitizing every item runs on the worker's event loop while the user waits, so the item list is bounded first (#1031). Feed-level `url` and `authors` are resolved once and shared as plain values across items rather than recomputed per item.
 
@@ -427,11 +427,17 @@ It removes text before the first tag, characters XML cannot hold and anything af
 
 Direct single-pass projection replaces `@rowanmanning/feed-parser` and `fast-xml-parser-shim`, avoiding wrapper allocations, redundant child walks, and a post-parse schema walk over lazy getters while preserving RSS 0.9/1.0/2.0, RDF, Atom 0.3/1.0, Media RSS, and CAP semantics. Entries in CAP scope get `cap` and a `language` (`xml:lang`, else NAAD's `language=en-CA` category, else ""), which `generateArticleGuid` uses. An entry with no body, such as every YouTube video, takes its Media RSS description formatted as HTML text.
 
+### Parser refactors are checked against the previous release byte for byte
+
+**Where:** `src/features/feeds/` parsing, mapping and sanitizing modules; `src/shared/scanners/`
+
+Parser behaviour must not change, so a rewrite of these modules is accepted only when a differential harness outside the repository finds no difference against the previous commit. It loads both checkouts' modules, runs every public entry point (feed documents of each format through `parseFeedDocument`, `mapFeedToArticles`, `mapFeedToPreview`, `feedHomeUrl` and `extractArticle`; `FeedParser` with recording fakes; OPML, XML helpers, dates, plain text, CAP, `scanHtml` and `scanPage`) and compares a serialization that keeps key order, `undefined`, `Date`s, `Map`s and thrown error classes and messages. For the November 2026 rewrite the corpus held 384,117 cases: every golden and case fixture, every string literal in the area's tests, 215 real feeds and their article bodies, 189,256 sanitizer documents (110,000 generated from the tag and attribute tables, 25,000 srcset strings, real and edited articles), 121,489 feed documents including 40,000 generated to exercise each field's selection rule, and mutated, re-encoded and truncated variants. The result was zero differences. Seeded mutations of the rewritten code showed which rules the corpus could not see, and targeted cases were added until each mutation produced differences, except one that cannot change output.
+
 ### Every feed date goes through parseFeedDate, and a zone-less date is UTC
 
 **Where:** `src/features/feeds/xml-feed-parser.ts`; `src/features/feeds/feed-date.ts`, `zoneOffsets`, `withExplicitZone()`, `parseFeedDate()`
 
-`new Date` reads a zone-less date in local time, so hosts would disagree; such dates, and zone names outside the table, are UTC, because hours off beats falling back to ingest time. JavaScriptCore knows only RFC 822's names, so a table maps the names publishers write, with ambiguous ones read the usual feed way (IST is India, CST and AST North American). Dates ending in `Z` or an explicit numeric offset bypass the regexes and go straight to `new Date`, and the pattern keeps AM/PM with the time.
+`new Date` reads a zone-less date in local time, so hosts would disagree; such dates, and zone names outside the table, are UTC, because hours off beats falling back to ingest time. JavaScriptCore knows only RFC 822's names, so a table maps the names publishers write, with ambiguous ones read the usual feed way (IST is India, CST and AST North American). Dates ending in ` GMT` or ` UTC` go straight to `new Date`. A date ending in `Z` or a numeric offset matches neither pattern, since neither allows `+`, `-` or a `Z` right after a digit, so it also reaches `new Date` unchanged. The pattern keeps AM/PM with the time.
 
 ### RSS author markup is stripped before contact splitting
 
@@ -463,13 +469,11 @@ A feed can list hundreds of media per item. The first 20 are kept, a deliberatel
 
 JSON Feed 1 and 1.1 is a flat object with no grammar to parse, so a small field-renaming mapper is less code than a dependency.
 
-### Article sanitization compiles the fixed allowlist over htmlparser2's tokenizer
+### Article sanitization applies the fixed allowlist in htmlparser2's Parser callbacks
 
-**Where:** `src/features/feeds/extract-article.ts`, `extractArticle()`, `fastSanitize()`, `HtmlSanitizer`
+**Where:** `src/features/feeds/extract-article.ts`, `extractArticle()`, `sanitizeHtmlInput()`
 
-FeedFathom's sanitizer policy is static (71 allowed tags, only 5 tags with allowed attributes, no `style` or `class` allowlists). A fixed-policy sanitizer with a plain-text fast path, zero-copy pass-through over unmodified HTML spans, bitmask tag lookup, and automatic fallback to a reusable `htmlparser2` `Tokenizer` produces identical output to `sanitize-html` without per-call option compilation, `Frame` allocations, or bundling `postcss` and `launder`.
-
-The fast path finds raw-text end tags with regular expressions, which cannot see three htmlparser2 behaviours, so those inputs go to the tokenizer instead. htmlparser2 matches an end tag by OR-ing each code unit with 0x20, so `\x1c\x0f` reads as `</` inside raw-text elements (checked only when entering a raw-text tag). Inside `<title>`, a `&` right after a partial `</title` match is consumed without decoding. A raw-text end tag with no `>` before the end of input leaves its last code unit as text. A differential fuzzer found these as 1,632 of 2,000,000 random documents that differed from `sanitize-html`. After routing them to the tokenizer, 4,000,000 random documents and 52,914 truncated or edited real articles came out identical.
+FeedFathom's sanitizer policy is static (71 allowed tags, only 5 tags with allowed attributes, no `style` or `class` allowlists), so it is three `htmlparser2` `Parser` callbacks over fixed tables rather than `sanitize-html` with per-call option compilation, `Frame` allocations and bundled `postcss` and `launder`. htmlparser2 12's `Parser` already applies the implied-close, void-element, foreign-content and SVG tag-name rules, so the sanitizer does not copy them. The output is identical to the earlier hand-written fast path over the bare `Tokenizer`, which had matched `sanitize-html` over 4,000,000 random documents and 52,914 edited real articles. Dropping that fast path makes sanitizing real articles about 1.8 times slower (14.4 MB in 184 ms instead of 101 ms, measured under load), a few milliseconds for a typical feed.
 
 ### The sanitizer resolves relative links in the same pass
 
@@ -485,7 +489,7 @@ Mapping used to resolve links with an `HTMLRewriter` pass and the sanitizer then
 
 ### Sanitized images load lazily unless the feed said otherwise
 
-**Where:** `src/features/feeds/extract-article.ts`, `extractArticle()`, `fastSanitize()`, `HtmlSanitizer`
+**Where:** `src/features/feeds/extract-article.ts`, `extractArticle()`, `sanitizeHtmlInput()`
 
 An image-heavy article would otherwise fetch every image on open. Lazy loading works in the reader's overflow scroller because a clipped image is not intersecting the viewport. A feed's `loading="eager"` is kept: the sanitizer bounds content, it does not overrule the author.
 
@@ -567,13 +571,13 @@ The dashboard renders folders in arrival order, and an OPML export of an unchang
 
 ### OPML import is lenient about empty bodies and malformed outlines
 
-**Where:** `src/features/feeds/opml-parser.ts`, `parseOpml()`, `processOutlines()`
+**Where:** `src/features/feeds/opml-parser.ts`, `parseOpml()`
 
 An empty `<body/>` parses to a string, and is a valid file that yields no subscriptions rather than an error. A malformed outline is skipped and the rest still imports.
 
 ### OPML titles get exactly one HTML decoding pass after XML decoding
 
-**Where:** `src/features/feeds/opml-parser.ts`, `processOutlines()`; `src/features/feeds/plain-text.ts`, `decodeHtmlReferences()`
+**Where:** `src/features/feeds/opml-parser.ts`, `parseOpml()`; `src/features/feeds/plain-text.ts`, `decodeHtmlReferences()`
 
 Readers that store titles HTML-escaped export them escaped again (`&amp;#39;`). Feed titles get one character-reference pass, so OPML titles get the same. Tags stay as text.
 

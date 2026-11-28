@@ -4,6 +4,7 @@ import {
   childElements,
   isXmlElement,
   parseXml,
+  type XmlElement,
 } from "#features/feeds/xml.ts";
 import { isWebUrl } from "#shared/validation/address-shape.ts";
 import { decodeHtmlReferences } from "#features/feeds/plain-text.ts";
@@ -12,39 +13,23 @@ const maximumDepth = 32;
 const maximumNodes = 10_000;
 const sourceTypes = new Set(["atom", "jsonfeed", "rdf", "rss"]);
 
-type PendingOutline = {
-  depth: number;
-  target: OpmlNode[];
-  value: unknown;
-};
-
 export function parseOpml(opml: string): OpmlNode[] {
-  const parsed = parseXml(opml);
-  const root = parsed["opml"];
+  const root = parseXml(opml)["opml"];
   if (!isXmlElement(root)) throw new Error("Invalid OPML document");
   const body = root["body"];
   if (body === undefined) throw new Error("Invalid OPML body");
   if (!isXmlElement(body)) return [];
-  return processOutlines(childElements(body, "outline"));
-}
 
-function processOutlines(outlines: unknown[]): OpmlNode[] {
   const result: OpmlNode[] = [];
-  const pending: PendingOutline[] = outlines
-    .toReversed()
-    .map((value) => ({ depth: 1, target: result, value }));
   let nodes = 0;
-
-  while (pending.length) {
-    const current = pending.pop();
-    if (!current) break;
+  const visit = (
+    outline: XmlElement,
+    depth: number,
+    target: OpmlNode[],
+  ): void => {
     nodes++;
     if (nodes > maximumNodes) throw new Error("OPML contains too many nodes");
-    if (current.depth > maximumDepth)
-      throw new Error("OPML nesting is too deep");
-
-    const outline = current.value;
-    if (!isXmlElement(outline)) continue;
+    if (depth > maximumDepth) throw new Error("OPML nesting is too deep");
 
     const title = decodeHtmlReferences(
       attribute(outline, "title") || attribute(outline, "text") || "Unknown",
@@ -53,26 +38,24 @@ function processOutlines(outlines: unknown[]): OpmlNode[] {
     const xmlUrl = attribute(outline, "xmlUrl");
 
     if (sourceTypes.has(type) || xmlUrl) {
-      if (!isWebUrl(xmlUrl)) continue;
+      if (!isWebUrl(xmlUrl)) return;
       const homeUrl = attribute(outline, "htmlUrl");
-      current.target.push({
+      target.push({
         homeUrl: isWebUrl(homeUrl) ? homeUrl : new URL(xmlUrl).origin,
         name: title,
         type: "source",
         xmlUrl,
       });
-      continue;
+      return;
     }
 
     const folder: OpmlFolder = { children: [], name: title, type: "folder" };
-    current.target.push(folder);
-    for (const child of childElements(outline, "outline").toReversed())
-      pending.push({
-        depth: current.depth + 1,
-        target: folder.children,
-        value: child,
-      });
-  }
-
+    target.push(folder);
+    for (const child of childElements(outline, "outline")) {
+      visit(child, depth + 1, folder.children);
+    }
+  };
+  for (const outline of childElements(body, "outline"))
+    visit(outline, 1, result);
   return result;
 }
