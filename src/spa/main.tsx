@@ -28,21 +28,16 @@ import { reloadForUpdate } from "./reading-session.ts";
 import { isWorkerMessage } from "./sw-protocol.ts";
 import "./style.css";
 
-const Activate = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Activate,
-}));
-const Login = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Login,
-}));
+const flows = () => import("./account-flows.tsx");
+const Activate = lazy(async () => ({ default: (await flows()).Activate }));
+const Login = lazy(async () => ({ default: (await flows()).Login }));
 const PasswordReset = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).PasswordReset,
+  default: (await flows()).PasswordReset,
 }));
 const PasswordResetConfirm = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).PasswordResetConfirm,
+  default: (await flows()).PasswordResetConfirm,
 }));
-const Register = lazy(async () => ({
-  default: (await import("./account-flows.tsx")).Register,
-}));
+const Register = lazy(async () => ({ default: (await flows()).Register }));
 const Admin = lazy(async () => ({
   default: (await import("./admin.tsx")).Admin,
 }));

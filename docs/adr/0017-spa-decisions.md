@@ -105,7 +105,7 @@ The service worker queues removals made offline in IndexedDB, so the queue outli
 
 ### Every request names the account the page shows
 
-**Where:** `src/spa/api.ts`, `requestSession()`, `forgetAccount()`, `requestInit()`; `src/spa/dashboard.tsx`, `loadSession()`, `sessionRetryFirstMs`, `sessionRetryMaxMs`; `src/spa/main.tsx`, `handleUnauthorized()`
+**Where:** `src/spa/api.ts`, `requestSession()`, `forgetAccount()`, `requestInit()`; `src/spa/dashboard.tsx`, `loadSession()`, `sessionRetryFirstMs`, `sessionRetryMaxMs`; `src/spa/shell.ts`, `handleUnauthorized()`
 
 A sign-in in another tab replaces the session cookie under an open page, which then still shows the old account. Any change it sends, not only a removal, would land on the new account (#1209). So `api()` names the account from the last `/api/session` answer in `X-FeedFathom-Account` on every request, and the server refuses a request for another account with 412 (ADR 0009). The page is the one place that knows which account it shows, and neither the page nor the worker can read the session cookie. The session request itself names no account, because its answer is how the page learns the account. A sign-in or logout from this page forgets the account, so the next page does not send the previous account's name before its own session answer arrives. A request sent before the first answer names no account: online the server applies it as it always did, and offline the worker refuses to queue a removal without one (ADR 0018).
 
@@ -203,7 +203,7 @@ Deleting, not reading, is how this reader clears articles, so opening the origin
 
 ### The mark-read button shows the state it will produce
 
-**Where:** `src/spa/articles-pane.tsx`, the mark-read toolbar button
+**Where:** `src/spa/dashboard.tsx`, the mark-read toolbar button
 
 A check-circle means read and a dot-circle means unread; the glyph shows the state the action produces, so it flips with the action (#766). This follows feed-reader convention rather than email's, so neither icon reads as a mail action.
 
@@ -229,7 +229,7 @@ Beside a visible reader the first row opens at once. Where the reader is hidden 
 
 ### Each list row has its own selection flag
 
-**Where:** `src/spa/sources-pane.tsx`, `createFlags()`, used by `src/spa/dashboard.tsx` for rows and by `SourcesPane` for tree keys
+**Where:** `src/spa/dashboard.tsx`, `createFlags()`, used for article rows and by `SourcesPane` for tree keys
 
 A selection change notifies only the rows whose flag flips, not every row of a list that infinite scroll grows without bound.
 
@@ -241,7 +241,7 @@ Extends ADR 0006. Search does not filter what is loaded: the terms go to the ser
 
 ### The article search and filter controls
 
-**Where:** `src/spa/articles-pane.tsx`, `ArticlesPane`
+**Where:** `src/spa/dashboard.tsx`, `ArticlesPane`
 
 The filter dropdown has a visible "Show" label, because among icon buttons a bare dropdown reading "Unread" looks like a status; as a view option it sits right of the spacer beside the reader pane's display-mode dropdown (#767). Search has its own row because the toolbar has no room to show what was typed, and it is a form so Enter submits and the browser draws its clear affordance; it runs on submit, not per keystroke, because every query is a full-text scan on someone's home server (#697). Both controls are disabled where a selected feed or folder lists nothing, except that a caught-up feed keeps the filter (All reaches its read articles) and search stays enabled with nothing selected (it answers across every subscription).
 
@@ -259,7 +259,7 @@ Each box is one row of a pane with little height to spare, so each can be hidden
 
 ### A failing feed's notice waits a day and shows only on the feed itself
 
-**Where:** `src/spa/articles-pane.tsx`, `failingNotice()`
+**Where:** `src/spa/dashboard.tsx`, `failingNotice()`
 
 A failing feed that still has articles lists them, with a notice above once it has gone a day without an update; a shorter outage is usually fixed by the next poll. The notice appears only when the feed itself is selected, not under Today or its folder.
 
@@ -333,7 +333,7 @@ As in the server-side sanitizer (`extract-article.ts`), images without their own
 
 ### Opening an article starts on pointerdown; reader modes have nothing to prefetch
 
-**Where:** `src/spa/articles-pane.tsx`, the row `onPointerDown`; `src/spa/dashboard.tsx`, `selectRows()`
+**Where:** `src/spa/dashboard.tsx`, the row `onPointerDown`; `src/spa/dashboard.tsx`, `selectRows()`
 
 Pressing a row starts the article GET before the click lands, and opening awaits that same request. Neighbour prefetching runs only in FEED mode: the reader modes fetch through the extension, so there is nothing server-side to warm.
 
@@ -401,7 +401,7 @@ The tree is a roving tabindex: exactly one row has `tabindex="0"`, normally the 
 
 ### The tree's tab stop is computed once per focus change
 
-**Where:** `src/spa/sources-pane.tsx`, `tabStop`; `src/spa/tree-item.tsx`
+**Where:** `src/spa/dashboard.tsx`, `tabStop`; `src/spa/tree-item.tsx`
 
 Every row reads the tab stop and working it out walks the whole tree, so it is computed once per focus change and shared. Computing it per row is O(N) walks of O(N) each.
 
@@ -437,7 +437,7 @@ A snoozed source (#725) keeps its place with no unread badge because the server 
 
 ### Tree context menus act on a row without selecting it
 
-**Where:** `src/spa/dashboard.tsx`, `openTreeContext()`; `src/spa/sources-pane.tsx`, `contextKey`; `src/spa/tree-item.tsx`
+**Where:** `src/spa/dashboard.tsx`, `openTreeContext()`, `rows.isContext`; `src/spa/tree-item.tsx`
 
 A context menu opened on a tree row acts on that row without selecting it, so the article list, its paging cursor and the reading position stay with the selection the user made (#721, #835). Manual ordering is a non-feature, so the menu has no re-filing action.
 
@@ -461,7 +461,7 @@ The chevron alone is too small for a finger, so the chevron and folder icon fold
 
 ### The tree's loading skeleton reserves the filter row
 
-**Where:** `src/spa/sources-pane.tsx`, `SourcesPane` loading fallback
+**Where:** `src/spa/dashboard.tsx`, `SourcesPane` loading fallback
 
 The skeleton renders the same filter row the loaded tree will have, so nothing moves when the tree arrives.
 
@@ -519,13 +519,13 @@ A pane switch uses a view transition (#990) only in the single-pane layout and w
 
 ### A skipped view transition's rejected `ready` is ignored
 
-**Where:** `src/spa/main.tsx`, `paneSwitchHost.startViewTransition`; `src/spa/panes.ts`, `switchPane()`
+**Where:** `src/spa/shell.ts`, `paneSwitchHost.startViewTransition`; `src/spa/panes.ts`, `switchPane()`
 
 When a second pane switch starts before the first transition's animation, the browser skips the first one and rejects its `ready` promise. Nothing waits on the animation, and the switch itself still applies through `updateCallbackDone`, which `switchPane()` awaits, so the rejection is caught and discarded.
 
 ### Pane switches read the pane from history state
 
-**Where:** `src/spa/main.tsx`, `focusPane()`, `openDiscovery()`
+**Where:** `src/spa/shell.ts`, `focusPane()`, `openDiscovery()`
 
 The current pane is read from `history.state`, not the `pane()` signal. A pushed switch that is still waiting for its transition has not set the signal yet, and a second tap in that frame would push a duplicate entry that Back then has to step through.
 
@@ -537,7 +537,7 @@ Discover opened over the panes is its own history entry, so Back closes it rathe
 
 ### Closing Discover steps back through all its history entries
 
-**Where:** `src/spa/main.tsx`, `closeDiscovery()`, `popstate`
+**Where:** `src/spa/shell.ts`, `closeDiscovery()`, `popstate`
 
 Discover closes at once on screen, but each preview article it opened on a phone pushed another history entry. `closeDiscovery()` steps Back through all of them, and the promise it returns settles only when history is back on the entry Discover opened over, so a pane switch that follows is not the one that Back undoes.
 
@@ -549,13 +549,13 @@ Discover opens on the `/preview` route or on the history entry opening it pushed
 
 ### A reload starts on the feeds pane
 
-**Where:** `src/spa/main.tsx`, `App` (the initial `history.replaceState`)
+**Where:** `src/spa/shell.ts`, the initial `history.replaceState`
 
 On load, the dashboard's history entry is reset to the feeds pane with Discover closed. Discover's half-filled form does not survive a reload, so restoring its entry would only reopen it empty.
 
 ### An in-app way home becomes Back when it returns to the previous address
 
-**Where:** `src/spa/main.tsx`, `navigate()`; `src/spa/panes.ts`, `previousPath()`
+**Where:** `src/spa/shell.ts`, `navigate()`; `src/spa/panes.ts`, `previousPath()`
 
 Each in-app navigation records the address it left in history state (`feedFathomFrom`). Off the panes, navigating to that address calls `history.back()` instead of pushing, so the way home from Options does not stack a second dashboard entry for the system Back to step through. On the panes this does not apply, because a pane switch copies its entry's state, return address included, and Back would land on the previous pane.
 
@@ -569,7 +569,7 @@ Rows get real DOM focus with the tree's roving tabindex so the browser announces
 
 ### Focus into a pane waits until the pane is shown
 
-**Where:** `src/spa/main.tsx`, `showPane()`, `whenPaneShown()`
+**Where:** `src/spa/shell.ts`, `showPane()`, `whenPaneShown()`
 
 Under a view transition the pane switch applies a frame later, and until then the new pane is still `display: none`, so a `focus()` into it would fall to `<body>`. Code that focuses inside a pane waits for the transition's promise. Without a transition the switch is a signal write that shows at Solid's flush, and a microtask queued at that point runs after it.
 
@@ -605,13 +605,13 @@ A screen reader cannot be detected, so the polite live region always renders, vi
 
 ### ARIA lists own only their items
 
-**Where:** `src/spa/articles-pane.tsx`, the empty-state `Switch`; `src/spa/feed-discovery.tsx`, the preview `role="list"`
+**Where:** `src/spa/dashboard.tsx`, the empty-state `Switch`; `src/spa/feed-discovery.tsx`, the preview `role="list"`
 
 A listbox may own only option and group children, so the empty-state message is a sibling of the listbox, not a child (#933); `.article-list-empty` in `style.css` keeps the listbox's flex slot. Likewise the Discover preview's `role="list"` wraps only the rows, and the truncation note sits beside it.
 
 ### Article rows keep the browser's own context menu
 
-**Where:** `src/spa/articles-pane.tsx`, the article row link; `tests/browser/spa.spec.ts`, "leaves the article context menu to the browser"
+**Where:** `src/spa/dashboard.tsx`, the article row link; `tests/browser/spa.spec.ts`, "leaves the article context menu to the browser"
 
 The row is a real link, and the browser's menu on any pointer carries "open in a background tab" (the only way to get one on a phone, which has no middle click and where `window.open` always foregrounds), copy link, save, and whatever the reader's extensions add. Overriding `contextmenu` would lose all of that. Tree rows are buttons with no platform menu to lose, so they keep the app's menu.
 
@@ -643,13 +643,13 @@ Icons are imported as raw SVG (`?raw`) and inserted inline rather than through `
 
 ### Solid 2 defers setter visibility, so callers pass fresh values or flush first
 
-**Where:** `src/spa/admin.tsx`, `load()`; `src/spa/dashboard.tsx`, `applyUnreadDeltas()`, `selectRows()`, `select()`, `runSearch()`, `changeArticleFilter()`; `src/spa/feed-discovery.tsx`, `findFeeds()`, `useNewsletterAddress()`; `src/spa/reader-pane.tsx`, the display mode `<select>` handler
+**Where:** `src/spa/admin.tsx`, `load()`; `src/spa/dashboard.tsx`, `applyUnreadDeltas()`, `selectRows()`, `select()`, `runSearch()`, `changeArticleFilter()`; `src/spa/feed-discovery.tsx`, `findFeeds()`, `useNewsletterAddress()`; `src/spa/dashboard.tsx`, the display mode `<select>` handler
 
 A signal read right after its setter still returns the old value until Solid's next microtask flush. Code that just set a value either passes the new value along as an argument (the admin sort column and direction, the replaced rows, the computed tree) or calls `flush()` before the code that reads it (the article filter before a list request, the normalized website link before its validity check, a minted address before it is copied, the reader mode before `onModeChange()` reopens the article in it). Removing either makes the following request or check use the previous value.
 
 ### Values read outside tracking are owned memos, not inline conditionals
 
-**Where:** `src/spa/dashboard.tsx`, `editedSource`; `src/spa/main.tsx`, `Router` (`preview`)
+**Where:** `src/spa/dashboard.tsx`, `editedSource`; `src/spa/dashboard.tsx`, `preview`
 
 Discover's edited source and the Dashboard's `preview` prop are read from `onSettled` and event handlers. An inline conditional there creates a memo per read, outside any owner, so each is a `createMemo` created once in its component.
 

@@ -75,8 +75,8 @@ export function FeedDiscovery(props: {
   const [articles, setArticles] = createSignal<PreviewArticle[]>([]);
   const [truncated, setTruncated] = createSignal(false);
   const [selectedIndex, setSelectedIndex] = createSignal<number>();
-  const [loading, setLoading] = createSignal(false);
   const [progress, setProgress] = createSignal("");
+  const loading = () => Boolean(progress());
   const [message, setMessage] = createSignal("");
   const [previewError, setPreviewError] = createSignal("");
   const [previewDetails, setPreviewDetails] =
@@ -152,7 +152,6 @@ export function FeedDiscovery(props: {
     }
     if (!websiteIsValid()) return;
     const signal = startRequest();
-    setLoading(true);
     setProgress("Finding feeds…");
     try {
       const found = await api(
@@ -166,16 +165,12 @@ export function FeedDiscovery(props: {
     } catch (cause) {
       if (!signal.aborted) reportError(cause, "Could not look for feeds.");
     } finally {
-      if (!signal.aborted) {
-        setLoading(false);
-        setProgress("");
-      }
+      if (!signal.aborted) setProgress("");
     }
   }
 
   async function preview(url = feedUrl()) {
     const signal = startRequest();
-    setLoading(true);
     setProgress("Loading preview…");
     setArticles([]);
     setTruncated(false);
@@ -206,10 +201,7 @@ export function FeedDiscovery(props: {
       setPreviewError(messageOf(cause, "Could not load this feed."));
       focusPane("sources");
     } finally {
-      if (!signal.aborted) {
-        setLoading(false);
-        setProgress("");
-      }
+      if (!signal.aborted) setProgress("");
     }
   }
 
@@ -274,7 +266,6 @@ export function FeedDiscovery(props: {
   async function submit(event: Event) {
     event.preventDefault();
     const editing = props.editing;
-    setLoading(true);
     setProgress(editing ? "Saving…" : "Subscribing…");
     try {
       const result = editing
@@ -309,7 +300,6 @@ export function FeedDiscovery(props: {
         editing ? "Could not save changes" : "Could not subscribe",
       );
     } finally {
-      setLoading(false);
       setProgress("");
     }
   }

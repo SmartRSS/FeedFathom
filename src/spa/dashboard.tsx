@@ -388,6 +388,10 @@ export function Dashboard() {
       session: sessionStorage,
     }),
   );
+  const selectedRows = () => {
+    const rows = list.rows();
+    return [...selectedIndexes()].flatMap((index) => rows[index] ?? []);
+  };
   const listState = () => {
     const rows = list.rows();
     const idAt = (index: number | undefined) =>
@@ -397,7 +401,7 @@ export function Dashboard() {
       focusedId: idAt(focusedIndex()),
       loadedCount: rows.length,
       search: activeSearch() || undefined,
-      selectedIds: [...selectedIndexes()].flatMap((index) => idAt(index) ?? []),
+      selectedIds: selectedRows().map((article) => article.id),
     };
   };
   createEffect(
@@ -764,22 +768,22 @@ export function Dashboard() {
     if (node) await select(node);
     else list.clear();
   }
+  async function reloadList() {
+    const search = activeSearch();
+    const node = selectedNode();
+    if (search) await runSearch(search);
+    else if (node) await select(node);
+  }
   function changeArticleFilter(next: ArticleFilter) {
     if (next === articleFilter()) return;
     setArticleFilter(next);
     flush();
-    const search = activeSearch();
-    const node = selectedNode();
-    if (search) void runSearch(search);
-    else if (node) void select(node);
+    void reloadList();
   }
   async function refreshCurrentView() {
     try {
       await newArticles.refresh();
-      const search = activeSearch();
-      const node = selectedNode();
-      if (search) await runSearch(search);
-      else if (node) await select(node);
+      await reloadList();
     } catch (cause) {
       reportError(cause, "Could not refresh articles");
     }
@@ -813,15 +817,11 @@ export function Dashboard() {
     queueMicrotask(() => focusArticleAt(next ?? 0));
   }
   const allSelectedRead = () => {
-    const rows = list.rows();
-    const chosen = [...selectedIndexes()].flatMap((index) => rows[index] ?? []);
+    const chosen = selectedRows();
     return chosen.length > 0 && chosen.every((article) => article.read);
   };
   function setSelectedRead(read: boolean) {
-    const rows = list.rows();
-    const ids = [...selectedIndexes()].flatMap(
-      (index) => rows[index]?.id ?? [],
-    );
+    const ids = selectedRows().map((article) => article.id);
     if (!ids.length) return;
     clearProblem();
     void markArticlesRead(
