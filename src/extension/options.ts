@@ -17,12 +17,16 @@ const toggles = [
 
 void (async () => {
   const instanceInput = document.querySelector("#instance");
-  if (!(instanceInput instanceof HTMLInputElement)) {
-    return;
-  }
   const instanceError = document.querySelector("#instance-error");
   const connectionStatus = document.querySelector("#connection-status");
   const testButton = document.querySelector("#test-connection");
+  if (
+    !(instanceInput instanceof HTMLInputElement) ||
+    !(testButton instanceof HTMLButtonElement) ||
+    !instanceError ||
+    !connectionStatus
+  )
+    return;
 
   let displayedValue = "";
   const showValue = (value: string) => {
@@ -30,20 +34,14 @@ void (async () => {
     instanceInput.value = value;
   };
   const showError = (message: string) => {
-    if (instanceError) instanceError.textContent = message;
+    instanceError.textContent = message;
   };
   const showStatus = (message: string) => {
-    if (connectionStatus) connectionStatus.textContent = message;
+    connectionStatus.textContent = message;
   };
 
-  testButton?.addEventListener("click", () => {
+  testButton.addEventListener("click", () => {
     void (async () => {
-      if (
-        !(testButton instanceof HTMLButtonElement) ||
-        !connectionStatus ||
-        !instanceError
-      )
-        return;
       const value = instanceInput.value.trim();
       if (value === "") {
         showStatus("Enter an instance address to test first.");

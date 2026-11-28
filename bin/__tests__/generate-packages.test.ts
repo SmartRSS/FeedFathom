@@ -108,9 +108,10 @@ describe("extension package manifest projection", () => {
     );
     for (const entrypoint of files.entrypoints)
       expect(existsSync(entrypoint)).toBe(true);
-    for (const icon of files.icons)
-      expect(existsSync(path.join(root, "src/spa/assets", icon))).toBe(true);
-    for (const file of files.staticFiles)
-      expect(existsSync(path.join(root, "src/extension", file))).toBe(true);
+    expect(files.copied).toContain(
+      path.join(root, "src/spa/assets", manifestTemplate.icons[48]),
+    );
+    expect(files.copied).toContain(path.join(root, "src/extension/popup.html"));
+    for (const file of files.copied) expect(existsSync(file)).toBe(true);
   });
 });

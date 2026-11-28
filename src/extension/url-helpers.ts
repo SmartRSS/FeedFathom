@@ -28,7 +28,7 @@ export type OpenTarget = "dashboard" | "newsletter" | { feedUrl: string };
 
 export const targetUrl = (
   target: OpenTarget,
-  instance: InstanceOrigin | null,
+  instance: InstanceOrigin | undefined,
 ): string | undefined => {
   if (typeof target === "object") {
     const feedUrl = normalizeFeedAddress(target.feedUrl);

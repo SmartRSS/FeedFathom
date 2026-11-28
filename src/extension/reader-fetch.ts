@@ -29,14 +29,6 @@ const isReaderSender = (sender: unknown, origin: string): boolean => {
   return URL.parse(url)?.origin === origin;
 };
 
-const validateArticleUrl = (
-  value: string,
-): { error: ReaderErrorCode } | { url: URL } => {
-  const url = httpUrlWithoutCredentials(value);
-  if (!url) return { error: "INVALID_URL" };
-  return isBlockedHostname(url.hostname) ? { error: "PRIVATE_URL" } : { url };
-};
-
 const readBoundedHtml = async (
   response: Response,
 ): Promise<{ error: ReaderErrorCode } | { html: string }> => {
@@ -68,13 +60,14 @@ const fetchArticle = async (
   request: ReaderFetchRequest,
   fetchImplementation: Fetch,
 ): Promise<ReaderResponse> => {
-  const validated = validateArticleUrl(request.url);
-  if ("error" in validated)
-    return readerErrorResponse(request, validated.error);
+  const url = httpUrlWithoutCredentials(request.url);
+  if (!url) return readerErrorResponse(request, "INVALID_URL");
+  if (isBlockedHostname(url.hostname))
+    return readerErrorResponse(request, "PRIVATE_URL");
 
   const signal = AbortSignal.timeout(readerFetchTimeoutMs);
   try {
-    const response = await fetchImplementation(validated.url, {
+    const response = await fetchImplementation(url, {
       credentials: "omit",
       redirect: "manual",
       referrer: "",
@@ -93,7 +86,7 @@ const fetchArticle = async (
 
     const content = await readBoundedHtml(response);
     if ("error" in content) return readerErrorResponse(request, content.error);
-    return readerFetchResponse(request, validated.url.href, content.html);
+    return readerFetchResponse(request, url.href, content.html);
   } catch {
     return readerErrorResponse(
       request,
@@ -105,7 +98,7 @@ const fetchArticle = async (
 export const handleReaderRequest = async (
   request: ReaderRequest,
   sender: unknown,
-  instance: InstanceOrigin | null,
+  instance: InstanceOrigin | undefined,
   fetchImplementation: Fetch = fetch,
 ): Promise<ReaderResponse> => {
   if (!instance) return readerErrorResponse(request, "UNAVAILABLE");

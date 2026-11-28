@@ -8,16 +8,9 @@ import {
   type OpenTarget,
 } from "./url-helpers.ts";
 
-type StoredSettings = {
-  instance: string;
-  showBadge: boolean;
-  showOpenRss: boolean;
-};
-type Settings = Omit<StoredSettings, "instance"> & {
-  instance: string | undefined;
-};
+type Settings = ReturnType<typeof settingsFrom>;
 
-export const settingsFrom = (stored: Record<string, unknown>): Settings => ({
+export const settingsFrom = (stored: Record<string, unknown>) => ({
   instance:
     typeof stored["instance"] === "string" ? stored["instance"] : undefined,
   showBadge: stored["showBadge"] !== false,
@@ -32,9 +25,8 @@ export const readSettings = async (): Promise<Settings> => {
   }
 };
 
-export const writeSettings = (
-  changes: Partial<StoredSettings>,
-): Promise<void> => chrome.storage.sync.set(changes);
+export const writeSettings = (changes: Partial<Settings>): Promise<void> =>
+  chrome.storage.sync.set(changes);
 
 export const clearInstance = (): Promise<void> =>
   chrome.storage.sync.remove("instance");
@@ -57,11 +49,8 @@ export const readFoundFeeds = async (): Promise<FeedData[] | undefined> => {
   return isFeedDataList(feedsData) ? feedsData : undefined;
 };
 
-export const getInstanceUrl = async (): Promise<InstanceOrigin | null> => {
-  const { instance } = await readSettings();
-  if (instance === undefined) return null;
-  return canonicalizeInstance(instance) ?? null;
-};
+export const getInstanceUrl = async () =>
+  canonicalizeInstance((await readSettings()).instance ?? "");
 
 export const openTarget = async (target: OpenTarget): Promise<void> => {
   const url = targetUrl(target, await getInstanceUrl());

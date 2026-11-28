@@ -8,26 +8,22 @@ const openAndClose = async (target: OpenTarget): Promise<void> => {
   window.close();
 };
 
-const requestLiveFeeds = (): Promise<FeedData[] | undefined> =>
-  new Promise((resolve) => {
-    chrome.tabs.query({ active: true, currentWindow: true }, ([tab]) => {
-      if (!tab?.id) {
-        resolve(undefined);
-        return;
-      }
-      chrome.tabs.sendMessage(
-        tab.id,
-        scanRequestMessage,
-        (response: unknown) => {
-          resolve(
-            !chrome.runtime.lastError && isListFeedsMessage(response)
-              ? response.feedsData
-              : undefined,
-          );
-        },
-      );
+const requestLiveFeeds = async (): Promise<FeedData[] | undefined> => {
+  try {
+    const [tab] = await chrome.tabs.query({
+      active: true,
+      currentWindow: true,
     });
-  });
+    if (!tab?.id) return undefined;
+    const response: unknown = await chrome.tabs.sendMessage(
+      tab.id,
+      scanRequestMessage,
+    );
+    return isListFeedsMessage(response) ? response.feedsData : undefined;
+  } catch {
+    return undefined;
+  }
+};
 
 const renderFeeds = (container: Element, feeds: FeedData[]) => {
   if (feeds.length === 0) {

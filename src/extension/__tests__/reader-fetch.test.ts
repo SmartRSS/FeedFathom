@@ -52,7 +52,7 @@ describe("handleReaderRequest", () => {
             instance,
             "UNAUTHORIZED",
           ],
-          [sender, null, "UNAVAILABLE"],
+          [sender, undefined, "UNAVAILABLE"],
         ] as const
       ).map(async ([messageSender, configuredInstance, error]) => {
         const response = await handleReaderRequest(
