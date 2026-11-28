@@ -24,6 +24,13 @@ import arrowRightRaw from "./assets/icons/Arrows/chevron-right-fill.svg?raw";
 import folderRaw from "./assets/icons/Document/folder-fill.svg?raw";
 import folderOpenedRaw from "./assets/icons/Document/folder-open-fill.svg?raw";
 
+const treeFocusOffsets: Partial<Record<string, number>> = {
+  ArrowDown: 1,
+  ArrowUp: -1,
+  End: Infinity,
+  Home: -Infinity,
+};
+
 function moveTreeFocus(current: HTMLElement, offset: number) {
   const tree = current.closest('[role="tree"]');
   if (!tree) return;
@@ -87,34 +94,22 @@ export function TreeItem(props: {
   function toggle() {
     folderState?.set(open() ? "closed" : "open");
   }
-  function openFolder() {
-    if (!open()) toggle();
-  }
-  function closeFolder() {
-    if (open()) toggle();
-  }
   function handleKeyDown(event: KeyboardEvent) {
-    if (event.key === "ArrowDown" || event.key === "ArrowUp") {
+    const offset = treeFocusOffsets[event.key];
+    if (offset !== undefined) {
       event.preventDefault();
       if (event.currentTarget instanceof HTMLElement)
-        moveTreeFocus(event.currentTarget, event.key === "ArrowDown" ? 1 : -1);
-    } else if (event.key === "Home" || event.key === "End") {
-      event.preventDefault();
-      if (event.currentTarget instanceof HTMLElement)
-        moveTreeFocus(
-          event.currentTarget,
-          event.key === "Home" ? -Infinity : Infinity,
-        );
+        moveTreeFocus(event.currentTarget, offset);
     } else if (event.key === " " && isFolder()) {
       event.preventDefault();
       toggle();
     } else if (event.key === "ArrowRight") {
       event.preventDefault();
-      if (isFolder() && !open()) openFolder();
+      if (isFolder() && !open()) toggle();
       else props.select(props.node);
     } else if (event.key === "ArrowLeft" && isFolder()) {
       event.preventDefault();
-      closeFolder();
+      if (open()) toggle();
     }
   }
   return (

@@ -1,14 +1,12 @@
 import {
   createEffect,
   createMemo,
-  createProjection,
   createSignal,
   flush,
   onCleanup,
   onSettled,
   Show,
   untrack,
-  type Accessor,
 } from "solid-js";
 import type { Static } from "typebox";
 import {
@@ -104,12 +102,20 @@ import {
   isDialogOpen,
   promptDialog,
 } from "./dialog.tsx";
-import { isTextEntry, mapArticleKey } from "./keyboard-shortcuts.ts";
+import {
+  isTextEntry,
+  mapArticleKey,
+  type ArticleCommand,
+} from "./keyboard-shortcuts.ts";
 import { ArticleFetches } from "./reading-prefetch.ts";
 import { showUnreadTotal } from "./news-signal.ts";
 import { createNewArticleSignal } from "./new-article-signal.ts";
 import { createOfflineSync } from "./offline-sync.ts";
-import { SourcesPane, type FeedsFailure } from "./sources-pane.tsx";
+import {
+  createFlags,
+  SourcesPane,
+  type FeedsFailure,
+} from "./sources-pane.tsx";
 import { ArticlesPane } from "./articles-pane.tsx";
 import { ReaderPane } from "./reader-pane.tsx";
 
@@ -154,16 +160,6 @@ const sessionRetryMaxMs = 60_000;
 
 const articlesNoun = (count: number) =>
   count === 1 ? "Article" : `${count} articles`;
-
-function createRowFlags(indexes: Accessor<ReadonlySet<number>>) {
-  const flags = createProjection<Record<number, boolean>>((draft) => {
-    const next = indexes();
-    for (const key of Object.keys(draft))
-      if (!next.has(Number(key))) delete draft[Number(key)];
-    for (const index of next) draft[index] = true;
-  }, {});
-  return (index: number) => flags[index] === true;
-}
 
 export type ShellProps = {
   backPane(): void;
@@ -286,8 +282,8 @@ export function Dashboard(
   const [selectedIndexes, setSelectedIndexes] = createSignal(new Set<number>());
   const [focusedIndex, setFocusedIndex] = createSignal(0);
   const [selectionAnchor, setSelectionAnchor] = createSignal<number>();
-  const isFocused = createRowFlags(() => new Set([focusedIndex()]));
-  const isSelected = createRowFlags(selectedIndexes);
+  const isFocused = createFlags(() => [focusedIndex()]);
+  const isSelected = createFlags(() => [...selectedIndexes()]);
   const selected = () => {
     const index = soleSelectedIndex(selectedIndexes());
     return index === undefined ? undefined : list.rows()[index];
@@ -934,69 +930,44 @@ export function Dashboard(
     props.focusPane("articles");
     focusArticleAt(focusedIndex());
   }
+  function readAtCursor() {
+    if (!list.rows()[focusedIndex()]) return;
+    selectArticle(focusedIndex());
+    showReaderPane();
+  }
+  function showFeedsPane(event: KeyboardEvent) {
+    const node = selectedNode();
+    if (!node) return;
+    event.preventDefault();
+    props.focusPane("sources");
+    props.whenPaneShown(() => focusTreeRow(treeNodeKey(node)));
+  }
   function handleArticleKeys(event: KeyboardEvent) {
     const command = mapArticleKey(event);
     if (!command || isTextEntry(event.target) || isDialogOpen()) return;
-    switch (command) {
-      case "next":
-        moveSelection(1, event);
-        return;
-      case "previous":
-        moveSelection(-1, event);
-        return;
-      case "first":
-        moveTo(0, event);
-        return;
-      case "last":
-        moveTo(list.rows().length - 1, event);
-        return;
-      case "toFeeds": {
-        const node = selectedNode();
-        if (!node) return;
-        event.preventDefault();
-        props.focusPane("sources");
-        props.whenPaneShown(() => focusTreeRow(treeNodeKey(node)));
-        return;
-      }
-      case "read":
-        event.preventDefault();
-        if (!list.rows()[focusedIndex()]) return;
-        selectArticle(focusedIndex());
-        showReaderPane();
-        return;
-      case "toggleSelection":
-        event.preventDefault();
-        toggleSelectionAtCursor();
-        return;
-      case "delete":
-        event.preventDefault();
-        removeSelected(event);
-        return;
-      case "toggleRead":
-        event.preventDefault();
-        setSelectedRead(!allSelectedRead());
-        return;
-      case "selectAll":
-        event.preventDefault();
-        selectAll();
-        return;
-      case "open":
-        event.preventDefault();
-        if (props.pane() === "reader") backToList();
-        else showReaderPane();
-        return;
-      case "openOriginal":
-        event.preventDefault();
-        openOriginalInNewTab();
-        return;
-      case "refresh":
-        event.preventDefault();
-        void refreshCurrentView();
-        return;
-      case "help":
-        event.preventDefault();
-        void helpDialog();
-    }
+    const prevented = (run: () => void) => () => {
+      event.preventDefault();
+      run();
+    };
+    const actions: Record<ArticleCommand, () => void> = {
+      delete: prevented(() => removeSelected(event)),
+      first: () => moveTo(0, event),
+      help: prevented(() => void helpDialog()),
+      last: () => moveTo(list.rows().length - 1, event),
+      next: () => moveSelection(1, event),
+      open: prevented(() =>
+        props.pane() === "reader" ? backToList() : showReaderPane(),
+      ),
+      openOriginal: prevented(openOriginalInNewTab),
+      previous: () => moveSelection(-1, event),
+      read: prevented(readAtCursor),
+      refresh: prevented(() => void refreshCurrentView()),
+      selectAll: prevented(selectAll),
+      toFeeds: () => showFeedsPane(event),
+      toggleRead: prevented(() => setSelectedRead(!allSelectedRead())),
+      toggleSelection: prevented(toggleSelectionAtCursor),
+    };
+    actions[command]();
   }
   function handleReaderKeys(event: KeyboardEvent) {
     if (mapArticleKey(event) !== "open") return;
@@ -1022,22 +993,31 @@ export function Dashboard(
     }
   }
 
+  async function changeTree(send: () => Promise<unknown>, fallback: string) {
+    clearProblem();
+    try {
+      await send();
+      await loadTree();
+      return true;
+    } catch (cause) {
+      reportError(cause, fallback);
+      return false;
+    }
+  }
   async function addNewFolder() {
     const name = await promptDialog("New folder", "Folder name", {
       confirmLabel: "Create",
     });
     if (!name?.trim()) return;
-    clearProblem();
-    try {
-      await api("/folders", folderResponse, {
-        json: { name },
-        method: "POST",
-        request: createFolderRequest,
-      });
-      await loadTree();
-    } catch (cause) {
-      reportError(cause, "Could not create the folder");
-    }
+    await changeTree(
+      () =>
+        api("/folders", folderResponse, {
+          json: { name },
+          method: "POST",
+          request: createFolderRequest,
+        }),
+      "Could not create the folder",
+    );
   }
   function openDiscovery(
     folder?: string,
@@ -1058,39 +1038,33 @@ export function Dashboard(
       initial: node.name,
     });
     if (!name?.trim() || name === node.name) return;
-    clearProblem();
-    try {
-      await api("/folders", updatedFolderResponse, {
-        json: { folderId: Number(node.uid), folderName: name },
-        method: "PATCH",
-        request: updateFolderRequest,
-      });
-      await loadTree();
-    } catch (cause) {
-      reportError(cause, "Could not rename the folder");
-    }
+    await changeTree(
+      () =>
+        api("/folders", updatedFolderResponse, {
+          json: { folderId: Number(node.uid), folderName: name },
+          method: "PATCH",
+          request: updateFolderRequest,
+        }),
+      "Could not rename the folder",
+    );
   }
   async function snoozeNode(
     node: Extract<TreeNode, { type: "source" }>,
     pausedUntil: string | null,
   ) {
-    clearProblem();
-    try {
-      await api("/source/snooze", snoozedSourceResponse, {
-        json: { pausedUntil, sourceId: Number(node.uid) },
-        method: "PATCH",
-        request: snoozeSourceRequest,
-      });
-      await loadTree();
+    const snoozed = await changeTree(
+      () =>
+        api("/source/snooze", snoozedSourceResponse, {
+          json: { pausedUntil, sourceId: Number(node.uid) },
+          method: "PATCH",
+          request: snoozeSourceRequest,
+        }),
+      pausedUntil === null
+        ? "Could not unsnooze the feed"
+        : "Could not snooze the feed",
+    );
+    if (snoozed)
       announce(pausedUntil === null ? "Feed unsnoozed." : "Feed snoozed.");
-    } catch (cause) {
-      reportError(
-        cause,
-        pausedUntil === null
-          ? "Could not unsnooze the feed"
-          : "Could not snooze the feed",
-      );
-    }
   }
   function openTreeContext(x: number, y: number, node: ListNode) {
     if (node.type === "view") return;

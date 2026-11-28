@@ -31,13 +31,15 @@ export type FeedsFailure = {
   message: string;
 };
 
-function createKeyFlag(activeKey: Accessor<string | undefined>) {
+const keyList = (key: string | undefined) => (key === undefined ? [] : [key]);
+
+export function createFlags(active: Accessor<readonly (number | string)[]>) {
   const flags = createProjection<Record<string, boolean>>((draft) => {
-    const next = activeKey();
-    for (const key of Object.keys(draft)) if (key !== next) delete draft[key];
-    if (next !== undefined) draft[next] = true;
+    const next = new Set(active().map(String));
+    for (const key of Object.keys(draft)) if (!next.has(key)) delete draft[key];
+    for (const key of next) draft[key] = true;
   }, {});
-  return (key: string) => flags[key] === true;
+  return (key: number | string) => flags[String(key)] === true;
 }
 
 export function SourcesPane(props: {
@@ -69,11 +71,11 @@ export function SourcesPane(props: {
   const tabStop = createMemo(() =>
     treeTabStopKey(props.visibleTree, focusedKey()),
   );
-  const isSelectedKey = createKeyFlag(() =>
-    props.selected ? treeNodeKey(props.selected) : undefined,
+  const isSelectedKey = createFlags(() =>
+    keyList(props.selected && treeNodeKey(props.selected)),
   );
-  const isFocusedKey = createKeyFlag(tabStop);
-  const isContextKey = createKeyFlag(() => props.contextKey);
+  const isFocusedKey = createFlags(() => keyList(tabStop()));
+  const isContextKey = createFlags(() => keyList(props.contextKey));
   const failedWithNoTree = () =>
     props.failure && !props.tree.length ? props.failure : undefined;
   return (

@@ -1,4 +1,4 @@
-type ArticleCommand =
+export type ArticleCommand =
   | "delete"
   | "first"
   | "help"
