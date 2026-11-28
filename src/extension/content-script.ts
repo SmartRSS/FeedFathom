@@ -72,27 +72,20 @@ const readerMessage = (event: MessageEvent<unknown>) => {
     return;
 
   const request = event.data;
-  const unavailable = () =>
+  const respond = (response?: unknown) =>
     window.postMessage(
-      readerErrorResponse(request, "UNAVAILABLE"),
+      isReaderResponseForRequest(response, request)
+        ? response
+        : readerErrorResponse(request, "UNAVAILABLE"),
       location.origin,
     );
 
   try {
-    chrome.runtime.sendMessage(request, (response: unknown) => {
-      if (chrome.runtime.lastError) {
-        unavailable();
-        return;
-      }
-      window.postMessage(
-        isReaderResponseForRequest(response, request)
-          ? response
-          : readerErrorResponse(request, "UNAVAILABLE"),
-        location.origin,
-      );
-    });
+    chrome.runtime.sendMessage(request, (response: unknown) =>
+      respond(chrome.runtime.lastError ? undefined : response),
+    );
   } catch {
-    unavailable();
+    respond();
   }
 };
 

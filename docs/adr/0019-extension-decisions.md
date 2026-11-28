@@ -89,7 +89,7 @@ A single-page app swaps its content after the address changes, so the rescan aft
 
 ### The options page attaches listeners before reading storage and reports errors inline
 
-**Where:** `src/extension/options.ts`, `showError`; `tests/browser/extension-popup.spec.ts`
+**Where:** `src/extension/options.ts`, the `#instance-error` text; `tests/browser/extension-popup.spec.ts`
 
 Every listener is attached before the first await. Reading storage is a round trip to the extension process and `load` fires when the script starts, so a change arriving before the read lands would otherwise reach no listener; stored values are filled in afterwards. A rejected instance address shows an inline message rather than `alert()`, because a browser can offer to suppress repeated dialogs, after which the field would revert with nothing said. The message names the rule people hit most: plain http is accepted only for loopback.
 

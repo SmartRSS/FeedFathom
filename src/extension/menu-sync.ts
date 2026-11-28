@@ -113,15 +113,11 @@ export const createMenuSync = (menus: MenuOperations, schedule: Schedule) => {
   return {
     clear(): void {
       cancelPending?.();
-      cancelPending = undefined;
       request(null);
     },
     show(feeds: FeedData[]): void {
       cancelPending?.();
-      cancelPending = schedule(() => {
-        cancelPending = undefined;
-        request(feeds);
-      }, menuDebounceMs);
+      cancelPending = schedule(() => request(feeds), menuDebounceMs);
     },
   };
 };
