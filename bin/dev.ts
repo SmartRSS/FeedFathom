@@ -1,6 +1,12 @@
 import path from "node:path";
 
 const root = path.resolve(import.meta.dir, "..");
+const attached = {
+  cwd: root,
+  stderr: "inherit",
+  stdin: "inherit",
+  stdout: "inherit",
+} as const;
 const compose = async (...arguments_: string[]): Promise<number> =>
   await Bun.spawn(
     [
@@ -12,12 +18,7 @@ const compose = async (...arguments_: string[]): Promise<number> =>
       "deploy/compose.dev.yml",
       ...arguments_,
     ],
-    {
-      cwd: root,
-      stdin: "inherit",
-      stdout: "inherit",
-      stderr: "inherit",
-    },
+    attached,
   ).exited;
 
 const down = () => compose("down", "--remove-orphans");
@@ -42,12 +43,7 @@ const startup =
   ));
 if (startup !== 0) process.exit(startup);
 
-const vite = Bun.spawn([process.execPath, "run", "watch-spa"], {
-  cwd: root,
-  stdin: "inherit",
-  stdout: "inherit",
-  stderr: "inherit",
-});
+const vite = Bun.spawn([process.execPath, "run", "watch-spa"], attached);
 let stopping: Promise<number> | undefined;
 const stop = (signal?: NodeJS.Signals): Promise<number> => {
   stopping ??= (async () => {

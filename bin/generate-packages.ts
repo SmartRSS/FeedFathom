@@ -5,9 +5,9 @@ import manifestTemplate from "../src/extension/manifest.json";
 type ExtensionManifest = typeof manifestTemplate;
 type BrowserTarget = "chromium" | "firefox";
 type ProjectionOptions = {
-  chromiumUpdateUrl?: string;
-  firefoxUpdateUrl?: string;
-  version?: string;
+  chromiumUpdateUrl?: string | undefined;
+  firefoxUpdateUrl?: string | undefined;
+  version?: string | undefined;
 };
 
 const root = path.resolve(import.meta.dir, "..");
@@ -33,13 +33,9 @@ function extensionVersion(value: string): string {
 }
 
 function updateUrl(value: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch (error) {
-    throw new Error("Invalid update URL", { cause: error });
-  }
+  const parsed = URL.parse(value);
   if (
+    !parsed ||
     parsed.protocol !== "https:" ||
     parsed.username ||
     parsed.password ||
@@ -150,26 +146,15 @@ async function buildTarget(
   );
 }
 
-export async function main(
-  options: ProjectionOptions = {
-    ...(process.env["CHROMIUM_UPDATE_URL"]
-      ? { chromiumUpdateUrl: process.env["CHROMIUM_UPDATE_URL"] }
-      : {}),
-    ...(process.env["FIREFOX_UPDATE_URL"]
-      ? { firefoxUpdateUrl: process.env["FIREFOX_UPDATE_URL"] }
-      : {}),
-    ...(process.env["EXTENSION_VERSION"]
-      ? { version: process.env["EXTENSION_VERSION"] }
-      : {}),
-  },
-): Promise<void> {
+if (import.meta.main) {
+  const options = {
+    chromiumUpdateUrl: process.env["CHROMIUM_UPDATE_URL"],
+    firefoxUpdateUrl: process.env["FIREFOX_UPDATE_URL"],
+    version: process.env["EXTENSION_VERSION"] || undefined,
+  };
   await mkdir(extensionDirectory, { recursive: true });
   await Promise.all([
     buildTarget("chromium", options),
     buildTarget("firefox", options),
   ]);
-}
-
-if (import.meta.main) {
-  await main();
 }

@@ -12,9 +12,11 @@ function runsOnPullRequests(workflow: Workflow): boolean {
   const triggers = workflow.on;
   if (typeof triggers === "string") return triggers === "pull_request";
   if (Array.isArray(triggers)) return triggers.includes("pull_request");
-  return typeof triggers === "object" && triggers !== null
-    ? "pull_request" in triggers
-    : false;
+  return (
+    typeof triggers === "object" &&
+    triggers !== null &&
+    "pull_request" in triggers
+  );
 }
 
 function jobTitle(id: string, job: Job): string {
