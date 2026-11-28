@@ -160,8 +160,22 @@ export class UserSourcesDataService {
     | { outcome: "claimed"; result: T }
     | { outcome: "in-progress" }
   > {
-    const owner = await this.claimSubscriptionInitialization(subscriptionId);
-    if (!owner) {
+    const owner = Bun.randomUUIDv7();
+    const claimed = await this.drizzleConnection
+      .update(userSources)
+      .set({ initializationOwner: owner, initializingAt: sql`NOW()` })
+      .where(
+        and(
+          eq(userSources.id, subscriptionId),
+          isNull(userSources.initializedAt),
+          or(
+            isNull(userSources.initializingAt),
+            lt(userSources.initializingAt, sql`NOW() - INTERVAL '5 minutes'`),
+          ),
+        ),
+      )
+      .returning({ id: userSources.id });
+    if (claimed.length === 0) {
       const row = (
         await this.drizzleConnection
           .select({ initializedAt: userSources.initializedAt })
@@ -173,78 +187,33 @@ export class UserSourcesDataService {
         outcome: row?.initializedAt ? "already-initialized" : "in-progress",
       };
     }
+    const ownedLease = and(
+      eq(userSources.id, subscriptionId),
+      eq(userSources.initializationOwner, owner),
+      isNull(userSources.initializedAt),
+    );
     try {
       const result = await work();
-      const completed = await this.completeSubscriptionInitialization(
-        subscriptionId,
-        owner,
-      );
-      if (!completed)
+      const completed = await this.drizzleConnection
+        .update(userSources)
+        .set({
+          initializationOwner: null,
+          initializationSnapshot: null,
+          initializedAt: sql`NOW()`,
+          initializingAt: null,
+        })
+        .where(ownedLease)
+        .returning({ id: userSources.id });
+      if (completed.length === 0)
         throw new Error("Subscription initialization lease expired");
       return { outcome: "claimed", result };
     } catch (error) {
-      await this.releaseSubscriptionInitialization(subscriptionId, owner);
-      throw error;
-    }
-  }
-
-  private async claimSubscriptionInitialization(subscriptionId: number) {
-    const owner = Bun.randomUUIDv7();
-    return (
       await this.drizzleConnection
         .update(userSources)
-        .set({ initializationOwner: owner, initializingAt: sql`NOW()` })
-        .where(
-          and(
-            eq(userSources.id, subscriptionId),
-            isNull(userSources.initializedAt),
-            or(
-              isNull(userSources.initializingAt),
-              lt(userSources.initializingAt, sql`NOW() - INTERVAL '5 minutes'`),
-            ),
-          ),
-        )
-        .returning({ initializationOwner: userSources.initializationOwner })
-    ).at(0)?.initializationOwner;
-  }
-
-  private async completeSubscriptionInitialization(
-    subscriptionId: number,
-    owner: string,
-  ) {
-    const completed = await this.drizzleConnection
-      .update(userSources)
-      .set({
-        initializationOwner: null,
-        initializationSnapshot: null,
-        initializedAt: sql`NOW()`,
-        initializingAt: null,
-      })
-      .where(
-        and(
-          eq(userSources.id, subscriptionId),
-          eq(userSources.initializationOwner, owner),
-          isNull(userSources.initializedAt),
-        ),
-      )
-      .returning({ id: userSources.id });
-    return completed.length > 0;
-  }
-
-  private async releaseSubscriptionInitialization(
-    subscriptionId: number,
-    owner: string,
-  ) {
-    await this.drizzleConnection
-      .update(userSources)
-      .set({ initializationOwner: null, initializingAt: null })
-      .where(
-        and(
-          eq(userSources.id, subscriptionId),
-          eq(userSources.initializationOwner, owner),
-          isNull(userSources.initializedAt),
-        ),
-      );
+        .set({ initializationOwner: null, initializingAt: null })
+        .where(ownedLease);
+      throw error;
+    }
   }
 
   public async updateUserSource(
