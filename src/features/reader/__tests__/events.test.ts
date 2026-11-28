@@ -10,7 +10,7 @@ import {
   ArticleEventHub,
   type ArticleEventSubscriber,
 } from "#features/reader/article-event-hub.ts";
-import { getEventsHandler } from "#features/reader/routes/events.ts";
+import { getEventsHandler } from "#features/reader/routes.ts";
 import { userEventsChannel } from "#platform/user-events.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import {
@@ -19,7 +19,7 @@ import {
   createDependencies,
   get,
   sessionUser,
-} from "../../../../__tests__/server-harness.ts";
+} from "../../../__tests__/server-harness.ts";
 
 async function openStream(
   sessionFor: () => AuthedUser | undefined,

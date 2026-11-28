@@ -2,7 +2,7 @@ import { Elysia } from "elysia";
 import type * as auth from "#features/auth/services.ts";
 import type { errorResponse } from "#shared/contracts/responses.ts";
 import type { Static } from "typebox";
-import { sessionCookie } from "#features/auth/routes/session-header.ts";
+import { SESSION_TTL_DAYS } from "#platform/db/schemas/sessions.ts";
 import {
   accountFromHeader,
   accountHeader,
@@ -10,6 +10,16 @@ import {
 } from "#shared/contracts/headers.ts";
 
 type SessionServices = Pick<typeof auth, "usersDataService">;
+
+export const sessionCookie = "sid";
+
+export function sessionHeader(
+  sid: string,
+  secure: boolean,
+  maxAge = SESSION_TTL_DAYS * 24 * 60 * 60,
+) {
+  return `${sessionCookie}=${sid}; HttpOnly; Max-Age=${maxAge}; Path=/; SameSite=Lax${secure ? "; Secure" : ""}`;
+}
 
 export async function userFor(
   sid: unknown,

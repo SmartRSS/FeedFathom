@@ -547,7 +547,7 @@ Any failure in decode, resize or re-encode returns the original bytes. A source 
 
 ### Favicons are served sandboxed and cached privately forever under a content fingerprint
 
-**Where:** `src/features/feeds/routes/favicon.ts`, `getFaviconHandler()`; `src/features/feeds/user-source-data-service.ts`, `getUserSources()`; `src/features/reader/routes/tree.ts`, `getTreeHandler()`
+**Where:** `src/features/feeds/routes/favicon.ts`, `getFaviconHandler()`; `src/features/feeds/user-source-data-service.ts`, `getUserSources()`; `src/features/reader/routes.ts`, `getTreeHandler()`
 
 The handler drops media-type parameters and refuses anything but `image/*`, but the `sandbox` CSP is what stops an SVG opened directly from running script in the app origin. The response is `private` because the route is behind the session cookie, and `immutable` for a year because the tree puts `md5(favicon)` in the URL as `?v=` (#902), so the URL changes exactly when the icon does. A source with no fingerprint gets `null` rather than a bare `/api/favicon/:id` that would 404 on every load.
 
