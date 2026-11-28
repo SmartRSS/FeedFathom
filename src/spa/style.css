@@ -15,7 +15,6 @@
 }
 
 :root {
-  --blue-40: #45a1ff;
   --blue-50: #0a84ff;
   --blue-60: #0060df;
   --grey-10: #f9f9fa;
@@ -38,7 +37,6 @@
      doesn't also recolor links; overridden per [data-theme] below. */
   --selected-bg: var(--blue-60);
   --selected-fg: var(--grey-10);
-  --selected-border: transparent;
   --radius: 0.1875rem;
   --font-family: sans-serif;
   /* One spacing and type scale for the app's own chrome. A one-off value
@@ -51,7 +49,6 @@
   --space-4: 1rem;
   --space-6: 1.5rem;
   --space-8: 2rem;
-  --fs-xs: 0.75rem;
   /* The smallest step keeps an 11px floor, the same way touch targets keep
      44px, so dates and counts stay legible when the user scales text
      down. */
@@ -76,7 +73,6 @@
      radius and border, so a form reads as one set of controls. Touch input
      raises the height to a 44px target. */
   --control-h: 2.25rem;
-  --control-radius: var(--radius);
   /* Stronger than --border: a field's edge is its only outline and needs
      3:1 against the page (WCAG 1.4.11). Row and pane hairlines stay on the
      quieter --border. --grey-50 is the fallback; the color-mix() below
@@ -95,8 +91,7 @@
   /* How fields and buttons are drawn. The shared values below are this
      app's own look; each named theme replaces them with the look of the
      desktop it imitates, so the shared rules only ever read these. */
-  --field-bg: var(--white);
-  --field-radius: var(--control-radius);
+  --field-radius: var(--radius);
   --field-shadow: none;
   --field-disabled-bg: var(--field-recessed);
   --field-disabled-fg: var(--grey-90);
@@ -105,7 +100,7 @@
   --disabled-edge: dashed;
   --button-fg: ButtonText;
   --button-border: var(--control-border);
-  --button-radius: var(--control-radius);
+  --button-radius: var(--radius);
   --button-shadow: none;
   --button-hover-bg: var(--button-face);
   --button-hover-border: var(--button-border);
@@ -125,19 +120,18 @@
   /* A toolbar icon button. On :root, not .toolbar, so the update banner can
      clear a bottom toolbar of this height. */
   --toolbar-button: 1.75rem;
+  /* The list filter's height inside a toolbar. A mouse in comfortable
+     density gets it at the icon buttons' height, below, so the bar is no
+     taller than they need. */
+  --toolbar-control-h: var(--control-h);
   /* A toolbar holds icon buttons and the list filter, which is a field like
      any other: it is as tall as the taller of the two, plus a step above
      and below so the field keeps clear of the bar's edges, and its own
      bottom border, so every pane's toolbar is the same height whatever it
      holds. */
-  --toolbar-pad: var(--space-1);
-  /* The list filter's height inside a toolbar. A mouse in comfortable
-     density gets it at the icon buttons' height, below, so the bar is no
-     taller than they need. */
-  --toolbar-control-h: var(--control-h);
   --toolbar-h: calc(
-    max(var(--toolbar-button), var(--toolbar-control-h)) + 2 *
-      var(--toolbar-pad) + var(--border-w)
+    max(var(--toolbar-button), var(--toolbar-control-h)) + 2 * var(--space-1) +
+      var(--border-w)
   );
   /* The filter or search row above the tree and the list: a field and the
      space above and below it. Panes without one offset their placeholder
@@ -155,6 +149,11 @@
   --status-warning-bg: #fff3cd;
   --status-error-fg: #8a1c1c;
   --status-error-bg: #f8d7da;
+  /* The safe-area insets, nonzero only in an installed app (below). */
+  --inset-top: 0px;
+  --inset-right: 0px;
+  --inset-bottom: 0px;
+  --inset-left: 0px;
   color: var(--grey-90);
   font-family: var(--font-family);
 }
@@ -179,7 +178,6 @@
      supports both, so an OS/browser dark preference would otherwise be
      ignored entirely by every System Color in this file. */
   color-scheme: light dark;
-  --selected-bg: var(--blue-60);
   --selected-fg: #fff;
   /* One accent: links, selection and primary buttons share it. */
   --blue: var(--selected-bg);
@@ -314,13 +312,57 @@
    not look. High contrast is its own theme rather than a separate toggle,
    since it's just another point in the same space. --grey-90 (body text)
    is left alone in all of them. */
+/* What every named theme shares, so each block below holds only what sets
+   its desktop apart: white selected text, black button text, solid
+   disabled edges, a default button drawn in the button's own face, and a
+   destructive confirm drawn as the default button. */
+:root:not([data-theme="smart"], [data-theme="auto"]) {
+  --selected-fg: #fff;
+  --grey-20: var(--grey-10);
+  --radius: 0;
+  --disabled-edge: solid;
+  --field-disabled-fg: #6d6d6d;
+  --button-face: var(--grey-10);
+  --button-fg: #000;
+  --button-disabled-bg: var(--button-face);
+  --button-disabled-fg: var(--field-disabled-fg);
+  --primary-bg: var(--button-face);
+  --primary-fg: #000;
+  --primary-border: var(--button-border);
+  --danger-bg: var(--primary-bg);
+  --danger-fg: var(--primary-fg);
+  --danger-border: var(--primary-border);
+  /* The windowed themes' window, caption, list box, group box and tab
+     values that two of the three share; only those themes read them. */
+  --window-bg: var(--surface);
+  --window-border: none;
+  --window-frame: 3px;
+  --window-body-bg: var(--surface);
+  --window-body-border: none;
+  --window-body-shadow: none;
+  --caption-inset: 0px;
+  --caption-pad: var(--space-2);
+  --caption-fg: #fff;
+  --caption-radius: var(--window-radius);
+  --command-w: 6.8em;
+  --command-h: 2.0625rem;
+  --list-edge: var(--control-border);
+  --list-shadow: none;
+  --group-edge-w: 1px;
+  --group-edge-image: none;
+  --group-caption-fg: inherit;
+  /* The open tab is joined to its page, so the page takes its fill and
+     edge. */
+  --tab-radius: 3px 3px 0 0;
+  --tab-hover-shadow: var(--tab-shadow);
+  --tab-page-bg: var(--tab-open-bg);
+  --tab-page-edge: var(--tab-open-edge);
+  --tab-join: 1px;
+}
 :root[data-theme="classic"] {
   --selected-bg: #000080;
-  --selected-fg: #fff;
   --grey-10: #c0c0c0;
-  --grey-20: #c0c0c0;
   --grey-30: #808080;
-  --radius: 0;
   /* Without the system's own fonts, the desktop's UI font: it is tuned for
      the screen it runs on. Arial clones and the unhinted, light Selawik
      both rendered worse than it at 1x on a Linux OLED laptop. */
@@ -331,54 +373,30 @@
   --field-shadow:
     inset -1px -1px #fff, inset 1px 1px #808080, inset -2px -2px #dfdfdf,
     inset 2px 2px #000;
-  --field-disabled-bg: #c0c0c0;
   --field-disabled-fg: #808080;
-  --field-disabled-border: none;
   --disabled-edge: none;
-  --button-face: #c0c0c0;
-  --button-fg: #000;
   --button-border: none;
   --button-shadow:
     inset -1px -1px #000, inset 1px 1px #fff, inset -2px -2px #808080,
     inset 2px 2px #dfdfdf;
-  --button-disabled-bg: #c0c0c0;
-  --button-disabled-fg: #808080;
-  --button-disabled-border: none;
-  --primary-bg: #c0c0c0;
-  --primary-fg: #000;
-  --primary-border: none;
   /* The default button's black frame is inside its own box, so it is as
      big as the buttons beside it; the bevel steps in a pixel for it. */
   --primary-shadow:
     inset -2px -2px #000, inset 1px 1px #000, inset 2px 2px #fff,
     inset -3px -3px #808080, inset 3px 3px #dfdfdf;
-  --danger-bg: var(--primary-bg);
-  --danger-fg: var(--primary-fg);
-  --danger-border: var(--primary-border);
   /* A window: grey, raised by the button's bevel, with a navy caption
      fading to blue inside the frame. Nothing dims the page behind it.
      At the desktop's 11px text: an 18px caption in bold body text, a 16
      by 14 close box, and 75 by 23 command buttons (below). */
-  --face: #c0c0c0;
-  --window-bg: var(--face);
-  --window-border: none;
   --window-radius: 0;
   --window-shadow: var(--button-shadow);
-  --window-frame: 3px;
-  --window-body-bg: var(--face);
-  --window-body-border: none;
-  --window-body-shadow: none;
   --caption-inset: 3px;
   --caption-h: 1.625rem;
   --caption-pad: var(--space-1);
   --caption-bg: linear-gradient(90deg, #000080, #1084d0);
-  --caption-fg: #fff;
-  --caption-radius: 0;
   --caption-font: 700 1rem / 1 var(--font-family);
   --close-w: 1.4375rem;
   --close-h: 1.25rem;
-  --command-w: 6.8em;
-  --command-h: 2.0625rem;
   --caption-text-shadow: none;
   --list-edge: none;
   --list-shadow: var(--field-shadow);
@@ -389,72 +407,46 @@
   --group-edge-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='5' height='5'%3E%3Cpath fill='%23fff' fill-rule='evenodd' d='M0 0h5v5H0V2h2v1h1V2H0'/%3E%3Cpath fill='%23808080' fill-rule='evenodd' d='M0 0h4v4H0V1h1v2h2V1H0'/%3E%3C/svg%3E")
     2;
   --group-radius: 0;
-  --group-caption-fg: inherit;
   /* Tabs: raised like a button on three sides, the open one two pixels
      taller and joined to a raised page. */
-  --tab-bg: var(--face);
+  --tab-bg: var(--surface);
   --tab-edge: none;
-  --tab-radius: 3px 3px 0 0;
   --tab-shadow:
     inset -1px 0 #000, inset 1px 1px #dfdfdf, inset -2px 0 #808080,
     inset 2px 2px #fff;
-  --tab-open-bg: var(--face);
+  --tab-open-bg: var(--surface);
   --tab-open-edge: none;
   --tab-open-shadow: var(--tab-shadow);
-  --tab-hover-shadow: var(--tab-shadow);
-  --tab-page-bg: var(--face);
-  --tab-page-edge: none;
   --tab-page-shadow: var(--button-shadow);
   --tab-join: 2px;
 }
 :root[data-theme="millennial"] {
   --selected-bg: #316ac5;
-  --selected-fg: #fff;
   --grey-10: #ece9d8;
-  --grey-20: #ece9d8;
   --grey-30: #aca899;
   --radius: 0.35rem;
   --font-family: Tahoma, Verdana, sans-serif;
   /* Square fields with a single blue-grey edge. */
   --control-border: 1px solid #7f9db9;
   --field-radius: 0;
-  --field-disabled-bg: #ece9d8;
   --field-disabled-fg: #aca899;
-  --disabled-edge: solid;
   /* Lightly shaded buttons with a dark blue edge and 4px corners; hover
      lights an orange ring inside the edge, the default button a blue one. */
   --button-face: linear-gradient(#fff, #f0f0ea 90%);
-  --button-fg: #000;
   --button-border: 1px solid #003c74;
   --button-radius: 4px;
   --button-hover-shadow: inset 0 0 0 2px #f8b73b;
   --button-disabled-bg: #f5f4ea;
-  --button-disabled-fg: #aca899;
   --button-disabled-border: 1px solid #c9c7ba;
-  --primary-bg: var(--button-face);
-  --primary-fg: #000;
-  --primary-border: var(--button-border);
   --primary-shadow: inset 0 0 0 2px #89ade4;
-  --danger-bg: var(--primary-bg);
-  --danger-fg: var(--primary-fg);
-  --danger-border: var(--primary-border);
   /* A window: a beige body in a blue frame, under a tall blue caption with
      rounded top corners. At the desktop's 11px text: a 29px caption band
      with its 13px title, a 21px close box, and 75 by 23 command buttons. */
-  --face: #ece9d8;
-  --window-bg: var(--face);
-  --window-border: none;
   --window-radius: 8px 8px 0 0;
   --window-shadow:
     inset -1px -1px #00138c, inset 1px 1px #0831d9, inset -2px -2px #001ea0,
     inset 2px 2px #166aee, inset -3px -3px #003bda, inset 3px 3px #0855dd;
-  --window-frame: 3px;
-  --window-body-bg: var(--face);
-  --window-body-border: none;
-  --window-body-shadow: none;
-  --caption-inset: 0px;
   --caption-h: 2.625rem;
-  --caption-pad: var(--space-2);
   --caption-bg: linear-gradient(
     #0997ff,
     #0053ee 8%,
@@ -465,42 +457,28 @@
     #003dd7 96%,
     #003dd7
   );
-  --caption-fg: #fff;
-  --caption-radius: 8px 8px 0 0;
   --caption-font: 700 1.1875rem / 1 "Trebuchet MS", sans-serif;
   --caption-text-shadow: 1px 1px #0f1089;
   --close-w: 1.875rem;
   --close-h: 1.875rem;
-  --command-w: 6.8em;
-  --command-h: 2.0625rem;
-  --list-edge: var(--control-border);
-  --list-shadow: none;
-  --group-edge-w: 1px;
   --group-edge: 1px solid #d0d0bf;
-  --group-edge-image: none;
   --group-radius: 4px;
   --group-caption-fg: #0046d5;
   /* Tabs: pale and shaded, the one under the pointer and the open one
      lit by an orange line along the top; the page a near-white panel. */
   --tab-bg: linear-gradient(#fff, #fafaf9 26%, #f0f0ea 95%, #ecebe5);
   --tab-edge: 1px solid #91a7b4;
-  --tab-radius: 3px 3px 0 0;
   --tab-shadow: none;
   --tab-open-bg: #fcfcfe;
   --tab-open-edge: 1px solid #919b9c;
   --tab-open-shadow: inset 0 2px #ffc73c;
   --tab-hover-shadow: inset 0 2px #ffc73c;
-  --tab-page-bg: #fcfcfe;
-  --tab-page-edge: 1px solid #919b9c;
   --tab-page-shadow: 1px 2px 2px rgb(208 206 191 / 75%);
-  --tab-join: 1px;
 }
 /* The plain list highlight: a blue fill with white text, no border. */
 :root[data-theme="aero"] {
   --selected-bg: #39f;
-  --selected-fg: #fff;
   --grey-10: #f0f0f0;
-  --grey-20: #f0f0f0;
   --grey-30: #a9c4e0;
   --radius: 0.4rem;
   --font-family: "Segoe UI", Selawik, Tahoma, sans-serif;
@@ -509,13 +487,10 @@
   --control-border: 1px solid #abadb3;
   --field-radius: 1px;
   --field-disabled-bg: #f4f4f4;
-  --field-disabled-fg: #6d6d6d;
   --field-disabled-border: 1px solid #adb2b5;
-  --disabled-edge: solid;
   /* Glossy two-tone buttons with a white inner edge, 3px corners, turning
      light blue under the pointer. */
   --button-face: linear-gradient(#f3f3f3, #ebebeb 50%, #ddd 50%, #cdcdcd);
-  --button-fg: #000;
   --button-border: 1px solid #707070;
   --button-radius: 3px;
   --button-shadow: inset 0 0 0 1px #fff;
@@ -530,18 +505,12 @@
   --button-disabled-fg: #838383;
   --button-disabled-border: 1px solid #adb2b5;
   --button-disabled-shadow: none;
-  --primary-bg: var(--button-face);
-  --primary-fg: #000;
   --primary-border: 1px solid #3c7fb1;
   --primary-shadow: var(--button-shadow);
-  --danger-bg: var(--primary-bg);
-  --danger-fg: var(--primary-fg);
-  --danger-border: var(--primary-border);
   /* A window: a frame of blue glass with its diagonal sheen, blurring what
      is behind it, around a white body. The caption is the glass itself.
      At the desktop's 12px text: a 22px caption in body text, a 43 by 18
      close box, and 75 by 23 command buttons. */
-  --face: #f0f0f0;
   --window-bg:
     linear-gradient(transparent 20%, #ffffff4d 40%, transparent 41%),
     linear-gradient(90deg, #ffffff40, #0000000f, #ffffff20),
@@ -553,9 +522,7 @@
   --window-body-bg: #fff;
   --window-body-border: 1px solid rgb(0 0 0 / 70%);
   --window-body-shadow: 0 0 0 1px #fff9;
-  --caption-inset: 0px;
   --caption-h: 1.875rem;
-  --caption-pad: var(--space-2);
   --caption-bg: transparent;
   --caption-fg: #000;
   --caption-radius: 6px 6px 0 0;
@@ -565,13 +532,8 @@
   --close-h: 1.5rem;
   --command-w: 6.25em;
   --command-h: 1.9375rem;
-  --list-edge: var(--control-border);
-  --list-shadow: none;
-  --group-edge-w: 1px;
   --group-edge: 1px solid #cdd7db;
-  --group-edge-image: none;
   --group-radius: 3px;
-  --group-caption-fg: inherit;
   /* Tabs: shaded like the buttons, the open one white and joined to a
      white page. */
   --tab-bg: var(--button-face);
@@ -582,11 +544,7 @@
   --tab-open-edge: 1px solid #898c95;
   --tab-open-shadow: none;
   --tab-hover-bg: var(--button-hover-bg);
-  --tab-hover-shadow: inset 0 0 0 1px #fff;
-  --tab-page-bg: #fff;
-  --tab-page-edge: 1px solid #898c95;
   --tab-page-shadow: none;
-  --tab-join: 1px;
 }
 :root[data-theme="aero"]
   :where(
@@ -598,28 +556,15 @@
 }
 :root[data-theme="modern"] {
   --selected-bg: #0078d7;
-  --selected-fg: #fff;
   --grey-10: #f0f0f0;
-  --grey-20: #f0f0f0;
   --grey-30: #c8c8c8;
-  --radius: 0;
   --font-family: "Segoe UI", Tahoma, sans-serif;
   /* Flat and square: grey-edged fields that take the accent when focused,
      grey buttons, the default button edged in the accent. */
   --control-border: 1px solid #7a7a7a;
-  --disabled-edge: solid;
-  --field-disabled-fg: #6d6d6d;
   --button-face: #e1e1e1;
-  --button-fg: #000;
   --button-border: 1px solid #adadad;
-  --button-disabled-bg: #e1e1e1;
-  --button-disabled-fg: #6d6d6d;
-  --primary-bg: #e1e1e1;
-  --primary-fg: #000;
   --primary-border: 2px solid #0078d7;
-  --danger-bg: var(--primary-bg);
-  --danger-fg: var(--primary-fg);
-  --danger-border: var(--primary-border);
 }
 :root[data-theme="modern"]
   :where(
@@ -635,7 +580,6 @@
    White surfaces, black text and edges, a purple highlight, dark red for
    disabled text and dark blue for links. */
 :root[data-theme="high-contrast"] {
-  --blue-40: #001a4d;
   --blue-50: #001333;
   --blue-60: #000d24;
   --blue: #00009f;
@@ -649,45 +593,26 @@
   --border: var(--border-w) solid #000;
   --control-border: var(--border);
   --selected-bg: #37006e;
-  --selected-fg: #fff;
-  --radius: 0;
-  --disabled-edge: solid;
-  --field-disabled-bg: #fff;
   --field-disabled-fg: #600000;
-  --button-face: #fff;
-  --button-fg: #000;
-  --button-disabled-bg: #fff;
-  --button-disabled-fg: #600000;
-  --primary-bg: #fff;
-  --primary-fg: #000;
   --primary-border: var(--border);
-  --danger-bg: var(--primary-bg);
-  --danger-fg: var(--primary-fg);
-  --danger-border: var(--primary-border);
 }
-/* A dotted outline drawn just inside the item's edge, not a glow/shadow.
-   White dots on selected (navy/dark) rows so the rect stays visible
-   there too -- black dots read as invisible on a dark background. */
-:root[data-theme="high-contrast"][data-input="keyboard"] .source:focus,
-:root[data-theme="high-contrast"][data-input="keyboard"] .article.active {
+/* A dotted outline drawn just inside the item's edge, not a glow/shadow,
+   two pixels wide here even where compact density draws a thin one. A
+   selected row takes white dots from the keyboard rule further down: black
+   dots read as invisible on a dark background. */
+:root[data-theme="high-contrast"][data-input="keyboard"] .source:focus {
   outline: 2px dotted var(--grey-90);
   outline-offset: -2px;
-}
-:root[data-theme="high-contrast"][data-input="keyboard"] .source.selected:focus,
-:root[data-theme="high-contrast"][data-input="keyboard"]
-  .article.selected.active {
-  outline: 2px dotted var(--selected-fg);
-  outline-offset: -2px;
-}
-
-main:focus {
-  outline: none;
 }
 
 /* The reader pane is a focus target for the `o` round trip (#816), not a
    control -- the same location marker `main:focus` already is, so it stays
-   unoutlined and the reader content reads as the focused surface. */
-.reader-pane:focus {
+   unoutlined and the reader content reads as the focused surface. Tree and
+   list rows draw their own cursor ring (below). */
+main:focus,
+.reader-pane:focus,
+.source:focus,
+.article:focus {
   outline: none;
 }
 
@@ -808,21 +733,6 @@ main {
   top: 0;
   z-index: 2;
 }
-.toolbar-link {
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: var(--toolbar-button);
-  height: var(--toolbar-button);
-  color: inherit;
-  border: 1px solid transparent;
-  border-radius: var(--button-radius);
-}
-.toolbar-link .icon {
-  width: max(1.25rem, 20px);
-  height: max(1.25rem, 20px);
-}
 
 .options-page {
   display: grid;
@@ -862,7 +772,7 @@ main {
   background: var(--selected-bg);
   /* Inset, not a real border, so the chip can't shift when it becomes the
      current one -- same trick as .source.selected. */
-  box-shadow: inset 0 0 0 1px var(--selected-border);
+  box-shadow: inset 0 0 0 1px transparent;
 }
 /* Wide screens list the tabs down the side, as most settings pages do, so
    all six stay on show beside a column of the same width as before. The
@@ -870,61 +780,39 @@ main {
    takes the first. The windowed themes keep their tabs on top. */
 @media (min-width: 60rem) {
   :root:not(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
+    [data-theme="classic"],
+    [data-theme="millennial"],
+    [data-theme="aero"]
+  ) {
     .options-page {
-    grid-template-columns: 11rem minmax(0, 40rem);
-    column-gap: var(--space-8);
-    width: min(100%, 53rem);
-  }
-  /* Down the side the strip is a list box: one frame, a row line under
-     each tab but the last. */
-  :root:not(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
+      grid-template-columns: 11rem minmax(0, 40rem);
+      column-gap: var(--space-8);
+      width: min(100%, 53rem);
+      > :not(.options-nav) {
+        grid-column: 2;
+      }
+    }
+    /* Down the side the strip is a list box: one frame, a row line under
+       each tab but the last. */
     .options-nav {
-    position: sticky;
-    top: calc(var(--toolbar-h) + var(--space-4));
-    grid-row: span 2;
-    flex-direction: column;
-    align-self: start;
-    padding: 0;
-    border: var(--frame);
-  }
-  :root:not(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    .options-page
-    > :not(.options-nav) {
-    grid-column: 2;
-  }
-  :root:not(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    .options-nav
-    a {
-    justify-content: flex-start;
-    margin: 0;
-    border: 0;
-    border-bottom: var(--border);
-    text-align: start;
-  }
-  :root:not(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    .options-nav
-    a:last-child {
-    border-bottom: 0;
+      position: sticky;
+      top: calc(var(--toolbar-h) + var(--space-4));
+      grid-row: span 2;
+      flex-direction: column;
+      align-self: start;
+      padding: 0;
+      border: var(--frame);
+      a {
+        justify-content: flex-start;
+        margin: 0;
+        border: 0;
+        border-bottom: var(--border);
+        text-align: start;
+        &:last-child {
+          border-bottom: 0;
+        }
+      }
+    }
   }
 }
 /* The options route is the one page the document itself scrolls: #app is a
@@ -984,10 +872,8 @@ html[data-route="options"] body {
 }
 .options-mobile-layout {
   display: none;
-}
-/* Single-pane layout: SINGLE_PANE_QUERY in src/spa/panes.ts. */
-@media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
-  .options-mobile-layout {
+  /* Single-pane layout: SINGLE_PANE_QUERY in src/spa/panes.ts. */
+  @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
     display: grid;
   }
 }
@@ -1092,103 +978,6 @@ html[data-route="options"] body {
   text-decoration: none;
 }
 
-/* The windowed themes draw Options as their own settings window: the
-   window's face around a row of tabs, the open tab two pixels taller and
-   joined to its page (--tab-join is the page edge it covers), and each
-   group a group box with its caption on the line. A message moves above
-   the tabs so nothing comes between a tab and its page. */
-:root:is(
-    [data-theme="classic"],
-    [data-theme="millennial"],
-    [data-theme="aero"]
-  )[data-route="options"]
-  body {
-  background: var(--face);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-page
-  > [role="alert"] {
-  order: -1;
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-nav {
-  position: relative;
-  z-index: 1;
-  align-items: flex-end;
-  margin-bottom: calc(-1 * var(--space-4));
-  padding: 0 var(--space-1);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-nav
-  a {
-  margin: 0;
-  padding: var(--space-1) var(--space-2);
-  color: var(--button-fg);
-  background: var(--tab-bg);
-  border: var(--tab-edge);
-  border-bottom: 0;
-  border-radius: var(--tab-radius);
-  box-shadow: var(--tab-shadow);
-}
-@media (pointer: fine) and (hover: hover) {
-  :root:is(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    .options-nav
-    a:hover {
-    background: var(--tab-hover-bg, var(--tab-bg));
-    box-shadow: var(--tab-hover-shadow);
-  }
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-nav
-  a[aria-current="true"] {
-  position: relative;
-  z-index: 1;
-  margin: -2px calc(-1 * var(--space-half)) calc(-1 * var(--tab-join));
-  padding: calc(var(--space-1) + 2px) calc(var(--space-2) + var(--space-half))
-    calc(var(--space-1) + var(--tab-join));
-  color: var(--button-fg);
-  background: var(--tab-open-bg);
-  border: var(--tab-open-edge);
-  border-bottom: 0;
-  box-shadow: var(--tab-open-shadow);
-}
-@media (pointer: coarse), (hover: none) {
-  :root:is(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    .options-nav
-    a[aria-current="true"] {
-    min-height: calc(var(--touch) + 2px + var(--tab-join));
-  }
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-section {
-  gap: var(--space-6);
-  padding: var(--space-6) var(--space-4) var(--space-4);
-  background: var(--tab-page-bg);
-  border: var(--tab-page-edge);
-  box-shadow: var(--tab-page-shadow);
-}
-/* The caption sits across the group's top edge, its middle on the line,
-   on the page's colour so the line stops either side of it. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .options-card
-  > h2:first-child {
-  justify-self: start;
-  margin: calc(-1 * (var(--space-3) + var(--group-edge-w) / 2) - 0.5lh) 0 0
-    calc(var(--space-2) - var(--space-4));
-  padding: 0 var(--space-1);
-  color: var(--group-caption-fg);
-  font-weight: 400;
-  background: var(--tab-page-bg);
-}
-
 /* A column: the page bar, a message when there is one, and the table,
    which takes the rest and scrolls. */
 .admin-page {
@@ -1234,10 +1023,7 @@ html[data-route="options"] body {
   text-align: left;
   border-bottom: var(--border);
 }
-.admin-table th:nth-child(2),
-.admin-table th:nth-child(3),
-.admin-table td:nth-child(2),
-.admin-table td:nth-child(3) {
+.admin-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
   text-align: right;
   font-variant-numeric: tabular-nums;
 }
@@ -1335,7 +1121,7 @@ label {
   padding: var(--space-1) var(--space-2);
   font: inherit;
   color: inherit;
-  background: var(--field-bg);
+  background: var(--white);
   border: var(--control-border);
   border-radius: var(--field-radius);
   box-shadow: var(--field-shadow);
@@ -1407,8 +1193,10 @@ label {
 }
 /* Disabled is drawn, not faded: opacity took the text down to 2:1 and the
    button read as an empty field. GrayText is exempt from contrast rules and
-   every theme and forced-colors mode resolve it. */
-:where(button:disabled) {
+   every theme and forced-colors mode resolve it. A disabled main action
+   (below) is drawn the same. */
+:where(button:disabled),
+.button-primary:disabled {
   color: var(--button-disabled-fg);
   background: var(--button-disabled-bg);
   border: var(--button-disabled-border);
@@ -1427,13 +1215,6 @@ label {
   background: var(--primary-bg);
   border: var(--primary-border);
   box-shadow: var(--primary-shadow);
-}
-.button-primary:disabled {
-  color: var(--button-disabled-fg);
-  background: var(--button-disabled-bg);
-  border: var(--button-disabled-border);
-  border-style: var(--disabled-edge);
-  box-shadow: var(--button-disabled-shadow);
 }
 /* In the auto theme a primary fill is the selection accent, so a browser
    that paints the OS accent (a slate, say) has one accent, not two. */
@@ -1462,9 +1243,7 @@ a {
      of view. overflow: clip prevents programmatic scrollIntoView/focus from
      creating a non-zero scroll offset on the shell itself. */
   position: fixed;
-  top: 0;
-  right: 0;
-  left: 0;
+  inset: 0 0 auto;
   display: grid;
   /* The list gets the width its titles need; the reader keeps its measure
      either way, so it gives up only empty margin. On a narrower window
@@ -1488,13 +1267,8 @@ a {
    navigation bars, which swallowed the toolbars; the insets keep them in
    the visible area. Only there: in an ordinary browser tab the page already
    ends above the bars, yet Firefox still reports a bottom inset, which drew
-   a blank band under the bottom toolbar. */
-:root {
-  --inset-top: 0px;
-  --inset-right: 0px;
-  --inset-bottom: 0px;
-  --inset-left: 0px;
-}
+   a blank band under the bottom toolbar. The plain values sit with the
+   other tokens on :root. */
 @media (display-mode: standalone), (display-mode: fullscreen) {
   :root {
     --inset-top: env(safe-area-inset-top, 0px);
@@ -1504,49 +1278,44 @@ a {
   }
 }
 
-.dashboard-alert {
-  grid-column: 1 / -1;
-  grid-row: 1;
+/* Every alert is a [role="alert"], which already has no margin. */
+.dashboard-alert,
+.app-alert {
   display: flex;
   gap: var(--space-3);
   align-items: center;
   justify-content: space-between;
-  margin: 0;
   padding: var(--space-2) var(--space-3);
-  border-bottom: var(--border);
   /* Mixed from the theme's own surface and error tokens, so the banner is a
      pale red in light schemes and a dark red under auto+dark. */
   background: color-mix(in srgb, var(--error) 12%, var(--white));
   color: var(--grey-90);
+}
+.dashboard-alert p,
+.app-alert p,
+.article-list-empty p,
+.tree-empty p {
+  margin: 0;
+}
+.dashboard-alert {
+  grid-column: 1 / -1;
+  grid-row: 1;
+  flex-wrap: wrap;
+  border-bottom: var(--border);
   box-shadow: inset 0.25rem 0 0 var(--error);
 }
 .dashboard:has(> .dashboard-alert) {
   grid-template-rows: auto minmax(0, 1fr);
 }
-.dashboard-alert p {
-  margin: 0;
-}
 /* An alert that belongs to no one page: over whatever is open. */
 .app-alert {
   position: fixed;
   z-index: 200;
-  top: var(--space-2);
-  right: var(--space-2);
-  left: var(--space-2);
-  display: flex;
-  gap: var(--space-3);
-  align-items: center;
-  justify-content: space-between;
-  padding: var(--space-2) var(--space-3);
+  inset: var(--space-2) var(--space-2) auto;
   border-radius: var(--radius);
-  background: color-mix(in srgb, var(--error) 12%, var(--white));
-  color: var(--grey-90);
   box-shadow:
     inset 0.25rem 0 0 var(--error),
     0 0.25rem 1rem rgb(0 0 0 / 15%);
-}
-.app-alert p {
-  margin: 0;
 }
 .dashboard-alert button {
   flex-shrink: 0;
@@ -1559,9 +1328,6 @@ a {
   padding: var(--space-8) var(--space-4);
   color: var(--muted);
   text-align: center;
-}
-.article-list-empty p {
-  margin: 0;
 }
 /* A message with actions under it: a failing feed, or an empty folder's
    Add feed. */
@@ -1596,15 +1362,17 @@ a {
   color: var(--status-warning-fg);
   background: var(--status-warning-bg);
   font-size: var(--fs-row-meta);
+  /* Inset like the rows the notice sits with. */
+  @media (pointer: coarse), (hover: none) {
+    padding: var(--space-2) var(--space-3);
+  }
 }
 .feed-notice p {
   flex: 1 1 14rem;
   margin: 0;
-}
-/* A list pane too narrow for the sentence and the actions side by side
-   gives the actions their own row, rather than squeezing the sentence. */
-@container (width < 32rem) {
-  .feed-notice p {
+  /* A list pane too narrow for the sentence and the actions side by side
+     gives the actions their own row, rather than squeezing the sentence. */
+  @container (width < 32rem) {
     flex-basis: 100%;
   }
 }
@@ -1627,14 +1395,8 @@ a {
 .failure-details summary {
   line-height: max(1.5rem, 24px);
   cursor: pointer;
-}
-@media (pointer: coarse), (hover: none) {
-  .failure-details summary {
+  @media (pointer: coarse), (hover: none) {
     line-height: var(--touch);
-  }
-  /* Inset like the rows the notice sits with. */
-  .feed-notice {
-    padding: var(--space-2) var(--space-3);
   }
 }
 .failure-details p {
@@ -1646,9 +1408,6 @@ a {
 .feed-notice .failure-details[open],
 .dashboard-alert .failure-details[open] {
   flex-basis: 100%;
-}
-.dashboard-alert {
-  flex-wrap: wrap;
 }
 
 /* Each pane is a size container: its toolbar shows what its own width has
@@ -1675,7 +1434,7 @@ a {
   display: flex;
   align-items: center;
   gap: var(--space-1);
-  padding: var(--toolbar-pad) var(--space-2);
+  padding: var(--space-1) var(--space-2);
   border-bottom: var(--frame);
   background: var(--surface);
 }
@@ -1692,19 +1451,27 @@ a {
   border-left: var(--frame);
 }
 /* An icon button is flat until it is pointed at or pressed. Its border is
-   there all along, transparent, so the frame that appears moves nothing. */
-.toolbar button {
-  box-shadow: none;
+   there all along, transparent, so the frame that appears moves nothing.
+   The page bar's back link is drawn as one. */
+.toolbar button,
+.toolbar-link {
   display: flex;
   flex-shrink: 0;
   width: var(--toolbar-button);
   height: var(--toolbar-button);
-  min-height: 0;
   align-items: center;
   justify-content: center;
-  padding: 0;
   border: 1px solid transparent;
+}
+.toolbar button {
+  box-shadow: none;
+  min-height: 0;
+  padding: 0;
   background: transparent;
+}
+.toolbar-link {
+  color: inherit;
+  border-radius: var(--button-radius);
 }
 /* Pointed at or pressed, it is drawn as the theme draws a button under the
    pointer. The auto theme's button fill is the bar's own, so there the
@@ -1718,7 +1485,7 @@ a {
   }
   :root[data-theme="auto"] .toolbar button:hover:not(:disabled),
   :root[data-theme="auto"] .toolbar-link:hover {
-    background: var(--field-bg);
+    background: var(--white);
     border: var(--frame);
   }
 }
@@ -1752,7 +1519,8 @@ a {
   display: none;
 }
 .toolbar button img,
-.toolbar button .icon {
+.toolbar button .icon,
+.toolbar-link .icon {
   width: max(1.25rem, 20px);
   height: max(1.25rem, 20px);
 }
@@ -1761,14 +1529,12 @@ a {
 .article {
   box-shadow: none;
   width: 100%;
-  display: block;
   padding: var(--space-1) var(--space-2);
   text-align: left;
   color: inherit;
   background: transparent;
   border: 0;
   border-radius: 0;
-  border-bottom: var(--border);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -1782,8 +1548,18 @@ a {
 .sources-pane .article-list-empty + .tree {
   display: none;
 }
+/* First-run empty-tree guidance (#723). Same scroll-container treatment as
+   .tree (flex child of the pane), so it scrolls rather than overflows. */
 .tree-empty {
+  flex: 1;
+  overflow: auto;
+  scrollbar-gutter: stable;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3);
+  align-items: flex-start;
   margin: 0 var(--space-2);
+  padding: var(--space-4);
   color: var(--grey-50);
   font-size: var(--fs-sm);
 }
@@ -1793,11 +1569,10 @@ a {
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  /* No reserved gutter: a short tree's rows, and their selection, reach
-     the pane edge. A classic scrollbar takes its column only while the
-     tree overflows; an overlay scrollbar never reserves space, stable or
-     not. */
-  scrollbar-gutter: auto;
+  /* No reserved gutter (the default scrollbar-gutter): a short tree's rows,
+     and their selection, reach the pane edge. A classic scrollbar takes its
+     column only while the tree overflows; an overlay scrollbar never
+     reserves space, stable or not. Compact density reserves it (below). */
   /* No top padding: the first row lines up with the list pane's first. */
   padding: 0 0 var(--space-2);
   list-style: none;
@@ -1847,10 +1622,8 @@ a {
   border: var(--frame);
   border-radius: var(--radius);
   box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 15%);
-}
-/* A menu reads at the size of the rows it was opened on. */
-@media (pointer: fine) and (hover: hover) {
-  .context-menu {
+  /* A menu reads at the size of the rows it was opened on. */
+  @media (pointer: fine) and (hover: hover) {
     font-size: var(--fs-sm);
   }
 }
@@ -1941,7 +1714,8 @@ dialog.app-dialog .app-dialog-actions {
 dialog.app-dialog .app-dialog-actions button {
   min-width: 5rem;
 }
-dialog.app-dialog p {
+dialog.app-dialog p,
+dialog.app-dialog .app-dialog-shortcuts dd {
   margin: 0;
 }
 /* The keyboard cheat sheet (#709) rides in the same DialogHost dialog: same
@@ -1975,9 +1749,6 @@ dialog.app-dialog .app-dialog-shortcuts :is(dt, dd) {
 dialog.app-dialog .app-dialog-shortcuts dt {
   white-space: nowrap;
 }
-dialog.app-dialog .app-dialog-shortcuts dd {
-  margin: 0;
-}
 dialog.app-dialog .app-dialog-shortcuts kbd {
   font: inherit;
   font-size: max(0.875em, 11px);
@@ -2010,14 +1781,183 @@ dialog.app-dialog .app-dialog-close {
    the command buttons (--command-*) grow by the same ratio, rounded to
    whole pixels; frames and bevels keep their pixel widths, as those
    desktops kept them under large fonts. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
+:root:is(
+  [data-theme="classic"],
+  [data-theme="millennial"],
+  [data-theme="aero"]
+) {
+  /* They draw Options as their own settings window: the window's face
+     around a row of tabs, the open tab two pixels taller and joined to its
+     page (--tab-join is the page edge it covers), and each group a group
+     box with its caption on the line. A message moves above the tabs so
+     nothing comes between a tab and its page. */
+  &[data-route="options"] body {
+    background: var(--surface);
+  }
+  .options-page > [role="alert"] {
+    order: -1;
+  }
+  .options-nav {
+    position: relative;
+    z-index: 1;
+    align-items: flex-end;
+    margin-bottom: calc(-1 * var(--space-4));
+    padding: 0 var(--space-1);
+    a {
+      margin: 0;
+      padding: var(--space-1) var(--space-2);
+      color: var(--button-fg);
+      background: var(--tab-bg);
+      border: var(--tab-edge);
+      border-bottom: 0;
+      border-radius: var(--tab-radius);
+      box-shadow: var(--tab-shadow);
+      @media (pointer: fine) and (hover: hover) {
+        &:hover {
+          background: var(--tab-hover-bg, var(--tab-bg));
+          box-shadow: var(--tab-hover-shadow);
+        }
+      }
+    }
+    a[aria-current="true"] {
+      position: relative;
+      z-index: 1;
+      margin: -2px calc(-1 * var(--space-half)) calc(-1 * var(--tab-join));
+      padding: calc(var(--space-1) + 2px)
+        calc(var(--space-2) + var(--space-half))
+        calc(var(--space-1) + var(--tab-join));
+      background: var(--tab-open-bg);
+      border: var(--tab-open-edge);
+      border-bottom: 0;
+      box-shadow: var(--tab-open-shadow);
+      @media (pointer: coarse), (hover: none) {
+        min-height: calc(var(--touch) + 2px + var(--tab-join));
+      }
+    }
+  }
+  .options-section {
+    gap: var(--space-6);
+    padding: var(--space-6) var(--space-4) var(--space-4);
+    background: var(--tab-page-bg);
+    border: var(--tab-page-edge);
+    box-shadow: var(--tab-page-shadow);
+  }
+  /* The caption sits across the group's top edge, its middle on the line,
+     on the page's colour so the line stops either side of it. */
+  .options-card > h2:first-child {
+    justify-self: start;
+    margin: calc(-1 * (var(--space-3) + var(--group-edge-w) / 2) - 0.5lh) 0 0
+      calc(var(--space-2) - var(--space-4));
+    padding: 0 var(--space-1);
+    color: var(--group-caption-fg);
+    font-weight: 400;
+    background: var(--tab-page-bg);
+  }
   dialog.app-dialog {
-  padding: calc(var(--caption-h) + var(--caption-inset) + 1px)
-    var(--window-frame) var(--window-frame);
-  background: var(--window-bg);
-  border: var(--window-border);
-  border-radius: var(--window-radius);
-  box-shadow: var(--window-shadow);
+    padding: calc(var(--caption-h) + var(--caption-inset) + 1px)
+      var(--window-frame) var(--window-frame);
+    background: var(--window-bg);
+    border: var(--window-border);
+    border-radius: var(--window-radius);
+    box-shadow: var(--window-shadow);
+    form {
+      padding: var(--space-3);
+      line-height: var(--lh-tight);
+      background: var(--window-body-bg);
+      border: var(--window-body-border);
+      box-shadow: var(--window-body-shadow);
+    }
+  }
+  /* A message box is as wide as its message, up to a limit, so a short one
+     stays on one line. */
+  dialog.app-dialog-message:not(.app-dialog-wide) {
+    width: fit-content;
+    min-width: min(20rem, 100vw - 2 * var(--space-4));
+    max-width: min(36rem, 100vw - 2 * var(--space-4));
+  }
+  /* The title, and an account page's heading, move into the caption. */
+  dialog.app-dialog .app-dialog-title,
+  :is(.account-form, .account-result) > h1:first-child {
+    position: absolute;
+    inset: var(--caption-inset) var(--caption-inset) auto;
+    height: var(--caption-h);
+    padding: 0 calc(var(--close-w) + var(--space-3)) 0 var(--caption-pad);
+    overflow: hidden;
+    color: var(--caption-fg);
+    font: var(--caption-font);
+    line-height: var(--caption-h);
+    text-shadow: var(--caption-text-shadow);
+    white-space: nowrap;
+    text-overflow: ellipsis;
+    background: var(--caption-bg);
+    border-radius: var(--caption-radius);
+  }
+  /* The close box is a mouse's: too small for a finger, which has Cancel
+     and a tap outside the dialog. */
+  @media (pointer: fine) and (hover: hover) {
+    dialog.app-dialog .app-dialog-close {
+      position: absolute;
+      display: grid;
+      place-items: center;
+      width: var(--close-w);
+      height: var(--close-h);
+      min-width: 0;
+      min-height: 0;
+      padding: 0;
+      font: 700 1.25rem / 1 sans-serif;
+    }
+  }
+  /* The Discover and Edit feed form is set on the window's body colour,
+     its list of found feeds a white list box, and its email group a group
+     box. */
+  .feed-discovery-form {
+    background: var(--window-body-bg);
+  }
+  .found-feeds {
+    padding: 2px;
+    background: #fff;
+    border: var(--list-edge);
+    box-shadow: var(--list-shadow);
+    button {
+      background: #fff;
+    }
+  }
+  /* A group box: the theme's edge, its caption on the line. A fieldset
+     leaves the caption's gap in its border by itself. */
+  :is(.discovery-email, .options-card) {
+    border: var(--group-edge);
+    border-image: var(--group-edge-image);
+    border-radius: var(--group-radius);
+  }
+  .discovery-email {
+    gap: var(--space-2);
+    margin-top: var(--space-2);
+    padding: var(--space-2) var(--space-3) var(--space-3);
+    legend {
+      padding: 0 var(--space-1);
+      color: var(--group-caption-fg);
+    }
+  }
+  /* The command buttons are drawn as the desktops' own are: 75 by 23
+     pixels at the desktop's text size, whatever the label, so a row of
+     them lines up. Only under a mouse in comfortable density: a finger
+     keeps its 44px target, and compact keeps its own smaller controls. */
+  :is(
+      .app-dialog-actions,
+      .form-actions,
+      .discovery-email-actions,
+      .password-field,
+      .feed-discovery-form,
+      .options-card
+    )
+    > :is(button, a.card-action) {
+    min-width: var(--command-w);
+  }
+  @media (pointer: fine) and (hover: hover) {
+    &:not([data-density="compact"]) {
+      --control-h: var(--command-h);
+    }
+  }
 }
 :root[data-theme="aero"] dialog.app-dialog {
   backdrop-filter: blur(4px);
@@ -2031,73 +1971,11 @@ dialog.app-dialog .app-dialog-close {
   dialog.app-dialog::backdrop {
   background: transparent;
 }
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  dialog.app-dialog
-  form {
-  padding: var(--space-3);
-  line-height: var(--lh-tight);
-  background: var(--window-body-bg);
-  border: var(--window-body-border);
-  box-shadow: var(--window-body-shadow);
-}
-/* A message box is as wide as its message, up to a limit, so a short one
-   stays on one line. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  dialog.app-dialog-message:not(.app-dialog-wide) {
-  width: fit-content;
-  min-width: min(20rem, 100vw - 2 * var(--space-4));
-  max-width: min(36rem, 100vw - 2 * var(--space-4));
-}
-/* The title, and an account page's heading, move into the caption. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  dialog.app-dialog
-  .app-dialog-title,
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  :is(.account-form, .account-result)
-  > h1:first-child {
-  position: absolute;
-  top: var(--caption-inset);
-  left: var(--caption-inset);
-  right: var(--caption-inset);
-  height: var(--caption-h);
-  margin: 0;
-  padding: 0 calc(var(--close-w) + var(--space-3)) 0 var(--caption-pad);
-  overflow: hidden;
-  color: var(--caption-fg);
-  font: var(--caption-font);
-  line-height: var(--caption-h);
-  text-shadow: var(--caption-text-shadow);
-  white-space: nowrap;
-  text-overflow: ellipsis;
-  background: var(--caption-bg);
-  border-radius: var(--caption-radius);
-}
-/* The close box is a mouse's: too small for a finger, which has Cancel
-   and a tap outside the dialog. */
-@media (pointer: fine) and (hover: hover) {
-  :root:is(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    )
-    dialog.app-dialog
-    .app-dialog-close {
-    position: absolute;
-    display: grid;
-    place-items: center;
-    width: var(--close-w);
-    height: var(--close-h);
-    min-width: 0;
-    min-height: 0;
-    padding: 0;
-    font: 700 1.25rem / 1 sans-serif;
-  }
-}
 :root[data-theme="classic"] dialog.app-dialog .app-dialog-close {
   top: calc(var(--caption-inset) + (var(--caption-h) - var(--close-h)) / 2);
   right: calc(var(--caption-inset) + 2px);
   color: transparent;
-  background: var(--face)
+  background: var(--surface)
     url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='7'%3E%3Cpath shape-rendering='crispEdges' d='M0 0h2v1h1v1h2V1h1V0h2v1H7v1H6v1H5v1h1v1h1v1h1v1H6V6H5V5H3v1H2v1H0V6h1V5h1V4h1V3H2V2H1V1H0z'/%3E%3C/svg%3E")
     50% 40% / 0.75rem 0.625rem no-repeat;
   border: 0;
@@ -2143,7 +2021,7 @@ dialog.app-dialog .app-dialog-close {
 :root[data-theme="aero"] dialog.app-dialog .app-dialog-actions {
   margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
   padding: var(--space-3);
-  background: var(--face);
+  background: var(--surface);
   border-top: 1px solid #dfdfdf;
 }
 /* Modern draws its content dialog: no caption, a one-pixel accent edge, a
@@ -2188,11 +2066,20 @@ dialog.app-dialog .app-dialog-close {
   border: var(--window-border);
   border-radius: var(--window-radius);
   box-shadow: var(--window-shadow);
+  /* Single-pane layout: SINGLE_PANE_QUERY in src/spa/panes.ts. The
+     window's body keeps a narrower margin. */
+  @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
+    padding: calc(var(--caption-h) + var(--caption-inset) + var(--space-4))
+      var(--space-4) var(--space-4);
+  }
 }
 :root[data-theme="aero"]
   :is(.account-form, .account-result):has(> h1:first-child) {
   position: relative;
   padding: var(--space-6);
+  @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
+    padding: var(--space-4);
+  }
   background: var(--window-body-bg) padding-box;
   border: var(--window-frame) solid rgb(69 128 196 / 60%);
   border-top-width: var(--caption-h);
@@ -2206,48 +2093,10 @@ dialog.app-dialog .app-dialog-close {
   top: calc(-1 * var(--caption-h));
 }
 
-/* The Discover and Edit feed form is set on the window's body colour, its
-   list of found feeds a white list box, and its email group a group box. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .feed-discovery-form {
-  background: var(--window-body-bg);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .found-feeds {
-  padding: 2px;
-  background: #fff;
-  border: var(--list-edge);
-  box-shadow: var(--list-shadow);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .found-feeds
-  button {
-  background: #fff;
-}
 /* Hints and the scope line are body text on a grey face: the muted grey
    is too faint there. */
 :root[data-theme="classic"] :is(.feed-discovery-form, .options-section) {
   --muted: var(--grey-90);
-}
-/* A group box: the theme's edge, its caption on the line. A fieldset
-   leaves the caption's gap in its border by itself. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  :is(.discovery-email, .options-card) {
-  border: var(--group-edge);
-  border-image: var(--group-edge-image);
-  border-radius: var(--group-radius);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .discovery-email {
-  gap: var(--space-2);
-  margin-top: var(--space-2);
-  padding: var(--space-2) var(--space-3) var(--space-3);
-}
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  .discovery-email
-  legend {
-  padding: 0 var(--space-1);
-  color: var(--group-caption-fg);
 }
 :root[data-theme="modern"] .discovery-email legend {
   margin-bottom: var(--space-1);
@@ -2275,35 +2124,10 @@ dialog.app-dialog .app-dialog-close {
   bottom: 0;
   margin: auto calc(-1 * var(--gutter)) 0;
   padding: var(--space-3) var(--gutter);
-  background: var(--face);
+  background: var(--surface);
   border-top: 1px solid #dfdfdf;
 }
 
-/* The windowed themes' command buttons are drawn as their own are: 75 by
-   23 pixels at the desktop's text size, whatever the label, so a row of
-   them lines up. Only under a mouse in comfortable density: a finger
-   keeps its 44px target, and compact keeps its own smaller controls. */
-:root:is([data-theme="classic"], [data-theme="millennial"], [data-theme="aero"])
-  :is(
-    .app-dialog-actions,
-    .form-actions,
-    .discovery-email-actions,
-    .password-field,
-    .feed-discovery-form,
-    .options-card
-  )
-  > :is(button, a.card-action) {
-  min-width: var(--command-w);
-}
-@media (pointer: fine) and (hover: hover) {
-  :root:is(
-      [data-theme="classic"],
-      [data-theme="millennial"],
-      [data-theme="aero"]
-    ):not([data-density="compact"]) {
-    --control-h: var(--command-h);
-  }
-}
 /* A message box centres its buttons under the message. */
 :root:is([data-theme="classic"], [data-theme="millennial"])
   dialog.app-dialog-message
@@ -2347,22 +2171,12 @@ dialog.app-dialog .app-dialog-close {
   text-shadow: 1px 1px 0 #fff;
 }
 /* Single-pane layout: SINGLE_PANE_QUERY in src/spa/panes.ts. A dialog's
-   buttons share its row in equal parts, as a phone's own dialogs' do, and
-   an account window's body keeps a narrower margin. */
+   buttons share its row in equal parts, as a phone's own dialogs' do. */
 @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
   :root:not([data-theme="auto"]) dialog.app-dialog .app-dialog-actions {
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
-  }
-  :root:is([data-theme="classic"], [data-theme="millennial"])
-    :is(.account-form, .account-result):has(> h1:first-child) {
-    padding: calc(var(--caption-h) + var(--caption-inset) + var(--space-4))
-      var(--space-4) var(--space-4);
-  }
-  :root[data-theme="aero"]
-    :is(.account-form, .account-result):has(> h1:first-child) {
-    padding: var(--space-4);
   }
 }
 /* The long-press menu (#721) starts a text selection mid-hold, so the
@@ -2384,23 +2198,8 @@ button.source {
   }
 }
 
-/* First-run empty-tree guidance (#723). Same scroll-container treatment as
-   .tree (flex child of the pane), so it scrolls rather than overflows. */
-.tree-empty {
-  flex: 1;
-  overflow: auto;
-  scrollbar-gutter: stable;
-  padding: var(--space-4);
-  display: flex;
-  flex-direction: column;
-  gap: var(--space-3);
-  align-items: flex-start;
-}
 .tree-empty-heading {
   font-weight: 700;
-}
-.tree-empty p {
-  margin: 0;
 }
 /* A nested list matches .tree too, so it would otherwise inherit that
    rule's scroll-container treatment and reserve a scrollbar gutter of its
@@ -2412,7 +2211,8 @@ button.source {
   padding: 0;
   overflow: visible;
 }
-.tree.skeleton {
+.tree.skeleton,
+.article-list.skeleton {
   overflow: hidden;
 }
 .skeleton-row,
@@ -2501,7 +2301,6 @@ img.skeleton-row {
   min-height: var(--row-h);
   /* A row outside any folder lines its icon up with the folders' icons. */
   padding: 0 var(--space-2) 0 var(--folder-icon-x);
-  border-bottom: 0;
   gap: var(--icon-gap);
   font-size: var(--fs-row);
   line-height: var(--row-lh);
@@ -2518,9 +2317,6 @@ img.skeleton-row {
    (data-input, set in main.tsx): the app focuses rows on its own, and
    :focus-visible counts that as keyboard focus, so it lit "Today" on
    load, touch screens included. */
-.source:focus {
-  outline: none;
-}
 :root[data-input="keyboard"] .source:focus {
   outline: 2px dotted var(--grey-90);
   outline-offset: -2px;
@@ -2551,10 +2347,8 @@ img.skeleton-row {
   align-items: center;
   align-self: stretch;
   gap: var(--icon-gap);
-  margin-right: calc(-1 * var(--icon-gap));
-  margin-left: calc(-1 * var(--space-1));
-  padding-right: var(--icon-gap);
-  padding-left: var(--space-1);
+  margin: 0 calc(-1 * var(--icon-gap)) 0 calc(-1 * var(--space-1));
+  padding: 0 var(--icon-gap) 0 var(--space-1);
   cursor: pointer;
 }
 .chevron {
@@ -2586,17 +2380,19 @@ img.skeleton-row {
   width: 100%;
   height: 100%;
 }
-.article-list.skeleton {
-  overflow: hidden;
-}
 /* Upright, with figures of one width, so counts line up down the tree, and
    at regular weight: weight sets a count apart from an unread row's bold
-   name. */
-.source .unread-count {
+   name. A snoozed source (#725) shows no unread badge by design, so the row
+   carries a literal "Snoozed" word instead: text, not colour alone, so the
+   distinction survives forced-colors mode like .source.unread does. */
+.source .unread-count,
+.source .snoozed-badge {
   flex: none;
   margin-left: auto;
   color: var(--muted);
   font-size: var(--fs-row-meta);
+}
+.source .unread-count {
   font-weight: 400;
   font-variant-numeric: tabular-nums;
 }
@@ -2616,21 +2412,6 @@ img.skeleton-row {
   width: max(1em, 14px);
   height: max(1em, 14px);
 }
-.source.selected .source-failing {
-  color: inherit;
-}
-/* A snoozed source (#725) shows no unread badge by design, so the row
-   carries a literal "Snoozed" word instead: text, not colour alone, so the
-   distinction survives forced-colors mode like .source.unread does. */
-.source .snoozed-badge {
-  flex: none;
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--fs-row-meta);
-}
-.source.selected .snoozed-badge {
-  color: inherit;
-}
 .source.unread {
   font-weight: 700;
 }
@@ -2638,9 +2419,9 @@ img.skeleton-row {
 .article.selected {
   color: var(--selected-fg);
   background: var(--selected-bg);
-  /* inset, not a real border, so it can't shift row height/layout --
-     transparent (the default) is invisible, only Aero sets one. */
-  box-shadow: inset 0 0 0 1px var(--selected-border);
+  /* An inset ring, not a real border, so a selection edge could never
+     shift row height/layout; transparent, as no theme draws one. */
+  box-shadow: inset 0 0 0 1px transparent;
 }
 /* Weight carries the distinction, colour only reinforces it. The two places
    colour cannot reach are forced-colors mode, where the system palette
@@ -2656,24 +2437,21 @@ img.skeleton-row {
 .article.read .title {
   color: var(--muted);
 }
-.article.selected .details,
-/* Same reason as .details below: --muted on a selected row measured under
-   1.5:1 against every theme's selected background, so a read row's title has
-   to drop back to the selected text color while it is selected. */
-.article.selected.read .title {
-  color: inherit;
-}
 /* Classic desktop list/tree controls render a selected item's text in
    a single highlight-text color -- there's no separate "muted"
    sub-color for secondary text within a selected row. --muted
    (grey-50/near-black in most of these themes) measured well under
    1.5:1 against every theme's selected background, e.g. smart 1.18:1,
-   classic 3.38:1, millennial 1.11:1, high-contrast 1.08:1 -- all fail. */
+   classic 3.38:1, millennial 1.11:1, high-contrast 1.08:1 -- all fail.
+   So a read row's title drops back to the selected text color too, and
+   the feed's warning and snoozed mark turn to it like the other row
+   marks. */
+.source.selected .source-failing,
+.source.selected .snoozed-badge,
+.article.selected .details,
+.article.selected.read .title,
 .source.selected .unread-count {
   color: inherit;
-}
-.article:focus {
-  outline: 0;
 }
 :root[data-input="keyboard"] .article.active {
   outline: 2px dotted var(--grey-90);
@@ -2696,6 +2474,7 @@ img.skeleton-row {
 
   display: flex;
   flex-direction: column;
+  border-bottom: var(--border);
   gap: var(--row-gap);
   font-size: var(--fs-row);
   line-height: var(--title-h);
@@ -2751,7 +2530,6 @@ img.skeleton-row {
 }
 .article-filter-field {
   display: flex;
-  flex-shrink: 1;
   min-width: 0;
   align-items: center;
   gap: var(--space-1);
@@ -3086,15 +2864,11 @@ img.skeleton-row {
   flex-wrap: wrap;
   gap: var(--space-2);
 }
-input[aria-invalid="true"],
-select[aria-invalid="true"],
-textarea[aria-invalid="true"] {
+:is(input, select, textarea)[aria-invalid="true"] {
   border-color: var(--error);
 }
 /* Focus must not hide the error: the ring takes the error colour too. */
-input[aria-invalid="true"]:focus,
-select[aria-invalid="true"]:focus,
-textarea[aria-invalid="true"]:focus {
+:is(input, select, textarea)[aria-invalid="true"]:focus {
   outline: 2px solid var(--error);
   outline-offset: 1px;
 }
@@ -3196,13 +2970,8 @@ textarea[aria-invalid="true"]:focus {
     --toolbar-control-h: var(--toolbar-button);
     --search-row-pad: var(--space-1);
   }
-  .source {
-    line-height: var(--row-lh);
-  }
   .article {
     --row-gap: var(--space-half);
-
-    padding-block: var(--space-1);
   }
 }
 /* Labelled buttons, per pane, where that pane's bar is wide enough for all
@@ -3275,7 +3044,7 @@ textarea[aria-invalid="true"]:focus {
   }
   .toolbar {
     gap: 0;
-    padding: var(--toolbar-pad) var(--space-1);
+    padding: var(--space-1);
   }
   /* A finger cannot hover, so a button shows its frame all the time: drawn
      as the theme draws a button, with the page's fill in the auto theme,
@@ -3289,7 +3058,7 @@ textarea[aria-invalid="true"]:focus {
   }
   :root[data-theme="auto"] .toolbar button:not(:disabled),
   :root[data-theme="auto"] .toolbar-link {
-    background: var(--field-bg);
+    background: var(--white);
     border: var(--frame);
   }
   /* Framed buttons stand a step apart where the bar can hold the gaps. The
@@ -3330,8 +3099,6 @@ textarea[aria-invalid="true"]:focus {
     min-height: var(--touch);
   }
   .admin-table td:first-child a {
-    display: flex;
-    align-items: center;
     min-height: var(--touch);
   }
   /* Tabs and the standalone links (Register instead, Login, the reader's
@@ -3392,7 +3159,6 @@ textarea[aria-invalid="true"]:focus {
    would lose the actions column off the edge. */
 @media (max-width: 1199px) {
   .admin-table,
-  .admin-table tbody,
   .admin-table tr {
     display: block;
   }
@@ -3423,8 +3189,7 @@ textarea[aria-invalid="true"]:focus {
     border-radius: var(--radius);
   }
   .admin-table td,
-  .admin-table td:nth-child(2),
-  .admin-table td:nth-child(3) {
+  .admin-table td:is(:nth-child(2), :nth-child(3)) {
     display: grid;
     grid-template-columns: 8rem minmax(0, 1fr);
     gap: var(--space-2);
@@ -3436,14 +3201,12 @@ textarea[aria-invalid="true"]:focus {
     content: attr(data-label);
     color: var(--muted);
   }
-  .admin-table td:first-child {
+  .admin-table td:first-child,
+  .admin-table td.admin-table-actions {
     display: block;
   }
   .admin-table td:first-child a {
     max-width: none;
-  }
-  .admin-table td.admin-table-actions {
-    display: block;
   }
 }
 /* The single-pane layer (SINGLE_PANE_QUERY in src/spa/panes.ts): a
