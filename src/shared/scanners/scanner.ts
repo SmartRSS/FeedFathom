@@ -6,6 +6,10 @@ type Scanner = (currentUrl: URL, page: ScannerPage) => FeedData[];
 const hostIs = (url: URL, domain: string): boolean =>
   url.hostname === domain || url.hostname.endsWith(`.${domain}`);
 
+const channelFeed = (url: string): FeedData[] => [
+  { title: "Channel feed", url },
+];
+
 const scanXml: Scanner = (currentUrl, page) => {
   const isRss1 =
     (page.rootName === "rdf" || page.rootName === "rdf:rdf") &&
@@ -110,24 +114,14 @@ const scanHiverss: Scanner = (currentUrl) => {
     return [];
   }
   if (currentUrl.pathname === "/") return [];
-  return [
-    {
-      title: "Channel feed",
-      url: `https://www.hiverss.com${currentUrl.pathname}/feed`,
-    },
-  ];
+  return channelFeed(`https://www.hiverss.com${currentUrl.pathname}/feed`);
 };
 
 const scanOdysee: Scanner = (currentUrl) => {
   if (!hostIs(currentUrl, "odysee.com")) return [];
   const channelName = /@(.+?):/u.exec(currentUrl.href)?.[1];
   if (channelName === undefined) return [];
-  return [
-    {
-      title: "Channel feed",
-      url: `https://lbryfeed.melroy.org/channel/${channelName}`,
-    },
-  ];
+  return channelFeed(`https://lbryfeed.melroy.org/channel/${channelName}`);
 };
 
 const scanVimeo: Scanner = (currentUrl, page) => {
@@ -137,12 +131,7 @@ const scanVimeo: Scanner = (currentUrl, page) => {
     ? channelNameFromUrl
     : page.vimeoChannelHref?.replace("/", "");
   if (!channelName) return [];
-  return [
-    {
-      title: "Channel feed",
-      url: `https://vimeo.com/${channelName}/videos/rss/`,
-    },
-  ];
+  return channelFeed(`https://vimeo.com/${channelName}/videos/rss/`);
 };
 
 const youtubeFeedQueries = [

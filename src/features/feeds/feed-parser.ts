@@ -152,9 +152,7 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpDeferredError) {
-        throw error_;
-      }
+      if (error_ instanceof HttpDeferredError) throw error_;
       console.error(`parseSource failed for ${source.url}`, error_);
 
       const message = error_ instanceof Error ? error_.message : String(error_);

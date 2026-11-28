@@ -285,16 +285,11 @@ const atomAuthors = (
   for (const { node: author } of authors) {
     const authorCtx = childContext(author.attributes, parentCtx);
     const fields = childrenByName(author);
-    const firstValue = (
-      local: string,
-      read: (child: Child) => string | null,
-    ): string | null => {
-      for (const child of fields.all(local)) {
-        const value = read(child);
-        if (value !== null) return value;
-      }
-      return null;
-    };
+    const firstValue = (local: string, read: (child: Child) => string | null) =>
+      fields
+        .all(local)
+        .map(read)
+        .find((value) => value !== null) ?? null;
     const text = (child: Child) => textOf(child) || null;
     const link = (child: Child) => {
       const ctx = childContext(child.node.attributes, authorCtx);
@@ -687,9 +682,7 @@ const parseFeed = (
 ): ParsedXmlFeed => {
   const rootChildren = childrenByName(root);
   const channel = isAtom ? root : rootChildren.first("channel")?.node;
-  if (!channel) {
-    throw new Error("The RSS feed does not have a channel element");
-  }
+  if (!channel) throw new Error("The RSS feed does not have a channel element");
   const ctx = isAtom ? rootCtx : childContext(channel.attributes, rootCtx);
   const children = isAtom ? rootChildren : childrenByName(channel);
   const contributors = contributorsOf(children);

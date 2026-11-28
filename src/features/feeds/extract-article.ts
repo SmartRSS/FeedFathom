@@ -139,27 +139,21 @@ const srcsetCandidate = (
   descriptors: readonly string[],
   baseUrl: string | undefined,
 ): string | null => {
-  let width: number | undefined;
-  let height: number | undefined;
-  let density: number | undefined;
+  const found: Partial<Record<"h" | "w" | "x", number>> = {};
   for (const descriptor of descriptors) {
     const kind = descriptor.at(-1);
     const value = descriptor.slice(0, -1);
-    if (kind === "x" && floatingPoint.test(value)) {
-      const parsed = Number.parseFloat(value);
-      if (width !== undefined || height !== undefined) return null;
-      if (density !== undefined || parsed < 0) return null;
-      density = parsed;
-      continue;
-    }
-    if ((kind !== "w" && kind !== "h") || !nonNegativeInteger.test(value)) {
+    if (kind !== "h" && kind !== "w" && kind !== "x") return null;
+    const pattern = kind === "x" ? floatingPoint : nonNegativeInteger;
+    if (!pattern.test(value) || found[kind] !== undefined) return null;
+    if (found.x !== undefined) return null;
+    if (kind === "x" && (found.w !== undefined || found.h !== undefined)) {
       return null;
     }
-    const parsed = Number.parseInt(value, 10);
-    if (density !== undefined || parsed === 0) return null;
-    if (kind === "w" ? width !== undefined : height !== undefined) return null;
-    if (kind === "w") width = parsed;
-    else height = parsed;
+    const parsed =
+      kind === "x" ? Number.parseFloat(value) : Number.parseInt(value, 10);
+    if (kind === "x" ? parsed < 0 : parsed === 0) return null;
+    found[kind] = parsed;
   }
   if (!rawUrl) return null;
   const url =
@@ -169,9 +163,9 @@ const srcsetCandidate = (
   if (isNaughtyHref(url)) return null;
   return (
     url +
-    (width ? ` ${width}w` : "") +
-    (height ? ` ${height}h` : "") +
-    (density ? ` ${density}x` : "")
+    (found.w ? ` ${found.w}w` : "") +
+    (found.h ? ` ${found.h}h` : "") +
+    (found.x ? ` ${found.x}x` : "")
   );
 };
 

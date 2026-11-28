@@ -29,25 +29,28 @@ function entryContent(root: MicroformatRoot): string | null {
 
 function entryAuthors(root: MicroformatRoot) {
   return (root.properties["author"] ?? []).map((author) => ({
-    name: isRoot(author)
-      ? asText(author.properties["name"]?.[0])
-      : asText(author),
+    name: isRoot(author) ? firstText(author, "name") : asText(author),
   }));
 }
 
+const firstText = (root: MicroformatRoot, name: string): string | null =>
+  asText(root.properties[name]?.[0]);
+
+const firstDate = (root: MicroformatRoot, name: string): Date | null => {
+  const text = firstText(root, name);
+  return text ? parseFeedDate(text) : null;
+};
+
 function mapEntry(root: MicroformatRoot): FeedMapperItem {
-  const properties = root.properties;
-  const published = asText(properties["published"]?.[0]);
-  const updated = asText(properties["updated"]?.[0]);
   return {
     authors: entryAuthors(root),
     content: entryContent(root),
-    description: asText(properties["summary"]?.[0]),
+    description: firstText(root, "summary"),
     id: null,
-    published: published ? parseFeedDate(published) : null,
-    title: asText(properties["name"]?.[0]),
-    updated: updated ? parseFeedDate(updated) : null,
-    url: asText(properties["url"]?.[0]),
+    published: firstDate(root, "published"),
+    title: firstText(root, "name"),
+    updated: firstDate(root, "updated"),
+    url: firstText(root, "url"),
   };
 }
 
@@ -74,7 +77,7 @@ export function parseMicroformatFeed(
   return {
     description: null,
     items: entries.map(mapEntry),
-    title: asText(feeds[0]?.properties["name"]?.[0]),
+    title: feeds[0] ? firstText(feeds[0], "name") : null,
     url: baseUrl,
   };
 }
