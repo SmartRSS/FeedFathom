@@ -150,7 +150,6 @@ const mapEnclosures = (
   items: readonly FeedItemMedia[],
   baseUrl: string,
 ): Enclosure[] => {
-  if (items.length === 0) return [];
   const enclosures: Enclosure[] = [];
   for (const item of items) {
     const url = safeHttpUrl(item.url, baseUrl);
@@ -188,20 +187,17 @@ const mapFeedItem = (
   const url = safeHttpUrl(item.url ?? "", homepage);
   const linkBase = url || homepage;
   const rawAuthor = item.authors[0]?.name;
-  const authorName = rawAuthor ? stripHtmlTags(rawAuthor) || null : null;
   const expiresAt = item.cap ? Date.parse(item.cap.expires) : Number.NaN;
-  const published = item.published;
-  const updated = item.updated;
-  const effectiveUpdated = updated ?? published;
+  const updatedAt = item.updated ?? item.published;
   const article: FeedArticle = {
-    author: authorName ?? fallbackLabel,
+    author: (rawAuthor ? stripHtmlTags(rawAuthor) : "") || fallbackLabel,
     content: precomputedBody ?? itemBody(item),
     contentBaseUrl: linkBase,
     enclosures: item.media ? mapEnclosures(item.media, linkBase) : [],
     guid: generateArticleGuid(item, parsedFeed, sourceUrl),
-    publishedAt: new Date(published ?? updated ?? now),
+    publishedAt: new Date(item.published ?? item.updated ?? now),
     title: item.title ?? fallbackLabel,
-    updatedAt: effectiveUpdated ? new Date(effectiveUpdated) : null,
+    updatedAt: updatedAt ? new Date(updatedAt) : null,
     url,
   };
   if (!Number.isNaN(expiresAt)) article.expiresAt = expiresAt;

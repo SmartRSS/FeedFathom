@@ -5,71 +5,45 @@ import type {
 } from "#features/feeds/feed-mapper.ts";
 import { asHtmlText } from "#features/feeds/plain-text.ts";
 
-type JsonFeedAuthor = { name?: unknown };
-type JsonFeedAttachment = {
-  mime_type?: unknown;
-  title?: unknown;
-  url?: unknown;
-};
-type JsonFeedItem = {
-  attachments?: unknown;
-  author?: JsonFeedAuthor;
-  authors?: unknown;
-  content_html?: unknown;
-  content_text?: unknown;
-  date_modified?: unknown;
-  date_published?: unknown;
-  id?: unknown;
-  summary?: unknown;
-  title?: unknown;
-  url?: unknown;
-};
-type JsonFeedHub = { type?: unknown; url?: unknown };
-type JsonFeedDocument = {
-  authors?: unknown;
-  description?: unknown;
-  feed_url?: unknown;
-  home_page_url?: unknown;
-  hubs?: unknown;
-  items?: unknown;
-  title?: unknown;
-};
+const field = (value: unknown, key: string): unknown =>
+  typeof value === "object" && value !== null
+    ? Reflect.get(value, key)
+    : undefined;
 
 const asString = (value: unknown): string | null =>
   typeof value === "string" ? value : null;
 
-const asDate = (value: unknown): Date | null =>
-  typeof value === "string" ? parseFeedDate(value) : null;
+const stringField = (value: unknown, key: string): string | null =>
+  asString(field(value, key));
 
-function itemAuthors(item: JsonFeedItem, feedAuthors: unknown) {
-  const list = Array.isArray(item.authors)
-    ? item.authors
-    : item.author
-      ? [item.author]
-      : Array.isArray(feedAuthors)
-        ? feedAuthors
-        : [];
-  return list.map((author: unknown) => ({
-    name: asString(
-      typeof author === "object" && author !== null
-        ? (author as JsonFeedAuthor).name
-        : undefined,
-    ),
-  }));
+const dateField = (value: unknown, key: string): Date | null => {
+  const text = field(value, key);
+  return typeof text === "string" ? parseFeedDate(text) : null;
+};
+
+function itemAuthors(item: unknown, feedAuthors: unknown) {
+  const authors = field(item, "authors");
+  const author = field(item, "author");
+  let list: unknown[] = [];
+  if (Array.isArray(authors)) list = authors;
+  else if (author) list = [author];
+  else if (Array.isArray(feedAuthors)) list = feedAuthors;
+  return list.map((entry) => ({ name: stringField(entry, "name") }));
 }
 
-function itemMedia(item: JsonFeedItem): FeedItemMedia[] {
-  if (!Array.isArray(item.attachments)) return [];
-  return item.attachments.flatMap((raw: unknown) => {
-    const attachment = (raw ?? {}) as JsonFeedAttachment;
-    const url = asString(attachment.url);
+function itemMedia(item: unknown): FeedItemMedia[] {
+  const attachments = field(item, "attachments");
+  if (!Array.isArray(attachments)) return [];
+  return attachments.flatMap((attachment: unknown) => {
+    const url = stringField(attachment, "url");
     if (!url) return [];
-    const mimeType = asString(attachment.mime_type)?.toLowerCase() ?? null;
+    const mimeType =
+      stringField(attachment, "mime_type")?.toLowerCase() ?? null;
     return [
       {
         image: null,
         mimeType,
-        title: asString(attachment.title),
+        title: stringField(attachment, "title"),
         type: mimeType?.split("/")[0] ?? null,
         url,
       },
@@ -79,50 +53,45 @@ function itemMedia(item: JsonFeedItem): FeedItemMedia[] {
 
 function websubHubUrl(hubs: unknown): string | undefined {
   if (!Array.isArray(hubs)) return undefined;
-  const entries = hubs.map((hub: unknown) => (hub ?? {}) as JsonFeedHub);
-  if (
-    !entries.every(
-      (hub) => typeof hub.type === "string" && typeof hub.url === "string",
-    )
-  )
-    return undefined;
-  return (
-    asString(entries.find((hub) => hub.type === "WebSub")?.url) ?? undefined
+  const wellFormed = hubs.every(
+    (hub: unknown) =>
+      typeof field(hub, "type") === "string" &&
+      typeof field(hub, "url") === "string",
   );
+  if (!wellFormed) return undefined;
+  const hub: unknown = hubs.find(
+    (entry: unknown) => field(entry, "type") === "WebSub",
+  );
+  return stringField(hub, "url") ?? undefined;
 }
 
 export function parseJsonFeed(
   text: string,
 ): FeedMapperInput & { websubHubUrl: string | undefined } {
-  const parsed: unknown = JSON.parse(text);
-  if (typeof parsed !== "object" || parsed === null) {
+  const feed: unknown = JSON.parse(text);
+  const items = field(feed, "items");
+  if (!Array.isArray(items)) {
     throw new Error("The JSON document could not be parsed as a feed");
   }
-  const feed = parsed as JsonFeedDocument;
-  if (!Array.isArray(feed.items)) {
-    throw new Error("The JSON document could not be parsed as a feed");
-  }
+  const feedAuthors = field(feed, "authors");
 
   return {
-    description: asString(feed.description),
-    items: feed.items.map((rawItem: unknown) => {
-      const item = (rawItem ?? {}) as JsonFeedItem;
-      return {
-        authors: itemAuthors(item, feed.authors),
-        content:
-          asString(item.content_html) ??
-          asHtmlText(asString(item.content_text)),
-        description: asHtmlText(asString(item.summary)),
-        id: asString(item.id),
-        media: itemMedia(item),
-        published: asDate(item.date_published),
-        title: asString(item.title),
-        updated: asDate(item.date_modified),
-        url: asString(item.url),
-      };
-    }),
-    title: asString(feed.title),
-    url: asString(feed.home_page_url) ?? asString(feed.feed_url),
-    websubHubUrl: websubHubUrl(feed.hubs),
+    description: stringField(feed, "description"),
+    items: items.map((item: unknown) => ({
+      authors: itemAuthors(item, feedAuthors),
+      content:
+        stringField(item, "content_html") ??
+        asHtmlText(stringField(item, "content_text")),
+      description: asHtmlText(stringField(item, "summary")),
+      id: stringField(item, "id"),
+      media: itemMedia(item),
+      published: dateField(item, "date_published"),
+      title: stringField(item, "title"),
+      updated: dateField(item, "date_modified"),
+      url: stringField(item, "url"),
+    })),
+    title: stringField(feed, "title"),
+    url: stringField(feed, "home_page_url") ?? stringField(feed, "feed_url"),
+    websubHubUrl: websubHubUrl(field(feed, "hubs")),
   };
 }

@@ -62,21 +62,10 @@ export const parseXml = (xml: string): XmlElement => {
   return parsed;
 };
 
-const unsafeXmlControls =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/;
-const unsafeXmlControlsGlobal =
-  /[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g;
-const loneSurrogate = /\p{Surrogate}/gu;
-
-export const xmlSafeText = (value: string): string => {
-  let safe = unsafeXmlControls.test(value)
-    ? value.replaceAll(unsafeXmlControlsGlobal, "")
-    : value;
-  if (!safe.isWellFormed()) {
-    safe = safe.replaceAll(loneSurrogate, "");
-  }
-  return safe;
-};
+export const xmlSafeText = (value: string): string =>
+  value
+    .replaceAll(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\ufffe\uffff]/g, "")
+    .replaceAll(/\p{Surrogate}/gu, "");
 
 export const attribute = (element: XmlElement, name: string): string => {
   const value = element[`@${name}`];

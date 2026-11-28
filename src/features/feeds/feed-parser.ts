@@ -62,6 +62,28 @@ function extractJsonFeedHubUrl(text: string): string | undefined {
   return undefined;
 }
 
+const parseFetched = async (
+  {
+    data,
+    finalUrl,
+    headers,
+  }: { data: ArrayBuffer; finalUrl: string; headers: Headers },
+  websub: boolean,
+) => {
+  const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
+    data,
+    headers.get("content-type"),
+    finalUrl,
+    { collectLinks: websub },
+  );
+  return {
+    feed,
+    websub: websub
+      ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
+      : undefined,
+  };
+};
+
 const sha256Hex = (data: ArrayBuffer): string =>
   new Bun.CryptoHasher("sha256").update(data).digest("hex");
 
@@ -98,13 +120,13 @@ export class FeedParser {
   }) {
     try {
       const wantsWebSub = this.webSubSubscriber.wants(source.websubStatus);
-      const { cached, data, finalUrl, freshUntil, headers } =
-        await this.fetchFeed(source.url, {
-          priority: "background",
-          skipCache: source.skipCache,
-          subscribers: source.subscriberCount,
-        });
-      const bodyHash = sha256Hex(data);
+      const fetched = await this.fetchFeed(source.url, {
+        priority: "background",
+        skipCache: source.skipCache,
+        subscribers: source.subscriberCount,
+      });
+      const { cached, finalUrl, freshUntil, headers } = fetched;
+      const bodyHash = sha256Hex(fetched.data);
 
       const canSkipWebSub =
         !wantsWebSub ||
@@ -130,16 +152,7 @@ export class FeedParser {
         return;
       }
 
-      const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
-        data,
-        headers.get("content-type"),
-        finalUrl,
-        { collectLinks: wantsWebSub },
-      );
-      const websub = wantsWebSub
-        ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
-        : undefined;
-
+      const { feed, websub } = await parseFetched(fetched, wantsWebSub);
       if (websub) await this.webSubSubscriber.subscribe(source.id, websub);
 
       const changed = await this.articleImporter.recordFetch(
@@ -222,13 +235,13 @@ export class FeedParser {
       websub?: boolean;
     } = {},
   ) {
-    const { cached, data, finalUrl, freshUntil, headers } =
-      await this.fetchFeed(originalUrl, {
-        priority,
-        signal,
-        skipCache,
-        subscribers,
-      });
+    const fetched = await this.fetchFeed(originalUrl, {
+      priority,
+      signal,
+      skipCache,
+      subscribers,
+    });
+    const { cached, data, finalUrl, freshUntil, headers } = fetched;
     if (metadataOnly) {
       const contentType = headers.get("content-type");
       const text = decodeXml(new Uint8Array(data), contentType);
@@ -252,20 +265,13 @@ export class FeedParser {
           : undefined,
       };
     }
-    const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
-      data,
-      headers.get("content-type"),
-      finalUrl,
-      { collectLinks: websub },
-    );
+    const parsed = await parseFetched(fetched, websub);
     return {
       cached,
-      feed,
+      feed: parsed.feed,
       finalUrl,
       freshUntil,
-      websub: websub
-        ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
-        : undefined,
+      websub: parsed.websub,
     };
   }
 
