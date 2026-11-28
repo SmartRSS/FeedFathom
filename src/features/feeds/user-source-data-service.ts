@@ -15,6 +15,7 @@ import {
 import {
   subscriptionSeesArticle,
   unreadCondition,
+  userArticleStateJoin,
 } from "#features/feeds/article-read-state.ts";
 
 type SubscriptionResult = {
@@ -24,6 +25,9 @@ type SubscriptionResult = {
   subscriptionCreatedAt: Date;
   subscriptionId: number;
 };
+
+const subscriptionOf = (userId: number, sourceId: number) =>
+  and(eq(userSources.userId, userId), eq(userSources.sourceId, sourceId));
 
 export class UserSourcesDataService {
   constructor(
@@ -117,12 +121,7 @@ export class UserSourcesDataService {
         await this.drizzleConnection
           .select()
           .from(userSources)
-          .where(
-            and(
-              eq(userSources.sourceId, source.id),
-              eq(userSources.userId, userId),
-            ),
-          )
+          .where(subscriptionOf(userId, source.id))
           .limit(1)
       ).at(0);
 
@@ -145,9 +144,7 @@ export class UserSourcesDataService {
     const rows = await this.drizzleConnection
       .select({ id: userSources.id })
       .from(userSources)
-      .where(
-        and(eq(userSources.sourceId, sourceId), eq(userSources.userId, userId)),
-      )
+      .where(subscriptionOf(userId, sourceId))
       .limit(1);
     return rows.length > 0;
   }
@@ -160,8 +157,22 @@ export class UserSourcesDataService {
     | { outcome: "claimed"; result: T }
     | { outcome: "in-progress" }
   > {
-    const owner = await this.claimSubscriptionInitialization(subscriptionId);
-    if (!owner) {
+    const owner = Bun.randomUUIDv7();
+    const claimed = await this.drizzleConnection
+      .update(userSources)
+      .set({ initializationOwner: owner, initializingAt: sql`NOW()` })
+      .where(
+        and(
+          eq(userSources.id, subscriptionId),
+          isNull(userSources.initializedAt),
+          or(
+            isNull(userSources.initializingAt),
+            lt(userSources.initializingAt, sql`NOW() - INTERVAL '5 minutes'`),
+          ),
+        ),
+      )
+      .returning({ id: userSources.id });
+    if (claimed.length === 0) {
       const row = (
         await this.drizzleConnection
           .select({ initializedAt: userSources.initializedAt })
@@ -173,78 +184,33 @@ export class UserSourcesDataService {
         outcome: row?.initializedAt ? "already-initialized" : "in-progress",
       };
     }
+    const ownedLease = and(
+      eq(userSources.id, subscriptionId),
+      eq(userSources.initializationOwner, owner),
+      isNull(userSources.initializedAt),
+    );
     try {
       const result = await work();
-      const completed = await this.completeSubscriptionInitialization(
-        subscriptionId,
-        owner,
-      );
-      if (!completed)
+      const completed = await this.drizzleConnection
+        .update(userSources)
+        .set({
+          initializationOwner: null,
+          initializationSnapshot: null,
+          initializedAt: sql`NOW()`,
+          initializingAt: null,
+        })
+        .where(ownedLease)
+        .returning({ id: userSources.id });
+      if (completed.length === 0)
         throw new Error("Subscription initialization lease expired");
       return { outcome: "claimed", result };
     } catch (error) {
-      await this.releaseSubscriptionInitialization(subscriptionId, owner);
-      throw error;
-    }
-  }
-
-  private async claimSubscriptionInitialization(subscriptionId: number) {
-    const owner = Bun.randomUUIDv7();
-    return (
       await this.drizzleConnection
         .update(userSources)
-        .set({ initializationOwner: owner, initializingAt: sql`NOW()` })
-        .where(
-          and(
-            eq(userSources.id, subscriptionId),
-            isNull(userSources.initializedAt),
-            or(
-              isNull(userSources.initializingAt),
-              lt(userSources.initializingAt, sql`NOW() - INTERVAL '5 minutes'`),
-            ),
-          ),
-        )
-        .returning({ initializationOwner: userSources.initializationOwner })
-    ).at(0)?.initializationOwner;
-  }
-
-  private async completeSubscriptionInitialization(
-    subscriptionId: number,
-    owner: string,
-  ) {
-    const completed = await this.drizzleConnection
-      .update(userSources)
-      .set({
-        initializationOwner: null,
-        initializationSnapshot: null,
-        initializedAt: sql`NOW()`,
-        initializingAt: null,
-      })
-      .where(
-        and(
-          eq(userSources.id, subscriptionId),
-          eq(userSources.initializationOwner, owner),
-          isNull(userSources.initializedAt),
-        ),
-      )
-      .returning({ id: userSources.id });
-    return completed.length > 0;
-  }
-
-  private async releaseSubscriptionInitialization(
-    subscriptionId: number,
-    owner: string,
-  ) {
-    await this.drizzleConnection
-      .update(userSources)
-      .set({ initializationOwner: null, initializingAt: null })
-      .where(
-        and(
-          eq(userSources.id, subscriptionId),
-          eq(userSources.initializationOwner, owner),
-          isNull(userSources.initializedAt),
-        ),
-      );
+        .set({ initializationOwner: null, initializingAt: null })
+        .where(ownedLease);
+      throw error;
+    }
   }
 
   public async updateUserSource(
@@ -257,12 +223,7 @@ export class UserSourcesDataService {
       await this.drizzleConnection
         .update(userSources)
         .set({ name: changes.name, parentId: changes.parentId })
-        .where(
-          and(
-            eq(userSources.userId, userId),
-            eq(userSources.sourceId, sourceId),
-          ),
-        )
+        .where(subscriptionOf(userId, sourceId))
         .returning({ id: userSources.sourceId })
     ).at(0);
   }
@@ -280,9 +241,7 @@ export class UserSourcesDataService {
   public async removeSourceFromUser(userId: number, sourceId: number) {
     await this.drizzleConnection
       .delete(userSources)
-      .where(
-        and(eq(userSources.userId, userId), eq(userSources.sourceId, sourceId)),
-      );
+      .where(subscriptionOf(userId, sourceId));
     this.userEventPublisher?.publish(userId);
   }
 
@@ -295,12 +254,7 @@ export class UserSourcesDataService {
       await this.drizzleConnection
         .update(userSources)
         .set({ pausedUntil })
-        .where(
-          and(
-            eq(userSources.userId, userId),
-            eq(userSources.sourceId, sourceId),
-          ),
-        )
+        .where(subscriptionOf(userId, sourceId))
         .returning({
           id: userSources.sourceId,
           pausedUntil: userSources.pausedUntil,
@@ -346,14 +300,7 @@ export class UserSourcesDataService {
     const unread = this.drizzleConnection
       .select({ count: count() })
       .from(articles)
-      .leftJoin(
-        userArticles,
-        and(
-          eq(userArticles.userId, userSources.userId),
-          eq(userArticles.sourceId, userSources.sourceId),
-          eq(userArticles.guid, articles.guid),
-        ),
-      )
+      .leftJoin(userArticles, userArticleStateJoin(userSources.userId))
       .where(
         and(
           eq(articles.sourceId, userSources.sourceId),
@@ -361,12 +308,7 @@ export class UserSourcesDataService {
             articles.lastSeenInFeedAt,
             userSources.createdAt,
           ),
-          unreadCondition({
-            articleUpdatedAt: articles.updatedAt,
-            deletedAt: userArticles.deletedAt,
-            readAt: userArticles.readAt,
-            userId: userArticles.userId,
-          }),
+          unreadCondition,
         ),
       );
     const recount = this.drizzleConnection

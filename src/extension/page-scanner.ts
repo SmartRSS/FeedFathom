@@ -27,15 +27,14 @@ export const createPageScanner = (environment: PageScannerEnvironment) => {
 
   const report = () => {
     cancelReport?.();
-    cancelReport = undefined;
     if (environment.hidden()) {
       environment.send(visibilityLostMessage);
       return;
     }
-    cancelReport = environment.schedule(() => {
-      cancelReport = undefined;
-      environment.send(listFeedsMessage(latestFeeds));
-    }, visibilityDebounceMs);
+    cancelReport = environment.schedule(
+      () => environment.send(listFeedsMessage(latestFeeds)),
+      visibilityDebounceMs,
+    );
   };
 
   const scanPage = async (href: string, generation: number) => {
@@ -61,10 +60,10 @@ export const createPageScanner = (environment: PageScannerEnvironment) => {
       const generation = ++scanGeneration;
       report();
       cancelScan?.();
-      cancelScan = environment.schedule(() => {
-        cancelScan = undefined;
-        void scanPage(href, generation);
-      }, scanDebounceMs);
+      cancelScan = environment.schedule(
+        () => void scanPage(href, generation),
+        scanDebounceMs,
+      );
     },
     start(): void {
       currentHref = environment.href();

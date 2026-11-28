@@ -63,7 +63,7 @@ describe("targetUrl", () => {
   });
 
   test("opens the feed address directly with no instance", () => {
-    expect(targetUrl({ feedUrl: "feed://feed.test/rss" }, null)).toBe(
+    expect(targetUrl({ feedUrl: "feed://feed.test/rss" }, undefined)).toBe(
       "https://feed.test/rss",
     );
   });
@@ -83,7 +83,7 @@ describe("targetUrl", () => {
   test.each(["dashboard", "newsletter"] as const)(
     "has nowhere to open %s with no instance",
     (target) => {
-      expect(targetUrl(target, null)).toBeUndefined();
+      expect(targetUrl(target, undefined)).toBeUndefined();
     },
   );
 });

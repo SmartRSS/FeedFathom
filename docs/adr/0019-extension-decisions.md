@@ -31,7 +31,7 @@ Once the extension is reloaded or removed under a page that still runs the conte
 
 ### The instance check is a GET of /api/session
 
-**Where:** `src/extension/instance.ts`, `pingInstance()`
+**Where:** `src/extension/settings.ts`, `pingInstance()`
 
 `/api/session` answers 200 whether or not anyone is signed in, so it is the cheapest request that proves an address is a reachable FeedFathom; the options page's "Test connection" button reports on it. It returns `false` rather than throwing, because the explanation is the caller's message to write.
 
@@ -69,7 +69,7 @@ The badge is opt-out (#768): only an explicit `false` turns it off, so a storage
 
 ### Context menu operations settle in their callback
 
-**Where:** `src/extension/context-menu.ts`, `callbackPromise()`
+**Where:** `src/extension/menu-sync.ts`, `callbackPromise()`
 
 `chrome.contextMenus` reports failure only through `runtime.lastError` inside the callback, so each operation is wrapped in a promise that settles there.
 
@@ -89,7 +89,7 @@ A single-page app swaps its content after the address changes, so the rescan aft
 
 ### The options page attaches listeners before reading storage and reports errors inline
 
-**Where:** `src/extension/options.ts`, `showError`; `tests/browser/extension-popup.spec.ts`
+**Where:** `src/extension/options.ts`, the `#instance-error` text; `tests/browser/extension-popup.spec.ts`
 
 Every listener is attached before the first await. Reading storage is a round trip to the extension process and `load` fires when the script starts, so a change arriving before the read lands would otherwise reach no listener; stored values are filled in afterwards. A rejected instance address shows an inline message rather than `alert()`, because a browser can offer to suppress repeated dialogs, after which the field would revert with nothing said. The message names the rule people hit most: plain http is accepted only for loopback.
 

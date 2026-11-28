@@ -19,8 +19,6 @@ export type Fetch = (
   init?: RequestInit,
 ) => Promise<Response>;
 
-type ValidatedUrl = { error: ReaderErrorCode } | { url: URL };
-
 const isReaderSender = (sender: unknown, origin: string): boolean => {
   if (typeof sender !== "object" || sender === null) return false;
   const keys = Object.keys(sender);
@@ -29,12 +27,6 @@ const isReaderSender = (sender: unknown, origin: string): boolean => {
   const { frameId, url } = sender;
   if (frameId !== 0 || typeof url !== "string") return false;
   return URL.parse(url)?.origin === origin;
-};
-
-const validateArticleUrl = (value: string): ValidatedUrl => {
-  const url = httpUrlWithoutCredentials(value);
-  if (!url) return { error: "INVALID_URL" };
-  return isBlockedHostname(url.hostname) ? { error: "PRIVATE_URL" } : { url };
 };
 
 const readBoundedHtml = async (
@@ -46,7 +38,7 @@ const readBoundedHtml = async (
   if (!response.body) return { html: "" };
 
   const reader = response.body.getReader();
-  const chunks: Uint8Array[] = [];
+  const chunks: Uint8Array<ArrayBuffer>[] = [];
   let bytes = 0;
   /* eslint-disable no-await-in-loop -- Stream chunks and cancellation are ordered. */
   while (true) {
@@ -60,12 +52,7 @@ const readBoundedHtml = async (
     chunks.push(chunk.value);
   }
   /* eslint-enable no-await-in-loop */
-  const body = new Uint8Array(bytes);
-  let offset = 0;
-  for (const chunk of chunks) {
-    body.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+  const body = new Uint8Array(await new Blob(chunks).arrayBuffer());
   return { html: decodeHtml(body, response.headers.get("content-type")) };
 };
 
@@ -73,13 +60,14 @@ const fetchArticle = async (
   request: ReaderFetchRequest,
   fetchImplementation: Fetch,
 ): Promise<ReaderResponse> => {
-  const validated = validateArticleUrl(request.url);
-  if ("error" in validated)
-    return readerErrorResponse(request, validated.error);
+  const url = httpUrlWithoutCredentials(request.url);
+  if (!url) return readerErrorResponse(request, "INVALID_URL");
+  if (isBlockedHostname(url.hostname))
+    return readerErrorResponse(request, "PRIVATE_URL");
 
   const signal = AbortSignal.timeout(readerFetchTimeoutMs);
   try {
-    const response = await fetchImplementation(validated.url, {
+    const response = await fetchImplementation(url, {
       credentials: "omit",
       redirect: "manual",
       referrer: "",
@@ -98,7 +86,7 @@ const fetchArticle = async (
 
     const content = await readBoundedHtml(response);
     if ("error" in content) return readerErrorResponse(request, content.error);
-    return readerFetchResponse(request, validated.url.href, content.html);
+    return readerFetchResponse(request, url.href, content.html);
   } catch {
     return readerErrorResponse(
       request,
@@ -110,7 +98,7 @@ const fetchArticle = async (
 export const handleReaderRequest = async (
   request: ReaderRequest,
   sender: unknown,
-  instance: InstanceOrigin | null,
+  instance: InstanceOrigin | undefined,
   fetchImplementation: Fetch = fetch,
 ): Promise<ReaderResponse> => {
   if (!instance) return readerErrorResponse(request, "UNAVAILABLE");

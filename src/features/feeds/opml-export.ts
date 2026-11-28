@@ -1,5 +1,6 @@
-import type { OpmlNode } from "#features/feeds/opml-types.ts";
+import type { OpmlNode, OpmlSource } from "#features/feeds/opml-types.ts";
 import { xmlSafeText } from "#features/feeds/xml.ts";
+import { groupByFolder } from "#features/feeds/folder-tree.ts";
 
 type XmlNode = {
   attributes?: Record<string, string>;
@@ -41,4 +42,36 @@ export function buildOpml(title: string, nodes: OpmlNode[]): string {
     name: "opml",
   };
   return `<?xml version="1.0" encoding="UTF-8"?>\n${Bun.XML.stringify(document, null, 2)}\n`;
+}
+
+const byName = (left: { name: string }, right: { name: string }) =>
+  left.name.localeCompare(right.name);
+
+export function subscriptionTree(
+  folders: { id: number; name: string }[],
+  sources: {
+    kind: string;
+    name: string;
+    homeUrl: string;
+    parentId: null | number;
+    url: string;
+  }[],
+): OpmlNode[] {
+  const { children, roots } = groupByFolder(
+    sources.filter((source) => source.kind !== "email"),
+    (source): OpmlSource => ({
+      homeUrl: source.homeUrl,
+      name: source.name,
+      type: "source",
+      xmlUrl: source.url,
+    }),
+  );
+  return [
+    ...folders.toSorted(byName).map((folder) => ({
+      children: (children.get(folder.id) ?? []).toSorted(byName),
+      name: folder.name,
+      type: "folder" as const,
+    })),
+    ...roots.toSorted(byName),
+  ];
 }

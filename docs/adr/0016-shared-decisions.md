@@ -45,7 +45,7 @@ Only an absolute http(s) URL with no username or password passes. A URL that car
 
 ### Host matching requires the domain or a dot before it
 
-**Where:** `src/shared/scanners/host.ts`, `hostIs()`
+**Where:** `src/shared/scanners/scanner.ts`, `hostIs()`
 
 A host matches when it equals the domain or ends with `.` plus the domain. A bare suffix test would also accept `evilhive.blog` for `hive.blog`.
 
@@ -93,7 +93,7 @@ The in-document declaration (XML prolog, HTML `<meta>`) is ASCII-compatible, so 
 
 ### Both scanner extractors take the first match of each single-valued selector
 
-**Where:** `src/shared/scanners/scanner-page.ts`, `scannerSelectors`; `src/extension/document-scanner.ts`; `src/features/feeds/html-scanner.ts`
+**Where:** `src/shared/scanners/scanner-page.ts`, `scannerSelectors`; `src/extension/content-script.ts`, `scannerPage()`; `src/features/feeds/html-scanner.ts`
 
 The extension's extractor over the live Document and the server's HTMLRewriter pass both build a `ScannerPage` from this table, and both take the first match of each single-valued selector. An extractor that took a different match would make discovery in the extension and on the server disagree.
 

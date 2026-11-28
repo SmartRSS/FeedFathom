@@ -1,17 +1,54 @@
-import { openRssSuggestion } from "#shared/scanners/scanner.ts";
+import {
+  scannerSelectors,
+  type ScannerPage,
+} from "#shared/scanners/scanner-page.ts";
+import { openRssSuggestion, scanPage } from "#shared/scanners/scanner.ts";
 import {
   isReaderRequest,
   isReaderResponseForRequest,
   readerErrorResponse,
 } from "#shared/reader-bridge.ts";
-import { scanDocument } from "./document-scanner.ts";
 import { isScanRequestMessage, listFeedsMessage } from "./messages.ts";
 import { timerSchedule } from "./menu-sync.ts";
 import { createPageScanner } from "./page-scanner.ts";
 import { readSettings } from "./settings.ts";
 
+const value = (selector: string, attribute: string) =>
+  document.querySelector(selector)?.getAttribute(attribute) ?? undefined;
+
+const scannerPage = (address: string): ScannerPage => {
+  const root =
+    document.querySelector("#webkit-xml-viewer-source-xml")
+      ?.firstElementChild ?? document.documentElement;
+
+  return {
+    anchors: Array.from(document.querySelectorAll("a"), (anchor) => ({
+      href: anchor.getAttribute("href") ?? "",
+      text: anchor.textContent ?? "",
+    })),
+    baseUrl: document.baseURI || address,
+    bitchuteChannelName:
+      document.querySelector(scannerSelectors.bitchuteChannel)?.textContent ??
+      undefined,
+    feedLinks: Array.from(
+      document.querySelectorAll(scannerSelectors.feedLinks),
+      (link) => ({
+        href: link.getAttribute("href") ?? "",
+        title: link.getAttribute("title") ?? undefined,
+      }),
+    ),
+    generator: value(scannerSelectors.generator, "content"),
+    hasMicroformatEntries:
+      document.querySelector(scannerSelectors.microformatEntries) !== null,
+    rootName: root?.nodeName.toLowerCase() ?? "",
+    rootXmlns: root?.getAttribute("xmlns") ?? undefined,
+    vimeoChannelHref: value(scannerSelectors.vimeoChannel, "href"),
+    youtubeChannelHref: value(scannerSelectors.youtubeChannel, "href"),
+  };
+};
+
 const scanWithFallback = async (href: string) => {
-  const feeds = scanDocument(href, document);
+  const feeds = scanPage(href, scannerPage(href));
   if (feeds.length > 0 || !(await readSettings()).showOpenRss) return feeds;
   return [openRssSuggestion(href)];
 };
@@ -35,27 +72,20 @@ const readerMessage = (event: MessageEvent<unknown>) => {
     return;
 
   const request = event.data;
-  const unavailable = () =>
+  const respond = (response?: unknown) =>
     window.postMessage(
-      readerErrorResponse(request, "UNAVAILABLE"),
+      isReaderResponseForRequest(response, request)
+        ? response
+        : readerErrorResponse(request, "UNAVAILABLE"),
       location.origin,
     );
 
   try {
-    chrome.runtime.sendMessage(request, (response: unknown) => {
-      if (chrome.runtime.lastError) {
-        unavailable();
-        return;
-      }
-      window.postMessage(
-        isReaderResponseForRequest(response, request)
-          ? response
-          : readerErrorResponse(request, "UNAVAILABLE"),
-        location.origin,
-      );
-    });
+    chrome.runtime.sendMessage(request, (response: unknown) =>
+      respond(chrome.runtime.lastError ? undefined : response),
+    );
   } catch {
-    unavailable();
+    respond();
   }
 };
 

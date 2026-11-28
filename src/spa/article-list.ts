@@ -126,7 +126,7 @@ export class ArticleList {
   }
 }
 
-type EmptyListState =
+export type EmptyListState =
   | "caughtUp"
   | "emptyFolder"
   | "failing"

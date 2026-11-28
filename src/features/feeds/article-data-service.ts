@@ -8,6 +8,7 @@ import {
   articleFilterCondition,
   readCondition,
   subscriptionSeesArticle,
+  userArticleStateJoin,
   type ArticleFilter,
 } from "#features/feeds/article-read-state.ts";
 import { userSources } from "#platform/db/schema.ts";
@@ -15,14 +16,6 @@ import type * as schema from "#platform/db/schema.ts";
 import { type ArticleInsert, articles } from "#platform/db/schemas/articles.ts";
 import { userArticles } from "#platform/db/schemas/user-articles.ts";
 import { lastSeenBumpThrottleHours } from "#features/feeds/retention.ts";
-
-function userArticleStateJoin(userId: number) {
-  return and(
-    eq(userArticles.userId, userId),
-    eq(userArticles.sourceId, articles.sourceId),
-    eq(userArticles.guid, articles.guid),
-  );
-}
 
 const cursorRow = aliasedTable(articles, "cursor_row");
 
@@ -101,13 +94,6 @@ export class ArticlesDataService {
       return [];
     }
 
-    const readStateColumns = {
-      articleUpdatedAt: articles.updatedAt,
-      deletedAt: userArticles.deletedAt,
-      readAt: userArticles.readAt,
-      userId: userArticles.userId,
-    };
-
     if (
       !options.query &&
       (options.allSubscribed ||
@@ -146,16 +132,14 @@ export class ArticlesDataService {
           CROSS JOIN LATERAL (
             SELECT ${articles.id} AS "id",
               ${articles.publishedAt} AS "published_at",
-              (${readCondition(readStateColumns)}) AS "read"
+              (${readCondition}) AS "read"
             FROM ${articles}
             LEFT JOIN ${userArticles}
-              ON ${userArticles.userId} = ${userSources.userId}
-              AND ${userArticles.sourceId} = ${articles.sourceId}
-              AND ${userArticles.guid} = ${articles.guid}
+              ON ${userArticleStateJoin(userSources.userId)}
             WHERE ${articles.sourceId} = ${userSources.sourceId}
               AND ${subscriptionSeesArticle(articles.lastSeenInFeedAt, userSources.createdAt)}
               ${windowFilter}
-              AND ${articleFilterCondition(filter, readStateColumns)}
+              AND ${articleFilterCondition(filter)}
               ${cursorFilter}
             ORDER BY ${articles.publishedAt} DESC, ${articles.id} DESC
             LIMIT ${articlePageSize}
@@ -188,7 +172,7 @@ export class ArticlesDataService {
       .select({
         id: articles.id,
         publishedAt: articles.publishedAt,
-        read: sql<boolean>`${readCondition(readStateColumns)}`.as("read"),
+        read: sql<boolean>`${readCondition}`.as("read"),
       })
       .from(articles)
       .innerJoin(userSources, userArticleAccessJoin(userId))
@@ -210,7 +194,7 @@ export class ArticlesDataService {
                 sql`${articles.searchVector} @@ plainto_tsquery('english', ${options.query})`,
               ]
             : []),
-          articleFilterCondition(filter, readStateColumns),
+          articleFilterCondition(filter),
           ...(filter === "unread"
             ? [
                 sql`(${userSources.pausedUntil} IS NULL OR ${userSources.pausedUntil} <= NOW())`,
@@ -324,18 +308,8 @@ export class ArticlesDataService {
         )
         .onConflictDoUpdate({
           set: {
-            author: sql`
-              CASE
-                WHEN excluded.author IS DISTINCT FROM ${articles.author} THEN excluded.author
-                ELSE ${articles.author}
-              END
-            `,
-            content: sql`
-              CASE
-                WHEN excluded.content IS DISTINCT FROM ${articles.content} THEN excluded.content
-                ELSE ${articles.content}
-              END
-            `,
+            author: sql`excluded.author`,
+            content: sql`excluded.content`,
             enclosures: sql`excluded.enclosures`,
             lastSeenInFeedAt: sql`excluded.last_seen_in_feed_at`,
             publishedAt: sql`
@@ -350,12 +324,7 @@ export class ArticlesDataService {
                 ELSE GREATEST(${articles.sanitizedVersion}, excluded.sanitized_version)
               END
             `,
-            title: sql`
-              CASE
-                WHEN excluded.title IS DISTINCT FROM ${articles.title} THEN excluded.title
-                ELSE ${articles.title}
-              END
-            `,
+            title: sql`excluded.title`,
             updatedAt: sql`
               CASE
                 WHEN ${fieldChange} THEN
@@ -373,12 +342,7 @@ export class ArticlesDataService {
                 ELSE ${articles.updatedAt}
               END
             `,
-            url: sql`
-              CASE
-                WHEN excluded.url IS DISTINCT FROM ${articles.url} THEN excluded.url
-                ELSE ${articles.url}
-              END
-            `,
+            url: sql`excluded.url`,
           },
           setWhere: sql`
             excluded.last_seen_in_feed_at >= ${articles.lastSeenInFeedAt}

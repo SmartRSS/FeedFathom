@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { OutboundFetchBudget } from "#features/feeds/outbound-fetch-budget.ts";
 import type { SourceJobs } from "#features/feeds/source-jobs.ts";
 import type { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
-import { postRefreshSourceHandler } from "#features/feeds/routes/refresh.ts";
+import { postRefreshSourceHandler } from "#features/feeds/routes.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 
 const servicesWith = (enqueued: number[]) => ({

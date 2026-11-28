@@ -1,4 +1,5 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
+import type { WebSubStatus } from "#platform/db/schemas/sources.ts";
 import { parseHttpUrl } from "#platform/http/http-native-transport.ts";
 
 const supportedSignatureAlgorithms = new Set([
@@ -62,13 +63,6 @@ export function hasHeaderWebSubHub(headers: Headers): boolean {
   return parseLinkHeaderRels(headers.get("link") ?? "").has("hub");
 }
 
-function bodyLinkRels(
-  body: ReadonlyMap<string, string> | string,
-): ReadonlyMap<string, string> | undefined {
-  if (typeof body !== "string") return body;
-  return relAttributePattern.test(body) ? scanFeedBodyRels(body) : undefined;
-}
-
 export function discoverWebSub(
   headers: Headers,
   body: ReadonlyMap<string, string> | string,
@@ -76,10 +70,11 @@ export function discoverWebSub(
   jsonFeedHubUrl?: string,
 ): WebSubDiscovery | undefined {
   const headerRels = parseLinkHeaderRels(headers.get("link") ?? "");
-  const bodyRels =
-    headerRels.has("hub") && headerRels.has("self")
-      ? undefined
-      : bodyLinkRels(body);
+  let bodyRels: ReadonlyMap<string, string> | undefined;
+  if (!headerRels.has("hub") || !headerRels.has("self")) {
+    if (typeof body !== "string") bodyRels = body;
+    else if (relAttributePattern.test(body)) bodyRels = scanFeedBodyRels(body);
+  }
 
   const hubUrl =
     headerRels.get("hub") ?? bodyRels?.get("hub") ?? jsonFeedHubUrl;
@@ -164,4 +159,17 @@ export function verifyHubSignature(
   )
     return false;
   return timingSafeEqual(expectedBuffer, providedBuffer);
+}
+
+const defaultLeaseSeconds = 24 * 60 * 60;
+
+export function resolveLeaseSeconds(requested: string | undefined): number {
+  const parsed = Number(requested);
+  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultLeaseSeconds;
+}
+
+export function shouldAttemptWebSubSubscribe(
+  status: undefined | WebSubStatus,
+): boolean {
+  return status === undefined || status === "none" || status === "pending";
 }

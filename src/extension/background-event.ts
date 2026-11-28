@@ -1,8 +1,7 @@
-import { isReaderRequest, type ReaderResponse } from "#shared/reader-bridge.ts";
+import { isReaderRequest } from "#shared/reader-bridge.ts";
 import { badgeColor, formatBadgeCount } from "./badge.ts";
-import { contextMenuOperations } from "./context-menu.ts";
-import { getInstanceUrl, openTarget } from "./instance.ts";
 import {
+  contextMenuOperations,
   createMenuSync,
   newsletterMenuId,
   subscribeMenuId,
@@ -12,13 +11,28 @@ import { isListFeedsMessage, isVisibilityLostMessage } from "./messages.ts";
 import { handleReaderRequest } from "./reader-fetch.ts";
 import {
   forgetFoundFeeds,
+  getInstanceUrl,
   onBadgeTurnedOff,
+  openTarget,
   readSettings,
   storeFoundFeeds,
 } from "./settings.ts";
 
-const hasContextMenus = Boolean(chrome.contextMenus);
-if (!hasContextMenus) {
+let menuSync: ReturnType<typeof createMenuSync> | undefined;
+if (chrome.contextMenus) {
+  menuSync = createMenuSync(
+    contextMenuOperations(chrome.contextMenus, chrome.runtime),
+    timerSchedule,
+  );
+  chrome.contextMenus.onClicked.addListener((info) => {
+    if (info.menuItemId === subscribeMenuId) return;
+    void openTarget(
+      info.menuItemId === newsletterMenuId
+        ? "newsletter"
+        : { feedUrl: String(info.menuItemId) },
+    );
+  });
+} else {
   void chrome.action.setPopup({ popup: "popup.html" });
 }
 
@@ -45,71 +59,46 @@ onBadgeTurnedOff(() => {
   })();
 });
 
-const menuSync = hasContextMenus
-  ? createMenuSync(
-      contextMenuOperations(chrome.contextMenus, chrome.runtime),
-      timerSchedule,
-    )
-  : undefined;
-
-if (hasContextMenus) {
-  chrome.contextMenus.onClicked.addListener((info) => {
-    if (info.menuItemId === subscribeMenuId) return;
-    if (info.menuItemId === newsletterMenuId) {
-      void openTarget("newsletter");
-      return;
-    }
-    void openTarget({ feedUrl: String(info.menuItemId) });
-  });
-}
-
 const projectReaderSender = (sender: chrome.runtime.MessageSender) => ({
   ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),
   ...(sender.url === undefined ? {} : { url: sender.url }),
 });
 
-const messageHandler = (
-  message: unknown,
-  sender: chrome.runtime.MessageSender,
-  sendResponse: (response?: ReaderResponse) => void,
-): boolean => {
-  if (isReaderRequest(message)) {
-    void (async () => {
-      const response = await handleReaderRequest(
-        message,
-        projectReaderSender(sender),
-        await getInstanceUrl(),
-      );
-      sendResponse(response);
-    })();
-    return true;
-  }
-
-  if (isListFeedsMessage(message)) {
-    void storeFoundFeeds(message.feedsData);
-
-    const tabId = sender.tab?.id;
-    if (tabId !== undefined) {
+chrome.runtime.onMessage.addListener(
+  (message: unknown, sender, sendResponse) => {
+    if (isReaderRequest(message)) {
       void (async () => {
-        if ((await readSettings()).showBadge)
-          setTabBadge(tabId, message.feedsData.length);
-        else clearTabBadge(tabId);
+        const response = await handleReaderRequest(
+          message,
+          projectReaderSender(sender),
+          await getInstanceUrl(),
+        );
+        sendResponse(response);
       })();
+      return true;
     }
 
-    menuSync?.show(message.feedsData);
-  }
+    if (isListFeedsMessage(message)) {
+      void storeFoundFeeds(message.feedsData);
 
-  if (isVisibilityLostMessage(message)) {
-    void forgetFoundFeeds();
-    if (sender.tab?.id !== undefined) clearTabBadge(sender.tab.id);
-    menuSync?.clear();
-  }
+      const tabId = sender.tab?.id;
+      if (tabId !== undefined)
+        void readSettings().then((settings) =>
+          setTabBadge(tabId, settings.showBadge ? message.feedsData.length : 0),
+        );
 
-  return false;
-};
+      menuSync?.show(message.feedsData);
+    }
 
-chrome.runtime.onMessage.addListener(messageHandler);
+    if (isVisibilityLostMessage(message)) {
+      void forgetFoundFeeds();
+      if (sender.tab?.id !== undefined) clearTabBadge(sender.tab.id);
+      menuSync?.clear();
+    }
+
+    return false;
+  },
+);
 
 chrome.action.onClicked.addListener(() => {
   void openTarget("dashboard");

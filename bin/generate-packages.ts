@@ -1,23 +1,22 @@
-import { copyFile, mkdir, rm, writeFile } from "node:fs/promises";
+import { copyFile, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import manifestTemplate from "../src/extension/manifest.json";
 
 type ExtensionManifest = typeof manifestTemplate;
 type BrowserTarget = "chromium" | "firefox";
 type ProjectionOptions = {
-  chromiumUpdateUrl?: string;
-  firefoxUpdateUrl?: string;
-  version?: string;
+  chromiumUpdateUrl?: string | undefined;
+  firefoxUpdateUrl?: string | undefined;
+  version?: string | undefined;
 };
 
 const root = path.resolve(import.meta.dir, "..");
 const extensionSource = path.join(root, "src/extension");
 const iconSource = path.join(root, "src/spa/assets");
 const runtimePages = ["popup.html"];
-const extensionDirectory = path.join(root, "ext");
 const targetDirectories: Record<BrowserTarget, string> = {
-  chromium: path.join(extensionDirectory, "build-ch"),
-  firefox: path.join(extensionDirectory, "build-ff"),
+  chromium: path.join(root, "ext/build-ch"),
+  firefox: path.join(root, "ext/build-ff"),
 };
 
 const portableExtensionVersion = /^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$/;
@@ -33,13 +32,9 @@ function extensionVersion(value: string): string {
 }
 
 function updateUrl(value: string): string {
-  let parsed: URL;
-  try {
-    parsed = new URL(value);
-  } catch (error) {
-    throw new Error("Invalid update URL", { cause: error });
-  }
+  const parsed = URL.parse(value);
   if (
+    !parsed ||
     parsed.protocol !== "https:" ||
     parsed.username ||
     parsed.password ||
@@ -55,9 +50,8 @@ export function projectExtensionManifest(
   target: BrowserTarget,
   options: ProjectionOptions = {},
 ) {
-  const manifest = structuredClone(template);
-  const version = extensionVersion(options.version ?? manifest.version);
-  const { background, browser_specific_settings, ...shared } = manifest;
+  const version = extensionVersion(options.version ?? template.version);
+  const { background, browser_specific_settings, ...shared } = template;
 
   if (target === "chromium") {
     const { scripts: _scripts, ...chromiumBackground } = background;
@@ -111,11 +105,15 @@ export async function packagedFiles(manifest: ExtensionManifest) {
       .transform(html);
   }
   return {
+    copied: [
+      ...Object.values(manifest.icons).map((icon) =>
+        path.join(iconSource, icon),
+      ),
+      ...Array.from(staticFiles, (file) => path.join(extensionSource, file)),
+    ],
     entrypoints: Array.from(scripts, (script) =>
       path.join(extensionSource, script.replace(/\.js$/, ".ts")),
     ),
-    icons: Object.values(manifest.icons),
-    staticFiles: [...staticFiles],
   };
 }
 
@@ -135,14 +133,8 @@ async function buildTarget(
     throw new AggregateError(result.logs, "Extension bundle failed");
   }
 
-  for (const name of files.icons) {
-    await copyFile(path.join(iconSource, name), path.join(directory, name));
-  }
-  for (const name of files.staticFiles) {
-    await copyFile(
-      path.join(extensionSource, name),
-      path.join(directory, name),
-    );
+  for (const source of files.copied) {
+    await copyFile(source, path.join(directory, path.basename(source)));
   }
   await writeFile(
     path.join(directory, "manifest.json"),
@@ -150,26 +142,14 @@ async function buildTarget(
   );
 }
 
-export async function main(
-  options: ProjectionOptions = {
-    ...(process.env["CHROMIUM_UPDATE_URL"]
-      ? { chromiumUpdateUrl: process.env["CHROMIUM_UPDATE_URL"] }
-      : {}),
-    ...(process.env["FIREFOX_UPDATE_URL"]
-      ? { firefoxUpdateUrl: process.env["FIREFOX_UPDATE_URL"] }
-      : {}),
-    ...(process.env["EXTENSION_VERSION"]
-      ? { version: process.env["EXTENSION_VERSION"] }
-      : {}),
-  },
-): Promise<void> {
-  await mkdir(extensionDirectory, { recursive: true });
+if (import.meta.main) {
+  const options = {
+    chromiumUpdateUrl: process.env["CHROMIUM_UPDATE_URL"],
+    firefoxUpdateUrl: process.env["FIREFOX_UPDATE_URL"],
+    version: process.env["EXTENSION_VERSION"] || undefined,
+  };
   await Promise.all([
     buildTarget("chromium", options),
     buildTarget("firefox", options),
   ]);
-}
-
-if (import.meta.main) {
-  await main();
 }

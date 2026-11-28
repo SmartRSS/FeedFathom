@@ -3,10 +3,6 @@ import { definePlugin, defineRule } from "@oxlint/plugins";
 
 const schemaCompileModuleScope = defineRule({
   meta: {
-    docs: {
-      description:
-        "Require `Schema.Compile()` at module scope so the validator is compiled once, not per call.",
-    },
     messages: {
       nested:
         "`Schema.Compile()` must be called at module scope -- inside a function it recompiles the validator on every call. Hoist it to a module-level `const`.",
@@ -14,40 +10,18 @@ const schemaCompileModuleScope = defineRule({
     type: "problem",
   },
   createOnce(context) {
-    let functionDepth = 0;
-    const enter = () => void (functionDepth += 1);
-    const exit = () => void (functionDepth -= 1);
-
     return {
-      before() {
-        functionDepth = 0;
-      },
-      ArrowFunctionExpression: enter,
-      "ArrowFunctionExpression:exit": exit,
-      CallExpression(node) {
-        if (functionDepth === 0) return;
-        const callee = node.callee;
-        if (callee.type !== "MemberExpression") return;
-        if (callee.object.type !== "Identifier") return;
-        if (callee.object.name !== "Schema") return;
-        if (callee.property.type !== "Identifier") return;
-        if (callee.property.name !== "Compile") return;
+      ':function CallExpression[callee.type="MemberExpression"][callee.object.type="Identifier"][callee.object.name="Schema"][callee.property.type="Identifier"][callee.property.name="Compile"]'(
+        node,
+      ) {
         context.report({ messageId: "nested", node });
       },
-      FunctionDeclaration: enter,
-      "FunctionDeclaration:exit": exit,
-      FunctionExpression: enter,
-      "FunctionExpression:exit": exit,
     };
   },
 });
 
 const awaitAsyncExpect = defineRule({
   meta: {
-    docs: {
-      description:
-        "Require `await` on `expect(...).rejects` and `expect(...).resolves`, which bun:test leaves pending otherwise.",
-    },
     messages: {
       floating:
         "Write `await expect(...).{{matcher}}...`. Without the `await` the test ends before the promise settles, so the assertion can never fail it.",
@@ -56,14 +30,9 @@ const awaitAsyncExpect = defineRule({
   },
   createOnce(context) {
     return {
-      MemberExpression(node) {
-        if (node.property.type !== "Identifier") return;
-        const matcher = node.property.name;
-        if (matcher !== "rejects" && matcher !== "resolves") return;
-        const subject = node.object;
-        if (subject.type !== "CallExpression") return;
-        if (subject.callee.type !== "Identifier") return;
-        if (subject.callee.name !== "expect") return;
+      'MemberExpression[property.type="Identifier"][property.name=/^(rejects|resolves)$/][object.type="CallExpression"][object.callee.type="Identifier"][object.callee.name="expect"]'(
+        node,
+      ) {
         let chain = node;
         while (
           (chain.parent.type === "MemberExpression" &&
@@ -74,30 +43,15 @@ const awaitAsyncExpect = defineRule({
           chain = chain.parent;
         }
         if (chain.parent.type !== "ExpressionStatement") return;
+        const matcher = node.property.name;
         context.report({ data: { matcher }, messageId: "floating", node: chain });
       },
     };
   },
 });
 
-/**
- * @param {unknown} options
- * @returns {string[]}
- */
-function readAllowList(options) {
-  if (typeof options !== "object" || options === null) return [];
-  if (!("allow" in options)) return [];
-  const { allow } = options;
-  if (!Array.isArray(allow)) return [];
-  return allow.filter((entry) => typeof entry === "string");
-}
-
 const noBarrelFile = defineRule({
   meta: {
-    docs: {
-      description:
-        "Disallow modules that exist only to re-export other modules.",
-    },
     messages: {
       barrel:
         "This module only re-exports {{count}} binding(s) from other modules. Import from the defining module instead of adding a barrel.",
@@ -105,14 +59,7 @@ const noBarrelFile = defineRule({
     schema: [
       {
         additionalProperties: false,
-        properties: {
-          allow: {
-            description:
-              "Path suffixes exempt from the rule, e.g. a schema entry point a tool requires.",
-            items: { type: "string" },
-            type: "array",
-          },
-        },
+        properties: { allow: { items: { type: "string" }, type: "array" } },
         type: "object",
       },
     ],
@@ -130,7 +77,7 @@ const noBarrelFile = defineRule({
         importedNames = new Set();
         reexported = 0;
         ownExports = 0;
-        const allow = readAllowList(context.options[0]);
+        const allow = context.options[0]?.allow ?? [];
         const path = context.filename.replaceAll("\\", "/");
         exempt = allow.some((suffix) => path.endsWith(suffix));
       },
@@ -145,12 +92,12 @@ const noBarrelFile = defineRule({
           ownExports += 1;
           return;
         }
-        for (const specifier of node.specifiers) {
-          const local = specifier.local;
-          const isReexport = node.source
-            ? true
-            : local.type === "Identifier" && importedNames.has(local.name);
-          if (isReexport) reexported += 1;
+        for (const { local } of node.specifiers) {
+          if (
+            node.source ||
+            (local.type === "Identifier" && importedNames.has(local.name))
+          )
+            reexported += 1;
           else ownExports += 1;
         }
       },
@@ -172,25 +119,6 @@ const noBarrelFile = defineRule({
 });
 
 /**
- * @param {unknown} options
- * @returns {Record<string, string[]>}
- */
-function readFeatureDag(options) {
-  if (typeof options !== "object" || options === null) return {};
-  if (!("features" in options)) return {};
-  const { features } = options;
-  if (typeof features !== "object" || features === null) return {};
-  /** @type {Record<string, string[]>} */
-  const dag = {};
-  for (const [name, edges] of Object.entries(features)) {
-    dag[name] = Array.isArray(edges)
-      ? edges.filter((edge) => typeof edge === "string")
-      : [];
-  }
-  return dag;
-}
-
-/**
  * @param {string} filename
  * @returns {string}
  */
@@ -207,32 +135,16 @@ function repoRelative(filename) {
  */
 function layerOf(path) {
   if (!path.startsWith("src/")) return null;
-  const segments = path.split("/");
-  if (segments.length === 2) return { kind: "root", name: "" };
-  const group = segments[1] ?? "";
+  const [, group = "", name] = path.split("/");
+  if (name === undefined) return { kind: "root", name: "" };
   if (group === "shared" || group === "platform") {
     return { kind: group, name: "" };
   }
-  if (group === "features") return { kind: "feature", name: segments[2] ?? "" };
+  if (group === "features") return { kind: "feature", name };
   if (group === "spa" || group === "extension") {
     return { kind: "client", name: group };
   }
   return null;
-}
-
-/**
- * @param {string} from
- * @param {string} specifier
- * @returns {string}
- */
-function resolveRelative(from, specifier) {
-  const segments = from.split("/").slice(0, -1);
-  for (const part of specifier.split("/")) {
-    if (part === "" || part === ".") continue;
-    if (part === "..") segments.pop();
-    else segments.push(part);
-  }
-  return segments.join("/");
 }
 
 /**
@@ -260,7 +172,14 @@ function targetOf(from, specifier) {
       return root + specifier.slice(prefix.length);
     }
   }
-  return specifier.startsWith(".") ? resolveRelative(from, specifier) : null;
+  if (!specifier.startsWith(".")) return null;
+  const segments = from.split("/").slice(0, -1);
+  for (const part of specifier.split("/")) {
+    if (part === "" || part === ".") continue;
+    if (part === "..") segments.pop();
+    else segments.push(part);
+  }
+  return segments.join("/");
 }
 
 /**
@@ -270,29 +189,11 @@ function targetOf(from, specifier) {
  * @returns {boolean}
  */
 function allows(from, to, dag) {
-  switch (from.kind) {
-    case "root": {
-      return true;
-    }
-    case "shared": {
-      return to.kind === "shared";
-    }
-    case "platform": {
-      return to.kind === "shared" || to.kind === "platform";
-    }
-    case "feature": {
-      if (to.kind === "shared" || to.kind === "platform") return true;
-      if (to.kind !== "feature") return false;
-      if (to.name === from.name) return true;
-      return (dag[from.name] ?? []).includes(to.name);
-    }
-    case "client": {
-      return to.kind === "shared" || (to.kind === "client" && to.name === from.name);
-    }
-    default: {
-      return false;
-    }
-  }
+  if (from.kind === "root" || to.kind === "shared") return true;
+  if (to.kind === from.kind && to.name === from.name) return true;
+  if (from.kind !== "feature") return false;
+  if (to.kind === "platform") return true;
+  return to.kind === "feature" && (dag[from.name] ?? []).includes(to.name);
 }
 
 /**
@@ -308,10 +209,6 @@ function describeLayer(layer) {
 
 const layerBoundaries = defineRule({
   meta: {
-    docs: {
-      description:
-        "Require imports to follow the declared layer direction and feature DAG.",
-    },
     messages: {
       forbidden:
         "{{from}} may not import {{to}}. See CONTEXT.md for the layer direction; if this edge is legitimate, declare it in the feedfathom/layer-boundaries options.",
@@ -322,8 +219,6 @@ const layerBoundaries = defineRule({
         properties: {
           features: {
             additionalProperties: { items: { type: "string" }, type: "array" },
-            description:
-              "The declared feature-to-feature edges, as feature name -> features it may import. Must stay acyclic.",
             type: "object",
           },
         },
@@ -333,8 +228,6 @@ const layerBoundaries = defineRule({
     type: "problem",
   },
   createOnce(context) {
-    /** @type {Record<string, string[]>} */
-    let dag = {};
     let path = "";
     /** @type {{ kind: string, name: string } | null} */
     let from = null;
@@ -349,6 +242,7 @@ const layerBoundaries = defineRule({
       const target = targetOf(path, specifier);
       if (target === null) return;
       const to = layerOf(target);
+      const dag = context.options[0]?.features ?? {};
       if (!to || allows(from, to, dag)) return;
       context.report({
         data: { from: describeLayer(from), to: describeLayer(to) },
@@ -359,7 +253,6 @@ const layerBoundaries = defineRule({
 
     return {
       before() {
-        dag = readFeatureDag(context.options[0]);
         path = repoRelative(context.filename);
         from = path.endsWith(".test.ts") ? null : layerOf(path);
       },
@@ -379,22 +272,6 @@ const directivePatterns = [
 ];
 
 /**
- * @param {string} value
- * @returns {boolean}
- */
-function isTypeOnlyJSDoc(value) {
-  if (!value.startsWith("*")) return false;
-  const lines = value
-    .split("\n")
-    .map((line) => line.replace(/^\s*\*+/, "").trim())
-    .filter((line) => line !== "" && line !== "/");
-  if (lines.length === 0) return false;
-  return lines.every((line) =>
-    /^@(?:type|param|returns|typedef|template)\b/.test(line),
-  );
-}
-
-/**
  * @param {{ type: string, value: string }} comment
  * @returns {boolean}
  */
@@ -403,32 +280,21 @@ function isDirective(comment) {
   if (directivePatterns.some((pattern) => pattern.test(comment.value))) {
     return true;
   }
-  return comment.type === "Block" && isTypeOnlyJSDoc(comment.value);
-}
-
-/**
- * @param {unknown} options
- * @returns {Record<string, number>}
- */
-function readBudget(options) {
-  if (typeof options !== "object" || options === null) return {};
-  if (!("budget" in options)) return {};
-  const { budget } = options;
-  if (typeof budget !== "object" || budget === null) return {};
-  /** @type {Record<string, number>} */
-  const result = {};
-  for (const [path, count] of Object.entries(budget)) {
-    if (typeof count === "number") result[path] = count;
-  }
-  return result;
+  if (comment.type !== "Block" || !comment.value.startsWith("*")) return false;
+  const lines = comment.value
+    .split("\n")
+    .map((line) => line.replace(/^\s*\*+/, "").trim())
+    .filter((line) => line !== "" && line !== "/");
+  return (
+    lines.length > 0 &&
+    lines.every((line) =>
+      /^@(?:type|param|returns|typedef|template)\b/.test(line),
+    )
+  );
 }
 
 const noComments = defineRule({
   meta: {
-    docs: {
-      description:
-        "Disallow prose comments. Record decisions in docs/adr/ instead; lint directives stay allowed.",
-    },
     messages: {
       comment:
         "Comments are banned. Delete it if the code already says it; move a decision into docs/adr/; file an issue for a workaround. See docs/adr/0023-no-comments-in-source.md.",
@@ -443,8 +309,6 @@ const noComments = defineRule({
         properties: {
           budget: {
             additionalProperties: { minimum: 0, type: "integer" },
-            description:
-              "Path suffix -> number of pre-existing comments the file may keep. Only ever lower these.",
             type: "object",
           },
         },
@@ -457,11 +321,11 @@ const noComments = defineRule({
     return {
       "Program:exit"(node) {
         const path = context.filename.replaceAll("\\", "/");
-        const budgets = readBudget(context.options[0]);
+        const budgets = context.options[0]?.budget ?? {};
         const key = Object.keys(budgets).find((suffix) =>
           path.endsWith(suffix),
         );
-        const budget = key === undefined ? 0 : (budgets[key] ?? 0);
+        const budget = key === undefined ? 0 : budgets[key];
         const comments = context.sourceCode
           .getAllComments()
           .filter((comment) => !isDirective(comment));

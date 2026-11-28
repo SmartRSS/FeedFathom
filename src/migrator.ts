@@ -92,26 +92,15 @@ async function prebuildIndexesConcurrently(
 
     // eslint-disable-next-line no-await-in-loop -- Concurrent index maintenance must run sequentially on the reserved session.
     const [state] = await client<{ exists: boolean; valid: boolean }[]>`SELECT
-        EXISTS (
-          SELECT 1
-          FROM pg_class AS index_class
-          INNER JOIN pg_namespace AS namespace
-            ON namespace.oid = index_class.relnamespace
-          WHERE namespace.nspname = 'public'
-            AND index_class.relname = ${index.name}
-            AND index_class.relkind = 'i'
-        ) AS "exists",
-        EXISTS (
-          SELECT 1
-          FROM pg_class AS index_class
-          INNER JOIN pg_namespace AS namespace
-            ON namespace.oid = index_class.relnamespace
-          INNER JOIN pg_index ON pg_index.indexrelid = index_class.oid
-          WHERE namespace.nspname = 'public'
-            AND index_class.relname = ${index.name}
-            AND index_class.relkind = 'i'
-            AND pg_index.indisvalid
-        ) AS "valid"`;
+        COUNT(*) > 0 AS "exists",
+        COALESCE(BOOL_OR(pg_index.indisvalid), false) AS "valid"
+      FROM pg_class AS index_class
+      INNER JOIN pg_namespace AS namespace
+        ON namespace.oid = index_class.relnamespace
+      LEFT JOIN pg_index ON pg_index.indexrelid = index_class.oid
+      WHERE namespace.nspname = 'public'
+        AND index_class.relname = ${index.name}
+        AND index_class.relkind = 'i'`;
 
     if (state?.exists && !state.valid) {
       // eslint-disable-next-line no-await-in-loop -- PostgreSQL forbids concurrent index maintenance in a transaction.

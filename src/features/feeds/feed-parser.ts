@@ -1,5 +1,3 @@
-import { Type } from "typebox";
-import Schema from "typebox/schema";
 import type {
   FetchTrigger,
   WebSubStatus,
@@ -30,37 +28,51 @@ import type { ArticleImporter } from "#features/feeds/article-import.ts";
 import { decodeXml } from "#shared/util/decode-body.ts";
 import { httpStatusFailure } from "#shared/util/fetch-failure.ts";
 
-const jsonHubsPattern = /"hubs"\s*:/u;
-const jsonFeedHubsCheck = Schema.Compile(
-  Type.Object(
-    {
-      hubs: Type.Array(
-        Type.Object(
-          {
-            type: Type.Optional(Type.Unknown()),
-            url: Type.Optional(Type.Unknown()),
-          },
-          { additionalProperties: true },
-        ),
-      ),
-    },
-    { additionalProperties: true },
-  ),
-);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function extractJsonFeedHubUrl(text: string): string | undefined {
-  if (!jsonHubsPattern.test(text)) return undefined;
+  if (!/"hubs"\s*:/u.test(text)) return undefined;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!jsonFeedHubsCheck.Check(parsed)) return undefined;
-    for (const hub of parsed.hubs) {
-      if (hub.type === "WebSub" && typeof hub.url === "string") {
-        return hub.url;
-      }
+    const hubs = isRecord(parsed) ? parsed["hubs"] : undefined;
+    if (!Array.isArray(hubs) || !hubs.every(isRecord)) return undefined;
+    for (const hub of hubs) {
+      const url = hub["url"];
+      if (hub["type"] === "WebSub" && typeof url === "string") return url;
     }
   } catch {}
   return undefined;
 }
+
+const parseFetched = async (
+  {
+    data,
+    finalUrl,
+    headers,
+  }: { data: ArrayBuffer; finalUrl: string; headers: Headers },
+  websub: boolean,
+) => {
+  const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
+    data,
+    headers.get("content-type"),
+    finalUrl,
+    { collectLinks: websub },
+  );
+  return {
+    feed,
+    websub: websub
+      ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
+      : undefined,
+  };
+};
+
+type FetchOptions = {
+  priority: Priority;
+  signal?: AbortSignal | undefined;
+  skipCache?: boolean | undefined;
+  subscribers?: number | undefined;
+};
 
 const sha256Hex = (data: ArrayBuffer): string =>
   new Bun.CryptoHasher("sha256").update(data).digest("hex");
@@ -98,13 +110,13 @@ export class FeedParser {
   }) {
     try {
       const wantsWebSub = this.webSubSubscriber.wants(source.websubStatus);
-      const { cached, data, finalUrl, freshUntil, headers } =
-        await this.fetchFeed(source.url, {
-          priority: "background",
-          skipCache: source.skipCache,
-          subscribers: source.subscriberCount,
-        });
-      const bodyHash = sha256Hex(data);
+      const fetched = await this.fetchFeed(source.url, {
+        priority: "background",
+        skipCache: source.skipCache,
+        subscribers: source.subscriberCount,
+      });
+      const { cached, finalUrl, freshUntil, headers } = fetched;
+      const bodyHash = sha256Hex(fetched.data);
 
       const canSkipWebSub =
         !wantsWebSub ||
@@ -130,16 +142,7 @@ export class FeedParser {
         return;
       }
 
-      const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
-        data,
-        headers.get("content-type"),
-        finalUrl,
-        { collectLinks: wantsWebSub },
-      );
-      const websub = wantsWebSub
-        ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
-        : undefined;
-
+      const { feed, websub } = await parseFetched(fetched, wantsWebSub);
       if (websub) await this.webSubSubscriber.subscribe(source.id, websub);
 
       const changed = await this.articleImporter.recordFetch(
@@ -156,9 +159,7 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpDeferredError) {
-        throw error_;
-      }
+      if (error_ instanceof HttpDeferredError) throw error_;
       console.error(`parseSource failed for ${source.url}`, error_);
 
       const message = error_ instanceof Error ? error_.message : String(error_);
@@ -213,22 +214,18 @@ export class FeedParser {
       skipCache = false,
       subscribers,
       websub = true,
-    }: {
+    }: Partial<FetchOptions> & {
       metadataOnly?: boolean;
-      priority?: Priority;
-      signal?: AbortSignal | undefined;
-      skipCache?: boolean | undefined;
-      subscribers?: number | undefined;
       websub?: boolean;
     } = {},
   ) {
-    const { cached, data, finalUrl, freshUntil, headers } =
-      await this.fetchFeed(originalUrl, {
-        priority,
-        signal,
-        skipCache,
-        subscribers,
-      });
+    const fetched = await this.fetchFeed(originalUrl, {
+      priority,
+      signal,
+      skipCache,
+      subscribers,
+    });
+    const { cached, data, finalUrl, freshUntil, headers } = fetched;
     if (metadataOnly) {
       const contentType = headers.get("content-type");
       const text = decodeXml(new Uint8Array(data), contentType);
@@ -236,7 +233,7 @@ export class FeedParser {
         feedFormat(text, contentType) === "json"
           ? extractJsonFeedHubUrl(text)
           : undefined;
-      const emptyFeed: FeedMapperInput = {
+      const feed: FeedMapperInput = {
         description: null,
         items: [],
         title: null,
@@ -244,7 +241,7 @@ export class FeedParser {
       };
       return {
         cached,
-        feed: emptyFeed,
+        feed,
         finalUrl,
         freshUntil,
         websub: websub
@@ -252,36 +249,19 @@ export class FeedParser {
           : undefined,
       };
     }
-    const { feed, linkRels, text, websubHubUrl } = await parseFeedDocument(
-      data,
-      headers.get("content-type"),
-      finalUrl,
-      { collectLinks: websub },
-    );
+    const parsed = await parseFetched(fetched, websub);
     return {
       cached,
-      feed,
+      feed: parsed.feed,
       finalUrl,
       freshUntil,
-      websub: websub
-        ? discoverWebSub(headers, linkRels ?? text, finalUrl, websubHubUrl)
-        : undefined,
+      websub: parsed.websub,
     };
   }
 
   private async fetchFeed(
     originalUrl: string,
-    {
-      priority,
-      signal,
-      skipCache = false,
-      subscribers,
-    }: {
-      priority: Priority;
-      signal?: AbortSignal | undefined;
-      skipCache?: boolean | undefined;
-      subscribers?: number | undefined;
-    },
+    { priority, signal, skipCache = false, subscribers }: FetchOptions,
   ) {
     const fetchedUrl = await this.redirectMap.resolveUrl(originalUrl);
     const response = await this.httpClient.get(fetchedUrl, {
@@ -290,9 +270,8 @@ export class FeedParser {
       skipCache,
       ...(subscribers === undefined ? {} : { subscribers }),
     });
-    if (response.status !== 200) {
+    if (response.status !== 200)
       throw new Error(httpStatusFailure(fetchedUrl, response.status));
-    }
     const finalUrl = response.url;
     const rememberRedirect = response.redirectedPermanently
       ? (from: string, to: string) =>

@@ -26,30 +26,21 @@ export class RedirectMap {
   constructor(private readonly redis: RedirectRedis) {}
 
   async setRedirect(oldUrl: string, newUrl: string): Promise<void> {
-    const key = `${this.redisKeyPrefix}${this.normalizeUrl(oldUrl)}`;
-    await this.redis.set(key, newUrl, "PX", this.ttl);
+    await this.redis.set(this.key(oldUrl), newUrl, "PX", this.ttl);
     console.log(`Redirect map: ${oldUrl} -> ${newUrl}`);
   }
 
   async resolveUrl(url: string): Promise<string> {
-    return (
-      (await this.redis.get(
-        `${this.redisKeyPrefix}${this.normalizeUrl(url)}`,
-      )) ?? url
-    );
+    return (await this.redis.get(this.key(url))) ?? url;
   }
 
   async removeRedirect(url: string): Promise<void> {
-    await this.redis.del(`${this.redisKeyPrefix}${this.normalizeUrl(url)}`);
+    await this.redis.del(this.key(url));
   }
 
-  private normalizeUrl(url: string): string {
-    try {
-      const urlObj = new URL(url);
-      return urlObj.href.replace(/\/$/, "");
-    } catch {
-      return url;
-    }
+  private key(url: string): string {
+    const normalized = URL.parse(url)?.href.replace(/\/$/, "") ?? url;
+    return this.redisKeyPrefix + normalized;
   }
 
   async getAllRedirects(): Promise<Record<string, string>> {

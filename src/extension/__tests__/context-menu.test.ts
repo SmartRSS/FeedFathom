@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { contextMenuOperations } from "../context-menu.ts";
+import { contextMenuOperations } from "../menu-sync.ts";
 
 class ContextMenusFake {
   readonly callbacks: Array<() => void> = [];

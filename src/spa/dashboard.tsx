@@ -4,9 +4,12 @@ import {
   createProjection,
   createSignal,
   flush,
+  For,
+  Match,
   onCleanup,
   onSettled,
   Show,
+  Switch,
   untrack,
   type Accessor,
 } from "solid-js";
@@ -51,6 +54,7 @@ import {
   snoozeUntilIso,
   totalUnread,
   treeNodeKey,
+  treeTabStopKey,
   withDecrementedUnread,
   withTodayNode,
   withUnreadCounts,
@@ -72,18 +76,27 @@ import {
   soleSelectedIndex,
   transitionArticleSelection,
 } from "./article-selection.ts";
-import { ArticleList, type ArticleFilter } from "./article-list.ts";
-import { readerHidden, type DashboardPane } from "./panes.ts";
-import type { Route } from "./routes.ts";
+import {
+  ArticleList,
+  emptyListState,
+  isArticleFilter,
+  type ArticleFilter,
+  type EmptyListState,
+} from "./article-list.ts";
+import { readerHidden } from "./panes.ts";
 import { api, failureDetails, messageOf, requestSession } from "./api.ts";
-import { FailureDetails, type RetryState } from "./failure-details.tsx";
+import {
+  FailingFeedPanel,
+  FailureDetails,
+  type RetryState,
+} from "./failure-details.tsx";
 import { deleteTrace } from "./delete-trace.ts";
 import {
   deleteTraceHeader,
   unreadCountsHeader,
 } from "#shared/contracts/headers.ts";
 import { createExtensionReaderBridge } from "./extension-reader.ts";
-import { ReaderState } from "./reader-content.ts";
+import { displayModes, ReaderState } from "./reader-content.ts";
 import { FeedDiscovery } from "./feed-discovery.tsx";
 import {
   articleSearchBox,
@@ -104,14 +117,91 @@ import {
   isDialogOpen,
   promptDialog,
 } from "./dialog.tsx";
-import { isTextEntry, mapArticleKey } from "./keyboard-shortcuts.ts";
+import {
+  isTextEntry,
+  mapArticleKey,
+  type ArticleCommand,
+} from "./keyboard-shortcuts.ts";
 import { ArticleFetches } from "./reading-prefetch.ts";
 import { showUnreadTotal } from "./news-signal.ts";
 import { createNewArticleSignal } from "./new-article-signal.ts";
 import { createOfflineSync } from "./offline-sync.ts";
-import { SourcesPane, type FeedsFailure } from "./sources-pane.tsx";
-import { ArticlesPane } from "./articles-pane.tsx";
-import { ReaderPane } from "./reader-pane.tsx";
+import { classifyFetchFailure } from "#shared/util/fetch-failure.ts";
+import { ArticleMarkup } from "./article-markup.tsx";
+import { generateBoundaryDates, getDateGroup } from "./date-group.ts";
+import { Enclosures } from "./enclosures.tsx";
+import { formatDate, formatDay, formatRowDate } from "./format-date.ts";
+import {
+  AppLink,
+  BackButton,
+  OptionsButton,
+  ToolbarButton,
+} from "./page-toolbar.tsx";
+import { ReaderHeader } from "./reader-header.tsx";
+import {
+  closeDiscovery,
+  discovery,
+  focusPane,
+  handleUnauthorized,
+  navigate,
+  openDiscovery,
+  pane,
+  route,
+  whenPaneShown,
+} from "./shell.ts";
+import { ForEachNode, TreeItem, type TreeRows } from "./tree-item.tsx";
+import addFolderRaw from "./assets/icons/Document/folder-add-fill.svg?raw";
+import addRaw from "./assets/icons/System/add-box-fill.svg?raw";
+import checkCircleRaw from "./assets/icons/System/check-circle-fill.svg?raw";
+import dotCircleRaw from "./assets/icons/System/dot-circle-fill.svg?raw";
+import editRaw from "./assets/icons/System/pencil-fill.svg?raw";
+import refreshRaw from "./assets/icons/System/refresh-fill.svg?raw";
+import removeRaw from "./assets/icons/System/delete-bin-7-fill.svg?raw";
+import selectAllRaw from "./assets/icons/System/list-check-fill.svg?raw";
+import shareRaw from "./assets/icons/System/share-fill.svg?raw";
+
+const TREE_SKELETON_NAMES = [
+  "Example Feed Name",
+  "A Longer Podcast Title",
+  "Short Blog",
+  "Weekly Newsletter Digest",
+];
+
+const ARTICLE_SKELETON_TITLES = [
+  "An Example Article Headline Goes Here",
+  "Shorter Headline",
+  "A Somewhat Longer Article Title About Something",
+  "Another Example Headline",
+];
+
+const READER_SKELETON_PARAGRAPHS = [
+  "Lorem ipsum dolor sit amet consectetur adipiscing elit sed do eiusmod",
+  "Tempor incididunt ut labore et dolore magna aliqua ut enim ad minim",
+  "Veniam quis nostrud exercitation ullamco laboris nisi ut aliquip",
+  "Ex ea commodo consequat duis aute irure dolor",
+  "In reprehenderit in voluptate velit esse cillum dolore eu fugiat",
+  "Nulla pariatur excepteur sint occaecat",
+];
+
+const dayMs = 24 * 60 * 60 * 1000;
+
+const emptyMessages: Partial<Record<EmptyListState, string>> = {
+  caughtUp: "All caught up.",
+  feedsFailed: "Nothing to list until the feeds load.",
+  noMatches: "No articles match that.",
+  pickFeed: "Select a feed to read.",
+};
+
+const keyList = (key: string | undefined) => (key === undefined ? [] : [key]);
+
+function createFlags(active: Accessor<readonly (number | string)[]>) {
+  const flags = createProjection<Record<string, boolean>>((draft) => {
+    const next = new Set(active().map(String));
+    for (const key of Object.keys(draft)) if (!next.has(key)) delete draft[key];
+    for (const key of next) draft[key] = true;
+  }, {});
+  return (key: number | string) => flags[String(key)] === true;
+}
 
 async function cachedTree(): Promise<TreeNode[] | undefined> {
   if (!navigator.serviceWorker?.controller) return undefined;
@@ -155,42 +245,25 @@ const sessionRetryMaxMs = 60_000;
 const articlesNoun = (count: number) =>
   count === 1 ? "Article" : `${count} articles`;
 
-function createRowFlags(indexes: Accessor<ReadonlySet<number>>) {
-  const flags = createProjection<Record<number, boolean>>((draft) => {
-    const next = indexes();
-    for (const key of Object.keys(draft))
-      if (!next.has(Number(key))) delete draft[Number(key)];
-    for (const index of next) draft[index] = true;
-  }, {});
-  return (index: number) => flags[index] === true;
-}
-
-export function Dashboard(props: {
-  backPane(): void;
-  closeDiscovery(): Promise<void>;
-  discovery(): boolean;
-  focusPane(next: DashboardPane): void;
-  handleUnauthorized(cause: unknown): boolean;
-  navigate(to: string): void;
-  openDiscovery(): void;
-  pane(): DashboardPane;
-  preview?: Extract<Route, { name: "preview" }> | undefined;
-  whenPaneShown(run: () => void): void;
-}) {
+export function Dashboard() {
+  const preview = createMemo(() => {
+    const current = route();
+    return current.name === "preview" ? current : undefined;
+  });
   let disposed = false;
   let sourcesPaneElement: HTMLElement | undefined;
   let addSourceButton: HTMLButtonElement | undefined;
   let propertiesButton: HTMLButtonElement | undefined;
-  let articleListElement: HTMLElement | undefined;
+  let articleListElement: HTMLDivElement | undefined;
   let readerPaneElement: HTMLElement | undefined;
-  let readerElement: HTMLElement | undefined;
+  let readerElement: HTMLDivElement | undefined;
 
   const [problem, setProblem] = createSignal<{
     details?: ReturnType<typeof failureDetails>;
     message: string;
   }>();
   const reportError = (cause: unknown, fallback: string) => {
-    if (props.handleUnauthorized(cause)) return;
+    if (handleUnauthorized(cause)) return;
     setProblem({
       details: failureDetails(cause),
       message: messageOf(cause, fallback),
@@ -220,7 +293,10 @@ export function Dashboard(props: {
   const [tree, setTree] = createSignal<TreeNode[]>([]);
   const [treeFilter, setTreeFilter] = createSignal("");
   const [treeLoading, setTreeLoading] = createSignal(true);
-  const [treeFailed, setTreeFailed] = createSignal<FeedsFailure>();
+  const [treeFailed, setTreeFailed] = createSignal<{
+    details: ReturnType<typeof failureDetails>;
+    message: string;
+  }>();
   const [authenticated, setAuthenticated] = createSignal(false);
   const [selectedNode, setSelectedNode] = createSignal<ListNode>();
   const visibleTree = createMemo(() =>
@@ -232,6 +308,7 @@ export function Dashboard(props: {
   };
   const feedsUnavailable = () => Boolean(treeFailed()) && !tree().length;
   const feedsPending = () => treeLoading() && !tree().length;
+  const feedsMissing = () => feedsPending() || feedsUnavailable();
   const sourceNames = createMemo(() => {
     const names = new Map<string, string>();
     const stack: TreeNode[] = [...tree()];
@@ -243,8 +320,6 @@ export function Dashboard(props: {
     }
     return names;
   });
-  const feedName = (article: { sourceId: number }) =>
-    sourceNames().get(String(article.sourceId));
 
   const [searchTerms, setSearchTerms] = createSignal("");
   const [activeSearch, setActiveSearch] = createSignal("");
@@ -281,8 +356,8 @@ export function Dashboard(props: {
   const [selectedIndexes, setSelectedIndexes] = createSignal(new Set<number>());
   const [focusedIndex, setFocusedIndex] = createSignal(0);
   const [selectionAnchor, setSelectionAnchor] = createSignal<number>();
-  const isFocused = createRowFlags(() => new Set([focusedIndex()]));
-  const isSelected = createRowFlags(selectedIndexes);
+  const isFocused = createFlags(() => [focusedIndex()]);
+  const isSelected = createFlags(() => [...selectedIndexes()]);
   const selected = () => {
     const index = soleSelectedIndex(selectedIndexes());
     return index === undefined ? undefined : list.rows()[index];
@@ -313,6 +388,10 @@ export function Dashboard(props: {
       session: sessionStorage,
     }),
   );
+  const selectedRows = () => {
+    const rows = list.rows();
+    return [...selectedIndexes()].flatMap((index) => rows[index] ?? []);
+  };
   const listState = () => {
     const rows = list.rows();
     const idAt = (index: number | undefined) =>
@@ -322,7 +401,7 @@ export function Dashboard(props: {
       focusedId: idAt(focusedIndex()),
       loadedCount: rows.length,
       search: activeSearch() || undefined,
-      selectedIds: [...selectedIndexes()].flatMap((index) => idAt(index) ?? []),
+      selectedIds: selectedRows().map((article) => article.id),
     };
   };
   createEffect(
@@ -369,7 +448,7 @@ export function Dashboard(props: {
     const ratio = restore.takeReaderScroll(item.article.id);
     if (ratio === undefined) return;
     queueMicrotask(() =>
-      props.whenPaneShown(() => {
+      whenPaneShown(() => {
         if (!readerElement) return;
         readerElement.scrollTop = ratioToScrollTop(
           ratio,
@@ -397,12 +476,12 @@ export function Dashboard(props: {
     hidden: () => document.hidden,
     listening: () => authenticated() && backgroundPoll.get(),
     loadTree,
-    onPollFailure: (cause) => props.handleUnauthorized(cause),
+    onPollFailure: handleUnauthorized,
     onSourceEvent: (event) => refreshWaiter.notify(event.sourceId),
   });
   createOfflineSync(tree, authenticated);
 
-  const showDiscovery = () => props.preview !== undefined || props.discovery();
+  const showDiscovery = () => preview() !== undefined || discovery();
   const [discoveryFolder, setDiscoveryFolder] = createSignal<string>();
   const [editingSource, setEditingSource] =
     createSignal<Extract<TreeNode, { type: "source" }>>();
@@ -507,7 +586,7 @@ export function Dashboard(props: {
   async function boot() {
     void reader.probe();
     const snapshot = restore.store.takeSnapshot();
-    const restored = props.preview ? undefined : snapshot;
+    const restored = preview() ? undefined : snapshot;
     if (restored) restore.begin();
     try {
       const unloaded = tree();
@@ -529,7 +608,7 @@ export function Dashboard(props: {
       if (restored && restore.restoring()) await restoreFrom(restored);
       newArticles.start(nextTree);
     } catch (cause) {
-      if (disposed || props.handleUnauthorized(cause)) return;
+      if (disposed || handleUnauthorized(cause)) return;
       restore.cancel();
       setTreeFailed({
         details: failureDetails(cause),
@@ -625,7 +704,7 @@ export function Dashboard(props: {
       const opened = index === undefined ? undefined : rows[index];
       if (opened) {
         restore.resumeReaderAt(opened.id);
-        props.focusPane("reader");
+        focusPane("reader");
       }
       queueMicrotask(() =>
         requestAnimationFrame(() => {
@@ -650,7 +729,7 @@ export function Dashboard(props: {
 
   async function select(node: ListNode, snapshot?: AppSnapshot) {
     if (!snapshot) restore.cancel();
-    props.focusPane("articles");
+    focusPane("articles");
     setSearchTerms("");
     setActiveSearch("");
     setSelectedNode(node);
@@ -678,7 +757,7 @@ export function Dashboard(props: {
       flush();
     }
     setActiveSearch(query);
-    props.focusPane("articles");
+    focusPane("articles");
     clearProblem();
     await showList(searchScope(query), snapshot);
   }
@@ -689,22 +768,22 @@ export function Dashboard(props: {
     if (node) await select(node);
     else list.clear();
   }
+  async function reloadList() {
+    const search = activeSearch();
+    const node = selectedNode();
+    if (search) await runSearch(search);
+    else if (node) await select(node);
+  }
   function changeArticleFilter(next: ArticleFilter) {
     if (next === articleFilter()) return;
     setArticleFilter(next);
     flush();
-    const search = activeSearch();
-    const node = selectedNode();
-    if (search) void runSearch(search);
-    else if (node) void select(node);
+    void reloadList();
   }
   async function refreshCurrentView() {
     try {
       await newArticles.refresh();
-      const search = activeSearch();
-      const node = selectedNode();
-      if (search) await runSearch(search);
-      else if (node) await select(node);
+      await reloadList();
     } catch (cause) {
       reportError(cause, "Could not refresh articles");
     }
@@ -738,15 +817,11 @@ export function Dashboard(props: {
     queueMicrotask(() => focusArticleAt(next ?? 0));
   }
   const allSelectedRead = () => {
-    const rows = list.rows();
-    const chosen = [...selectedIndexes()].flatMap((index) => rows[index] ?? []);
+    const chosen = selectedRows();
     return chosen.length > 0 && chosen.every((article) => article.read);
   };
   function setSelectedRead(read: boolean) {
-    const rows = list.rows();
-    const ids = [...selectedIndexes()].flatMap(
-      (index) => rows[index]?.id ?? [],
-    );
+    const ids = selectedRows().map((article) => article.id);
     if (!ids.length) return;
     clearProblem();
     void markArticlesRead(
@@ -873,7 +948,7 @@ export function Dashboard(props: {
 
   function focusArticleAt(index: number, options?: { scroll?: boolean }) {
     setFocusedIndex(index);
-    props.whenPaneShown(() => {
+    whenPaneShown(() => {
       const row = articleListElement?.querySelector<HTMLElement>(
         `[data-index="${index}"]`,
       );
@@ -920,78 +995,51 @@ export function Dashboard(props: {
     }
   }
   function showReaderPane() {
-    props.focusPane("reader");
-    props.whenPaneShown(() =>
-      readerPaneElement?.focus({ preventScroll: true }),
-    );
+    focusPane("reader");
+    whenPaneShown(() => readerPaneElement?.focus({ preventScroll: true }));
   }
   function backToList() {
-    props.focusPane("articles");
+    focusPane("articles");
     focusArticleAt(focusedIndex());
+  }
+  function readAtCursor() {
+    if (!list.rows()[focusedIndex()]) return;
+    selectArticle(focusedIndex());
+    showReaderPane();
+  }
+  function showFeedsPane(event: KeyboardEvent) {
+    const node = selectedNode();
+    if (!node) return;
+    event.preventDefault();
+    focusPane("sources");
+    whenPaneShown(() => focusTreeRow(treeNodeKey(node)));
   }
   function handleArticleKeys(event: KeyboardEvent) {
     const command = mapArticleKey(event);
     if (!command || isTextEntry(event.target) || isDialogOpen()) return;
-    switch (command) {
-      case "next":
-        moveSelection(1, event);
-        return;
-      case "previous":
-        moveSelection(-1, event);
-        return;
-      case "first":
-        moveTo(0, event);
-        return;
-      case "last":
-        moveTo(list.rows().length - 1, event);
-        return;
-      case "toFeeds": {
-        const node = selectedNode();
-        if (!node) return;
-        event.preventDefault();
-        props.focusPane("sources");
-        props.whenPaneShown(() => focusTreeRow(treeNodeKey(node)));
-        return;
-      }
-      case "read":
-        event.preventDefault();
-        if (!list.rows()[focusedIndex()]) return;
-        selectArticle(focusedIndex());
-        showReaderPane();
-        return;
-      case "toggleSelection":
-        event.preventDefault();
-        toggleSelectionAtCursor();
-        return;
-      case "delete":
-        event.preventDefault();
-        removeSelected(event);
-        return;
-      case "toggleRead":
-        event.preventDefault();
-        setSelectedRead(!allSelectedRead());
-        return;
-      case "selectAll":
-        event.preventDefault();
-        selectAll();
-        return;
-      case "open":
-        event.preventDefault();
-        if (props.pane() === "reader") backToList();
-        else showReaderPane();
-        return;
-      case "openOriginal":
-        event.preventDefault();
-        openOriginalInNewTab();
-        return;
-      case "refresh":
-        event.preventDefault();
-        void refreshCurrentView();
-        return;
-      case "help":
-        event.preventDefault();
-        void helpDialog();
-    }
+    const prevented = (run: () => void) => () => {
+      event.preventDefault();
+      run();
+    };
+    const actions: Record<ArticleCommand, () => void> = {
+      delete: prevented(() => removeSelected(event)),
+      first: () => moveTo(0, event),
+      help: prevented(() => void helpDialog()),
+      last: () => moveTo(list.rows().length - 1, event),
+      next: () => moveSelection(1, event),
+      open: prevented(() =>
+        pane() === "reader" ? backToList() : showReaderPane(),
+      ),
+      openOriginal: prevented(openOriginalInNewTab),
+      previous: () => moveSelection(-1, event),
+      read: prevented(readAtCursor),
+      refresh: prevented(() => void refreshCurrentView()),
+      selectAll: prevented(selectAll),
+      toFeeds: () => showFeedsPane(event),
+      toggleRead: prevented(() => setSelectedRead(!allSelectedRead())),
+      toggleSelection: prevented(toggleSelectionAtCursor),
+    };
+    actions[command]();
   }
   function handleReaderKeys(event: KeyboardEvent) {
     if (mapArticleKey(event) !== "open") return;
@@ -1017,35 +1065,44 @@ export function Dashboard(props: {
     }
   }
 
+  async function changeTree(send: () => Promise<unknown>, fallback: string) {
+    clearProblem();
+    try {
+      await send();
+      await loadTree();
+      return true;
+    } catch (cause) {
+      reportError(cause, fallback);
+      return false;
+    }
+  }
   async function addNewFolder() {
     const name = await promptDialog("New folder", "Folder name", {
       confirmLabel: "Create",
     });
     if (!name?.trim()) return;
-    clearProblem();
-    try {
-      await api("/folders", folderResponse, {
-        json: { name },
-        method: "POST",
-        request: createFolderRequest,
-      });
-      await loadTree();
-    } catch (cause) {
-      reportError(cause, "Could not create the folder");
-    }
+    await changeTree(
+      () =>
+        api("/folders", folderResponse, {
+          json: { name },
+          method: "POST",
+          request: createFolderRequest,
+        }),
+      "Could not create the folder",
+    );
   }
-  function openDiscovery(
+  function discover(
     folder?: string,
     editing?: Extract<TreeNode, { type: "source" }>,
   ) {
     setDiscoveryFolder(folder);
     setEditingSource(editing);
-    props.openDiscovery();
+    openDiscovery();
   }
   async function showProperties(node = editableNode()) {
     if (!node) return;
     if (node.type === "source") {
-      openDiscovery(undefined, node);
+      discover(undefined, node);
       return;
     }
     const name = await promptDialog("Rename folder", "Folder name", {
@@ -1053,39 +1110,33 @@ export function Dashboard(props: {
       initial: node.name,
     });
     if (!name?.trim() || name === node.name) return;
-    clearProblem();
-    try {
-      await api("/folders", updatedFolderResponse, {
-        json: { folderId: Number(node.uid), folderName: name },
-        method: "PATCH",
-        request: updateFolderRequest,
-      });
-      await loadTree();
-    } catch (cause) {
-      reportError(cause, "Could not rename the folder");
-    }
+    await changeTree(
+      () =>
+        api("/folders", updatedFolderResponse, {
+          json: { folderId: Number(node.uid), folderName: name },
+          method: "PATCH",
+          request: updateFolderRequest,
+        }),
+      "Could not rename the folder",
+    );
   }
   async function snoozeNode(
     node: Extract<TreeNode, { type: "source" }>,
     pausedUntil: string | null,
   ) {
-    clearProblem();
-    try {
-      await api("/source/snooze", snoozedSourceResponse, {
-        json: { pausedUntil, sourceId: Number(node.uid) },
-        method: "PATCH",
-        request: snoozeSourceRequest,
-      });
-      await loadTree();
+    const snoozed = await changeTree(
+      () =>
+        api("/source/snooze", snoozedSourceResponse, {
+          json: { pausedUntil, sourceId: Number(node.uid) },
+          method: "PATCH",
+          request: snoozeSourceRequest,
+        }),
+      pausedUntil === null
+        ? "Could not unsnooze the feed"
+        : "Could not snooze the feed",
+    );
+    if (snoozed)
       announce(pausedUntil === null ? "Feed unsnoozed." : "Feed snoozed.");
-    } catch (cause) {
-      reportError(
-        cause,
-        pausedUntil === null
-          ? "Could not unsnooze the feed"
-          : "Could not snooze the feed",
-      );
-    }
   }
   function openTreeContext(x: number, y: number, node: ListNode) {
     if (node.type === "view") return;
@@ -1203,10 +1254,585 @@ export function Dashboard(props: {
     }
   }
 
-  function closeDiscovery(): Promise<void> {
-    if (!props.preview) return props.closeDiscovery();
-    props.navigate("/");
+  function leaveDiscovery(): Promise<void> {
+    if (!preview()) return closeDiscovery();
+    navigate("/");
     return Promise.resolve();
+  }
+
+  const selectedKey = () => {
+    const node = selectedNode();
+    return node && treeNodeKey(node);
+  };
+  function SourcesPane() {
+    const [focusedKey, setFocusedKey] = createSignal<string>();
+    const tabStop = createMemo(() =>
+      treeTabStopKey(visibleTree(), focusedKey()),
+    );
+    const rows: TreeRows = {
+      isContext: createFlags(() => keyList(contextMenu()?.key)),
+      isFocused: createFlags(() => keyList(tabStop())),
+      isSelected: createFlags(() => keyList(selectedKey())),
+      onContext: openTreeContext,
+      onFocus: (item) => setFocusedKey(treeNodeKey(item)),
+      select: (node) => void select(node),
+    };
+    const failedWithNoTree = () => (tree().length ? undefined : treeFailed());
+    return (
+      <aside
+        aria-label="Feeds"
+        class={[
+          "dashboard-pane sources-pane",
+          { "focused-pane": pane() === "sources" },
+        ]}
+        ref={sourcesPaneElement}
+      >
+        <div class="toolbar">
+          <ToolbarButton
+            icon={addRaw}
+            label="add source"
+            title="Add feed"
+            ref={(element) => (addSourceButton = element)}
+            onClick={() => discover()}
+          />
+          <ToolbarButton
+            icon={addFolderRaw}
+            label="add folder"
+            title="Add folder"
+            onClick={() => void addNewFolder()}
+          />
+          <ToolbarButton
+            icon={editRaw}
+            label="source properties"
+            title="Edit"
+            disabled={!editableNode()}
+            ref={(element) => (propertiesButton = element)}
+            onClick={() => void showProperties()}
+          />
+          <ToolbarButton
+            icon={removeRaw}
+            label="delete source"
+            title="Delete"
+            disabled={!editableNode()}
+            onClick={() => void removeNode()}
+          />
+          <span />
+          <OptionsButton class="only-mobile" />
+        </div>
+        <Show
+          when={!treeLoading()}
+          fallback={
+            <>
+              <Show when={feedFilterBox.get()}>
+                <input
+                  aria-label="Filter feeds"
+                  class="tree-filter"
+                  disabled
+                  placeholder="Filter feeds"
+                  type="search"
+                />
+              </Show>
+              <ul class="tree skeleton" aria-hidden="true">
+                <For each={[...Array(50).keys()]}>
+                  {(index) => (
+                    <li>
+                      <div class="source">
+                        <span class="node-icon skeleton-row" />
+                        <span class="skeleton-text">
+                          {
+                            TREE_SKELETON_NAMES[
+                              index % TREE_SKELETON_NAMES.length
+                            ]
+                          }
+                        </span>
+                      </div>
+                    </li>
+                  )}
+                </For>
+              </ul>
+            </>
+          }
+        >
+          <Show
+            when={tree().length > 0 || treeFailed()}
+            fallback={
+              <div class="tree-empty">
+                <p class="tree-empty-heading">No feeds yet.</p>
+                <button type="button" onClick={() => discover()}>
+                  Add your first feed
+                </button>
+                <p>
+                  Moving from another reader?{" "}
+                  <AppLink href="/options#import-opml">
+                    Import an OPML file
+                  </AppLink>
+                  .
+                </p>
+              </div>
+            }
+          >
+            <Show when={feedFilterBox.get()}>
+              <input
+                aria-label="Filter feeds"
+                class="tree-filter"
+                disabled={Boolean(failedWithNoTree())}
+                placeholder="Filter feeds"
+                type="search"
+                value={treeFilter()}
+                onInput={(event) => setTreeFilter(event.currentTarget.value)}
+              />
+            </Show>
+            <Show when={failedWithNoTree()}>
+              {(failure) => (
+                <FailingFeedPanel
+                  admin={isAdmin()}
+                  details={failure().details}
+                  layout="block"
+                  role="alert"
+                  onRetry={() => void refreshCurrentView()}
+                >
+                  <p>{failure().message}</p>
+                </FailingFeedPanel>
+              )}
+            </Show>
+            <Show
+              when={
+                !treeFailed() && treeFilter().trim() && !visibleTree().length
+              }
+            >
+              <div class="article-list-empty" role="status">
+                <p>No feeds match that.</p>
+              </div>
+            </Show>
+            <ul aria-label="Feeds" class="tree" role="tree">
+              <ForEachNode each={visibleTree()}>
+                {(node) => <TreeItem node={node()} rows={rows} />}
+              </ForEachNode>
+            </ul>
+          </Show>
+        </Show>
+      </aside>
+    );
+  }
+
+  function ArticlesPane() {
+    const groups = createMemo(() => {
+      const boundaries = generateBoundaryDates();
+      return list
+        .rows()
+        .map((row) => getDateGroup(boundaries, new Date(row.publishedAt)));
+    });
+    const failing = () => {
+      const node = selectedNode();
+      return node?.type === "source" ? node.failing : undefined;
+    };
+    const failingCause = () => {
+      const state = failing();
+      return state ? classifyFetchFailure(state.reason) : undefined;
+    };
+    const failingDetails = () => {
+      const state = failing();
+      return state
+        ? { reason: state.reason, status: failingCause()?.status }
+        : undefined;
+    };
+    const failingNotice = () => {
+      const state = failing();
+      return state?.lastSuccess &&
+        list.rows().length > 0 &&
+        !activeSearch() &&
+        Date.now() - Date.parse(state.lastSuccess) > dayMs
+        ? state.lastSuccess
+        : undefined;
+    };
+    const emptyState = () =>
+      emptyListState({
+        feedsFailed: Boolean(treeFailed()),
+        loading: list.loading(),
+        rows: list.rows().length,
+        searching: Boolean(activeSearch()),
+        selected: selectedNode(),
+        signedIn: authenticated(),
+      });
+    const emptyMessage = () => {
+      const state = emptyState();
+      return state && emptyMessages[state];
+    };
+    const editFeed = () =>
+      failingCause()?.editable ? () => void showProperties() : undefined;
+    const failingName = () => selectedNode()?.name ?? "This feed";
+    return (
+      <section
+        aria-label="Articles"
+        class={[
+          "dashboard-pane articles-pane",
+          { "focused-pane": pane() === "articles" },
+        ]}
+      >
+        <div class="toolbar">
+          <BackButton />
+          <ToolbarButton
+            icon={selectAllRaw}
+            label="select all"
+            title="Select all"
+            disabled={list.rows().length === 0}
+            onClick={() => {
+              selectAll();
+              if (list.rows().length) focusArticleAt(0, { scroll: false });
+            }}
+          />
+          <ToolbarButton
+            icon={allSelectedRead() ? dotCircleRaw : checkCircleRaw}
+            label={allSelectedRead() ? "Mark unread" : "Mark read"}
+            title={allSelectedRead() ? "Mark unread" : "Mark read"}
+            disabled={!selectedIndexes().size}
+            onClick={() => setSelectedRead(!allSelectedRead())}
+          />
+          <span aria-hidden="true" class="toolbar-separator" />
+          <ToolbarButton
+            icon={removeRaw}
+            label="delete articles"
+            title="Delete selected"
+            text="Delete"
+            disabled={selectedIndexes().size === 0}
+            onClick={removeSelected}
+          />
+          <span aria-hidden="true" class="toolbar-separator" />
+          <ToolbarButton
+            icon={refreshRaw}
+            label="refresh"
+            title="Refresh"
+            onClick={() => void refreshCurrentView()}
+          />
+          <span />
+          <label class="article-filter-field">
+            <span class="article-filter-label">Show</span>
+            <select
+              class="article-filter"
+              disabled={feedsMissing() || isEmptyFolder(selectedNode())}
+              value={articleFilter()}
+              onChange={(event) => {
+                const next = event.currentTarget.value;
+                if (isArticleFilter(next)) changeArticleFilter(next);
+              }}
+            >
+              <option value="unread">Unread</option>
+              <option value="all">All</option>
+              <option value="read">Read</option>
+            </select>
+          </label>
+          <OptionsButton class="only-mobile" />
+        </div>
+        <Show when={selectedNode()}>
+          {(node) => <h2 class="pane-title">{node().name}</h2>}
+        </Show>
+        <Show when={articleSearchBox.get()}>
+          <form
+            class="article-search-field"
+            role="search"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void runSearch(searchTerms());
+            }}
+          >
+            <input
+              aria-label="Search articles"
+              class="article-search"
+              disabled={
+                feedsMissing() ||
+                (Boolean(selectedNode()) &&
+                  !list.loading() &&
+                  !list.rows().length &&
+                  !activeSearch())
+              }
+              placeholder="Search articles"
+              type="search"
+              value={searchTerms()}
+              onInput={(event) => {
+                setSearchTerms(event.currentTarget.value);
+                if (!event.currentTarget.value.trim()) void exitSearch();
+              }}
+            />
+          </form>
+        </Show>
+        <Show when={failingNotice()}>
+          {(lastSuccess) => (
+            <FailingFeedPanel
+              admin={isAdmin()}
+              details={failingDetails()}
+              layout="notice"
+              retry={retryState()}
+              onEdit={editFeed()}
+              onRetry={() => void retrySelectedSource()}
+            >
+              <p>
+                Not updated since {formatDay(lastSuccess())}.{" "}
+                {failingCause()?.sentence}
+              </p>
+            </FailingFeedPanel>
+          )}
+        </Show>
+        <div
+          aria-busy={list.loading() ? "true" : "false"}
+          aria-label="Articles"
+          aria-multiselectable="true"
+          class="article-list"
+          ref={articleListElement}
+          role="listbox"
+          onKeyDown={handleArticleKeys}
+          onScroll={(event) => {
+            void loadMoreArticles(event.currentTarget);
+            recordListScroll(event.currentTarget.scrollTop);
+          }}
+        >
+          <Show
+            when={!(list.loading() || (treeLoading() && !selectedNode()))}
+            fallback={
+              <div class="article-list skeleton" aria-hidden="true">
+                <div class="date-group" />
+                <For each={[...Array(30).keys()]}>
+                  {(index) => (
+                    <div class="article">
+                      <span class="title skeleton-text">
+                        {
+                          ARTICLE_SKELETON_TITLES[
+                            index % ARTICLE_SKELETON_TITLES.length
+                          ]
+                        }
+                      </span>
+                      <span class="details">
+                        <span class="skeleton-text">Jane Doe</span>
+                        <time class="skeleton-text">Jan 1</time>
+                      </span>
+                    </div>
+                  )}
+                </For>
+              </div>
+            }
+          >
+            <For each={list.rows()}>
+              {(article, index) => (
+                <>
+                  <Show when={groups()[index()] !== groups()[index() - 1]}>
+                    <div aria-hidden="true" class="date-group">
+                      {groups()[index()]}
+                    </div>
+                  </Show>
+                  <a
+                    class={[
+                      "article",
+                      {
+                        active: isFocused(index()),
+                        read: article.read,
+                        selected: isSelected(index()),
+                      },
+                    ]}
+                    data-index={index()}
+                    href={article.url}
+                    onPointerDown={(event) =>
+                      fetches.press(event, article.id, reader.opened()?.id)
+                    }
+                    onPointerCancel={() => fetches.cancelPress()}
+                    onPointerEnter={() =>
+                      fetches.hover(article.id, reader.opened()?.id)
+                    }
+                    onPointerLeave={() => fetches.leave()}
+                    onClick={(event) => {
+                      event.preventDefault();
+                      selectArticle(index(), event);
+                      focusPane("reader");
+                    }}
+                    role="option"
+                    tabindex={isFocused(index()) ? 0 : -1}
+                    aria-selected={isSelected(index()) ? "true" : "false"}
+                  >
+                    <span class="title">{article.title}</span>
+                    <span class="details">
+                      <span>{article.author}</span>
+                      <time
+                        datetime={article.publishedAt || undefined}
+                        title={formatDate(article.publishedAt)}
+                      >
+                        {formatRowDate(article.publishedAt)}
+                      </time>
+                    </span>
+                  </a>
+                </>
+              )}
+            </For>
+          </Show>
+        </div>
+        <Switch>
+          <Match when={emptyState() === "failing" && failing()}>
+            {(state) => (
+              <FailingFeedPanel
+                admin={isAdmin()}
+                details={failingDetails()}
+                layout="block"
+                retry={retryState()}
+                role="status"
+                onEdit={editFeed()}
+                onRetry={() => void retrySelectedSource()}
+              >
+                <p>
+                  {state().lastSuccess
+                    ? `${failingName()} hasn't updated since ${formatDay(state().lastSuccess)}.`
+                    : `${failingName()} isn't updating.`}
+                </p>
+                <p class="article-list-failing-reason">
+                  {failingCause()?.sentence}
+                </p>
+              </FailingFeedPanel>
+            )}
+          </Match>
+          <Match when={emptyState() === "emptyFolder"}>
+            <div class="article-list-empty article-list-prompt" role="status">
+              <p>This folder is empty. Add a feed or move one here.</p>
+              <div class="form-actions">
+                <button
+                  class="button-primary"
+                  type="button"
+                  onClick={() => discover(selectedNode()?.uid)}
+                >
+                  Add feed
+                </button>
+              </div>
+            </div>
+          </Match>
+          <Match when={emptyMessage()}>
+            {(message) => (
+              <div class="article-list-empty" role="status">
+                <p>{message()}</p>
+              </div>
+            )}
+          </Match>
+        </Switch>
+      </section>
+    );
+  }
+
+  function ReaderPane() {
+    return (
+      <article
+        aria-label="Reader"
+        class={[
+          "dashboard-pane reader-pane",
+          { "focused-pane": pane() === "reader" },
+        ]}
+        onKeyDown={handleReaderKeys}
+        ref={readerPaneElement}
+        tabindex={-1}
+      >
+        <div class="toolbar">
+          <BackButton />
+          <ToolbarButton
+            icon={removeRaw}
+            label="delete article"
+            title="Delete article"
+            text="Delete"
+            disabled={!selected()}
+            onClick={removeSelected}
+          />
+          <ToolbarButton
+            icon={shareRaw}
+            label="share article"
+            title="Share"
+            disabled={!selected()}
+            onClick={() => void shareSelected()}
+          />
+          <span />
+          <Show when={reader.available()}>
+            <select
+              aria-label="Article display mode"
+              value={reader.mode()}
+              onChange={(event) => {
+                const value = event.currentTarget.value;
+                reader.setMode(
+                  displayModes.find((option) => option.mode === value)?.mode ??
+                    "FEED",
+                );
+                flush();
+                selectRows(new Set(selectedIndexes()));
+              }}
+            >
+              <For each={displayModes}>
+                {(option) => (
+                  <option value={option.mode} title={option.title}>
+                    {option.label}
+                  </option>
+                )}
+              </For>
+            </select>
+          </Show>
+          <OptionsButton />
+        </div>
+        <div
+          class={[
+            "reader",
+            { skeleton: reader.loading() && !reader.displayed() },
+          ]}
+          ref={readerElement}
+          onScroll={(event) => recordReaderScroll(event.currentTarget)}
+        >
+          <Show
+            when={reader.displayed()}
+            fallback={
+              <Show
+                when={reader.loading()}
+                fallback={
+                  <Show
+                    when={selected()}
+                    fallback={
+                      <p class="empty-pane">
+                        {treeFailed()
+                          ? "Nothing to read until the feeds load."
+                          : feedsPending()
+                            ? "Loading…"
+                            : "Select an article to read."}
+                      </p>
+                    }
+                  >
+                    <p>Reader content unavailable.</p>
+                  </Show>
+                }
+              >
+                <h1 class="skeleton-text" aria-hidden="true">
+                  An Example Article Headline
+                </h1>
+                <For each={READER_SKELETON_PARAGRAPHS}>
+                  {(paragraph) => (
+                    <p class="skeleton-text" aria-hidden="true">
+                      {paragraph}
+                    </p>
+                  )}
+                </For>
+              </Show>
+            }
+          >
+            {(item) => (
+              <>
+                <ReaderHeader
+                  author={item().article.author}
+                  feed={sourceNames().get(String(item().article.sourceId))}
+                  publishedAt={item().article.publishedAt}
+                  title={item().article.title}
+                  url={item().article.url}
+                />
+                <Enclosures
+                  article={item().article}
+                  body={item().content.content}
+                />
+                {item().content.kind === "html" ? (
+                  <ArticleMarkup html={item().content.content} />
+                ) : (
+                  <div class="reader-plain">{item().content.content}</div>
+                )}
+              </>
+            )}
+          </Show>
+        </div>
+      </article>
+    );
   }
 
   return (
@@ -1250,128 +1876,29 @@ export function Dashboard(props: {
         </div>
       </Show>
       <Show when={!showDiscovery() || !authenticated()}>
-        <SourcesPane
-          addSourceRef={(element) => (addSourceButton = element)}
-          admin={isAdmin()}
-          contextKey={contextMenu()?.key}
-          editable={Boolean(editableNode())}
-          failure={treeFailed()}
-          filter={treeFilter()}
-          focused={props.pane() === "sources"}
-          loading={treeLoading()}
-          onAddFolder={() => void addNewFolder()}
-          onAddSource={() => openDiscovery()}
-          onContext={openTreeContext}
-          onDelete={() => void removeNode()}
-          onFilter={setTreeFilter}
-          onImport={() => props.navigate("/options#import-opml")}
-          onOptions={() => props.navigate("/options")}
-          onProperties={() => void showProperties()}
-          onRetry={() => void refreshCurrentView()}
-          onSelect={(node) => void select(node)}
-          propertiesRef={(element) => (propertiesButton = element)}
-          ref={(element) => (sourcesPaneElement = element)}
-          selected={selectedNode()}
-          tree={tree()}
-          visibleTree={visibleTree()}
-        />
-        <ArticlesPane
-          admin={isAdmin()}
-          allSelectedRead={allSelectedRead()}
-          backPane={props.backPane}
-          feedsFailed={Boolean(treeFailed())}
-          feedsMissing={feedsPending() || feedsUnavailable()}
-          filter={articleFilter()}
-          focused={props.pane() === "articles"}
-          isFocused={isFocused}
-          isSelected={isSelected}
-          listRef={(element) => (articleListElement = element)}
-          loading={list.loading()}
-          onAddFeed={() => openDiscovery(selectedNode()?.uid)}
-          onDelete={removeSelected}
-          onEditFeed={() => void showProperties()}
-          onExitSearch={() => void exitSearch()}
-          onFilter={changeArticleFilter}
-          onKeyDown={handleArticleKeys}
-          onOptions={() => props.navigate("/options")}
-          onRefresh={() => void refreshCurrentView()}
-          onRetryFeed={() => void retrySelectedSource()}
-          onRowClick={(index, event) => {
-            selectArticle(index, event);
-            props.focusPane("reader");
-          }}
-          onRowHover={(id) => fetches.hover(id, reader.opened()?.id)}
-          onRowLeave={() => fetches.leave()}
-          onRowPress={(event, id) =>
-            fetches.press(event, id, reader.opened()?.id)
-          }
-          onRowPressCancel={() => fetches.cancelPress()}
-          onScroll={(element) => {
-            void loadMoreArticles(element);
-            recordListScroll(element.scrollTop);
-          }}
-          onSearch={() => void runSearch(searchTerms())}
-          onSearchTerms={setSearchTerms}
-          onSelectAll={() => {
-            selectAll();
-            if (list.rows().length) focusArticleAt(0, { scroll: false });
-          }}
-          onToggleRead={() => setSelectedRead(!allSelectedRead())}
-          retry={retryState()}
-          rows={list.rows()}
-          searchTerms={searchTerms()}
-          searching={Boolean(activeSearch())}
-          selected={selectedNode()}
-          selectedCount={selectedIndexes().size}
-          signedIn={authenticated()}
-          skeleton={list.loading() || (treeLoading() && !selectedNode())}
-        />
-        <ReaderPane
-          backPane={props.backPane}
-          emptyMessage={
-            treeFailed()
-              ? "Nothing to read until the feeds load."
-              : feedsPending()
-                ? "Loading…"
-                : "Select an article to read."
-          }
-          feedName={feedName}
-          focused={props.pane() === "reader"}
-          hasArticle={Boolean(selected())}
-          onDelete={removeSelected}
-          onKeyDown={handleReaderKeys}
-          onModeChange={() => selectRows(new Set(selectedIndexes()))}
-          onOptions={() => props.navigate("/options")}
-          onScroll={recordReaderScroll}
-          onShare={() => void shareSelected()}
-          reader={reader}
-          readerRef={(element) => (readerElement = element)}
-          ref={(element) => (readerPaneElement = element)}
-        />
+        <SourcesPane />
+        <ArticlesPane />
+        <ReaderPane />
       </Show>
       <Show when={showDiscovery() && authenticated()}>
         <FeedDiscovery
           admin={isAdmin()}
-          backPane={props.backPane}
           editing={editedSource()}
-          focusPane={props.focusPane}
-          handleUnauthorized={props.handleUnauthorized}
-          initialFeedUrl={props.preview?.feedUrl}
+          initialFeedUrl={preview()?.feedUrl}
           initialFolder={discoveryFolder()}
-          initialNewsletter={props.preview?.newsletter === true}
+          initialNewsletter={preview()?.newsletter === true}
           mailDomain={session()?.mailDomain}
-          pane={props.pane}
           close={() => {
             const wasEditing = editingSource() !== undefined;
-            void closeDiscovery();
-            if (!props.preview)
+            void leaveDiscovery();
+            if (!preview())
               queueMicrotask(() =>
                 (wasEditing ? propertiesButton : addSourceButton)?.focus(),
               );
           }}
           saved={async (sourceId) => {
             const wasEditing = editingSource() !== undefined;
-            await closeDiscovery();
+            await leaveDiscovery();
             const savedNode = findNode(
               await loadTree(),
               "source",

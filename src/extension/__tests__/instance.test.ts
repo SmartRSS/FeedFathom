@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { pingInstance } from "../instance.ts";
+import { pingInstance } from "../settings.ts";
 import { canonicalizeInstance } from "../url-helpers.ts";
 
 const instance = canonicalizeInstance("https://feeds.example.com");

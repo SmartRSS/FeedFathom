@@ -44,11 +44,11 @@ export class OpmlImportService {
           .from(userFolders)
           .where(eq(userFolders.userId, userId))
           .orderBy(userFolders.id);
-        const foldersByName = new Map<string, number>();
-        for (const folder of existingFolders) {
-          if (!foldersByName.has(folder.name))
-            foldersByName.set(folder.name, folder.id);
-        }
+        const foldersByName = new Map(
+          existingFolders
+            .toReversed()
+            .map((folder) => [folder.name, folder.id]),
+        );
 
         const pending: PendingImportNode[] = tree
           .toReversed()

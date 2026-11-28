@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
-import { getFaviconHandler } from "#features/feeds/routes/favicon.ts";
+import { getFaviconHandler } from "#features/feeds/routes.ts";
 
 const serve = (dataUrl: string) =>
   getFaviconHandler(

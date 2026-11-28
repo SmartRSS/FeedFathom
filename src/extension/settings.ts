@@ -1,16 +1,16 @@
 import type { FeedData } from "#shared/scanners/feed-data-type.ts";
 import { isFeedDataList } from "./messages.ts";
+import type { Fetch } from "./reader-fetch.ts";
+import {
+  canonicalizeInstance,
+  targetUrl,
+  type InstanceOrigin,
+  type OpenTarget,
+} from "./url-helpers.ts";
 
-type StoredSettings = {
-  instance: string;
-  showBadge: boolean;
-  showOpenRss: boolean;
-};
-type Settings = Omit<StoredSettings, "instance"> & {
-  instance: string | undefined;
-};
+type Settings = ReturnType<typeof settingsFrom>;
 
-export const settingsFrom = (stored: Record<string, unknown>): Settings => ({
+export const settingsFrom = (stored: Record<string, unknown>) => ({
   instance:
     typeof stored["instance"] === "string" ? stored["instance"] : undefined,
   showBadge: stored["showBadge"] !== false,
@@ -25,9 +25,8 @@ export const readSettings = async (): Promise<Settings> => {
   }
 };
 
-export const writeSettings = (
-  changes: Partial<StoredSettings>,
-): Promise<void> => chrome.storage.sync.set(changes);
+export const writeSettings = (changes: Partial<Settings>): Promise<void> =>
+  chrome.storage.sync.set(changes);
 
 export const clearInstance = (): Promise<void> =>
   chrome.storage.sync.remove("instance");
@@ -48,4 +47,27 @@ export const forgetFoundFeeds = (): Promise<void> =>
 export const readFoundFeeds = async (): Promise<FeedData[] | undefined> => {
   const { feedsData } = await chrome.storage.session.get("feedsData");
   return isFeedDataList(feedsData) ? feedsData : undefined;
+};
+
+export const getInstanceUrl = async () =>
+  canonicalizeInstance((await readSettings()).instance ?? "");
+
+export const openTarget = async (target: OpenTarget): Promise<void> => {
+  const url = targetUrl(target, await getInstanceUrl());
+  if (url) await chrome.tabs.create({ url });
+  else await chrome.runtime.openOptionsPage();
+};
+
+export const pingInstance = async (
+  instance: InstanceOrigin,
+  fetchImplementation: Fetch = fetch,
+): Promise<boolean> => {
+  try {
+    const response = await fetchImplementation(`${instance}/api/session`, {
+      credentials: "include",
+    });
+    return response.ok;
+  } catch {
+    return false;
+  }
 };

@@ -52,26 +52,18 @@ export class ArticleEventHub {
     subscriber.on("message", (channel, message) => {
       if (channel === articleEventsChannel) {
         const event = parseArticleEvent(message);
-        if (!event) return;
-        for (const listener of this.listeners) {
-          try {
+        if (event)
+          this.notify("An article event listener failed:", (listener) => {
             listener.onEvent(event);
-          } catch (error) {
-            console.error("An article event listener failed:", error);
-          }
-        }
+          });
         return;
       }
       if (channel === userEventsChannel) {
         const event = parseUserEvent(message);
-        if (!event) return;
-        for (const listener of this.listeners) {
-          try {
+        if (event)
+          this.notify("A user invalidation listener failed:", (listener) => {
             listener.onUserInvalidated?.(event.userId);
-          } catch (error) {
-            console.error("A user invalidation listener failed:", error);
-          }
-        }
+          });
       }
     });
     subscriber
@@ -80,5 +72,15 @@ export class ArticleEventHub {
         console.error("Subscribing to article events failed:", error);
       });
     return subscriber;
+  }
+
+  private notify(failure: string, deliver: (listener: Listener) => void) {
+    for (const listener of this.listeners) {
+      try {
+        deliver(listener);
+      } catch (error) {
+        console.error(failure, error);
+      }
+    }
   }
 }

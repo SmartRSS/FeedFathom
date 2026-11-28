@@ -138,5 +138,5 @@ so a co-located test does not have to import an entrypoint.
 
 **Status, 2026-09-02.** The first two landed: `HttpDeferredError` is mapped in
 `server-app.ts`, and the discovery fan-out is
-`src/features/feeds/feed-discovery.ts`. Splitting `src/migrator.ts` is still
+`markWebSubAvailability()` in `src/features/feeds/feed-requests.ts`. Splitting `src/migrator.ts` is still
 open.
