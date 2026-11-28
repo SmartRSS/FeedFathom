@@ -18,6 +18,24 @@ import {
   storeFoundFeeds,
 } from "./settings.ts";
 
+let menuSync: ReturnType<typeof createMenuSync> | undefined;
+if (chrome.contextMenus) {
+  menuSync = createMenuSync(
+    contextMenuOperations(chrome.contextMenus, chrome.runtime),
+    timerSchedule,
+  );
+  chrome.contextMenus.onClicked.addListener((info) => {
+    if (info.menuItemId === subscribeMenuId) return;
+    if (info.menuItemId === newsletterMenuId) {
+      void openTarget("newsletter");
+      return;
+    }
+    void openTarget({ feedUrl: String(info.menuItemId) });
+  });
+} else {
+  void chrome.action.setPopup({ popup: "popup.html" });
+}
+
 const setTabBadge = (tabId: number, feedsFound: number): void => {
   void chrome.action.setBadgeText({
     tabId,
@@ -40,24 +58,6 @@ onBadgeTurnedOff(() => {
       if (tab.id !== undefined) clearTabBadge(tab.id);
   })();
 });
-
-let menuSync: ReturnType<typeof createMenuSync> | undefined;
-if (chrome.contextMenus) {
-  menuSync = createMenuSync(
-    contextMenuOperations(chrome.contextMenus, chrome.runtime),
-    timerSchedule,
-  );
-  chrome.contextMenus.onClicked.addListener((info) => {
-    if (info.menuItemId === subscribeMenuId) return;
-    if (info.menuItemId === newsletterMenuId) {
-      void openTarget("newsletter");
-      return;
-    }
-    void openTarget({ feedUrl: String(info.menuItemId) });
-  });
-} else {
-  void chrome.action.setPopup({ popup: "popup.html" });
-}
 
 const projectReaderSender = (sender: chrome.runtime.MessageSender) => ({
   ...(sender.frameId === undefined ? {} : { frameId: sender.frameId }),
