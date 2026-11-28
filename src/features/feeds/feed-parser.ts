@@ -232,7 +232,7 @@ export class FeedParser {
         feedFormat(text, contentType) === "json"
           ? extractJsonFeedHubUrl(text)
           : undefined;
-      const emptyFeed: FeedMapperInput = {
+      const feed: FeedMapperInput = {
         description: null,
         items: [],
         title: null,
@@ -240,7 +240,7 @@ export class FeedParser {
       };
       return {
         cached,
-        feed: emptyFeed,
+        feed,
         finalUrl,
         freshUntil,
         websub: websub

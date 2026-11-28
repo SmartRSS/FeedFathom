@@ -261,15 +261,13 @@ const sanitizeHtmlInput = (
   baseUrl?: string,
 ): string => {
   let result = "";
-  const sanitizeStack: string[] = [];
-  const skipStack: boolean[] = [];
-  let skipText = false;
+  const open: { name: string; skipped: boolean }[] = [];
   let skipTextDepth = 0;
 
   const ontext = (text: string): void => {
-    if (skipText) return;
+    if (skipTextDepth > 0) return;
     if (
-      sanitizeStack.at(-1) === "iframe" &&
+      open.at(-1)?.name === "iframe" &&
       iframeFallbackDepth < maxIframeFallbackDepth
     ) {
       result += sanitizeHtmlInput(text, iframeFallbackDepth + 1);
@@ -279,20 +277,16 @@ const sanitizeHtmlInput = (
   };
 
   const onopentag = (name: string, attribs: Record<string, string>): void => {
-    if (skipText) {
+    if (skipTextDepth > 0) {
       skipTextDepth++;
       return;
     }
-    sanitizeStack.push(name);
-    if (!allowedTags.has(name)) {
-      skipStack.push(true);
-      if (nonTextTags.has(name)) {
-        skipText = true;
-        skipTextDepth = 1;
-      }
+    const allowed = allowedTags.has(name);
+    open.push({ name, skipped: !allowed });
+    if (!allowed) {
+      if (nonTextTags.has(name)) skipTextDepth = 1;
       return;
     }
-    skipStack.push(false);
     result += `<${name}`;
     const allowedAttributes = allowedAttributesByTag[name];
     if (allowedAttributes !== undefined) {
@@ -307,16 +301,14 @@ const sanitizeHtmlInput = (
   };
 
   const onclosetag = (name: string): void => {
-    if (skipText) {
+    if (skipTextDepth > 0) {
       skipTextDepth--;
       if (skipTextDepth > 0) return;
-      skipText = false;
     }
-    if (sanitizeStack.at(-1) !== name) return;
-    sanitizeStack.pop();
-    const skipped = skipStack.pop();
-    if (skipped || selfClosingTags.has(name)) return;
-    result += `</${name}>`;
+    const top = open.at(-1);
+    if (top?.name !== name) return;
+    open.pop();
+    if (!top.skipped && !selfClosingTags.has(name)) result += `</${name}>`;
   };
 
   new Parser({ onclosetag, onopentag, ontext }).end(html);

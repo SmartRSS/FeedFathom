@@ -47,19 +47,8 @@ const isoWithoutZone =
 const rfc822WithNamedOrNoZone =
   /^((?:[a-z]+,?\s*)?\d{1,2}\s+[a-z]+\s+\d{2,4}\s+\d{1,2}:\d{2}(?::\d{2})?(?:\s*[ap]m)?)(?:\s+([a-z]{1,5}))?$/iu;
 
-const explicitZonePatterns = [
-  /\d[Zz]$/,
-  / (?:GMT|UTC)$/,
-  /[+-][\s\S]{3}\d$/,
-  /[+-][\s\S]{2}:[\s\S]\d$/,
-];
-
-const hasExplicitZone = (text: string): boolean =>
-  text.length >= 6 &&
-  explicitZonePatterns.some((pattern) => pattern.test(text));
-
 const withExplicitZone = (text: string): string => {
-  if (hasExplicitZone(text)) return text;
+  if (/ (?:GMT|UTC)$/.test(text)) return text;
   if (isoWithoutZone.test(text)) {
     return `${text.slice(0, 10)}T${text.slice(11)}Z`;
   }

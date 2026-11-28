@@ -382,6 +382,19 @@ const parseMrssItem = (
   return media;
 };
 
+const mrssGroupMembers = (
+  groups: readonly Child[],
+  itemCtx: XmlContext,
+  local: string,
+) =>
+  groups.map(({ node: group }) => {
+    const ctx = childContext(group.attributes, itemCtx);
+    const members = elementChildren(group).filter(
+      (child) => child.local === local && isMediaRss(child, ctx),
+    );
+    return { ctx, group, members };
+  });
+
 const collectMrssMedia = (
   itemNode: XmlElementNode,
   itemCtx: XmlContext,
@@ -402,12 +415,12 @@ const collectMrssMedia = (
     }
   };
   add(itemNode, itemCtx, contents);
-  for (const group of groups) {
-    const ctx = childContext(group.node.attributes, itemCtx);
-    const groupContents = elementChildren(group.node).filter(
-      (child) => child.local === "content" && isMediaRss(child, ctx),
-    );
-    add(group.node, ctx, groupContents);
+  for (const { ctx, group, members } of mrssGroupMembers(
+    groups,
+    itemCtx,
+    "content",
+  )) {
+    add(group, ctx, members);
   }
 };
 
@@ -425,20 +438,13 @@ const findMediaDescription = (
   groups: readonly Child[],
   itemCtx: XmlContext,
 ): string | undefined => {
-  const candidates = [...descriptions];
-  for (const group of groups) {
-    const ctx = childContext(group.node.attributes, itemCtx);
-    for (const child of elementChildren(group.node)) {
-      if (child.local === "description" && isMediaRss(child, ctx)) {
-        candidates.push(child);
-      }
-    }
-  }
-  for (const { node } of candidates) {
-    const text = textContent(node);
-    if (text.trim()) return text;
-  }
-  return undefined;
+  const groupDescriptions = mrssGroupMembers(groups, itemCtx, "description");
+  return [
+    ...descriptions,
+    ...groupDescriptions.flatMap(({ members }) => members),
+  ]
+    .map(({ node }) => textContent(node))
+    .find((text) => text.trim());
 };
 
 const readCapFields = (
@@ -739,14 +745,6 @@ const parseAtomFeed = (
   };
 };
 
-const parseRoot = (xml: string): XmlElementNode => {
-  const root: unknown = Bun.XML.parse(xml, { compact: false });
-  if (!isElementNode(root)) {
-    throw new Error("The XML document could not be parsed as a feed");
-  }
-  return root;
-};
-
 const collectLinkRels = (
   node: XmlElementNode,
   rels: Map<string, string>,
@@ -777,13 +775,15 @@ const feedFromRoot = (root: XmlElementNode): ParsedXmlFeed => {
   throw new Error("The XML document could not be parsed as a feed");
 };
 
-export const parseXmlFeedTree = (xml: string): ParsedXmlFeed =>
-  feedFromRoot(parseRoot(xml));
-
-export const parseXmlFeedTreeWithLinks = (
+export const parseXmlFeedTree = (
   xml: string,
-): { feed: ParsedXmlFeed; linkRels: Map<string, string> } => {
-  const root = parseRoot(xml);
+  collectLinks: boolean,
+): { feed: ParsedXmlFeed; linkRels?: Map<string, string> } => {
+  const root: unknown = Bun.XML.parse(xml, { compact: false });
+  if (!isElementNode(root)) {
+    throw new Error("The XML document could not be parsed as a feed");
+  }
+  if (!collectLinks) return { feed: feedFromRoot(root) };
   const linkRels = new Map<string, string>();
   collectLinkRels(root, linkRels);
   return { feed: feedFromRoot(root), linkRels };

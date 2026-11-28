@@ -431,7 +431,7 @@ Direct single-pass projection replaces `@rowanmanning/feed-parser` and `fast-xml
 
 **Where:** `src/features/feeds/xml-feed-parser.ts`; `src/features/feeds/feed-date.ts`, `zoneOffsets`, `withExplicitZone()`, `parseFeedDate()`
 
-`new Date` reads a zone-less date in local time, so hosts would disagree; such dates, and zone names outside the table, are UTC, because hours off beats falling back to ingest time. JavaScriptCore knows only RFC 822's names, so a table maps the names publishers write, with ambiguous ones read the usual feed way (IST is India, CST and AST North American). Dates ending in `Z` or an explicit numeric offset bypass the regexes and go straight to `new Date`, and the pattern keeps AM/PM with the time.
+`new Date` reads a zone-less date in local time, so hosts would disagree; such dates, and zone names outside the table, are UTC, because hours off beats falling back to ingest time. JavaScriptCore knows only RFC 822's names, so a table maps the names publishers write, with ambiguous ones read the usual feed way (IST is India, CST and AST North American). Dates ending in ` GMT` or ` UTC` go straight to `new Date`. A date ending in `Z` or a numeric offset matches neither pattern, since neither allows `+`, `-` or a `Z` right after a digit, so it also reaches `new Date` unchanged. The pattern keeps AM/PM with the time.
 
 ### RSS author markup is stripped before contact splitting
 
