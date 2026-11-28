@@ -52,7 +52,7 @@ type XmlContext = {
 
 type FeedScope = {
   authors: ParsedAuthor[];
-  language: () => string | null;
+  language: string | null;
   url: string | null;
 };
 
@@ -87,14 +87,17 @@ const splitName = (node: XmlElementNode): Child => {
 const elementChildren = (node: XmlElementNode): Child[] =>
   (node.children ?? []).filter(isElementNode).map(splitName);
 
-const childrenByName = (node: XmlElementNode): Map<string, Child[]> => {
-  const byName = new Map<string, Child[]>();
-  for (const child of elementChildren(node)) {
-    const list = byName.get(child.local);
-    if (list) list.push(child);
-    else byName.set(child.local, [child]);
-  }
-  return byName;
+type Children = {
+  all: (local: string) => Child[];
+  first: (local: string) => Child | undefined;
+};
+
+const childrenByName = (node: XmlElementNode): Children => {
+  const byName = Map.groupBy(elementChildren(node), (child) => child.local);
+  return {
+    all: (local) => byName.get(local) ?? [],
+    first: (local) => byName.get(local)?.[0],
+  };
 };
 
 const nonEmpty = (value: string | undefined): string | null =>
@@ -286,7 +289,7 @@ const atomAuthors = (
       local: string,
       read: (child: Child) => string | null,
     ): string | null => {
-      for (const child of fields.get(local) ?? []) {
+      for (const child of fields.all(local)) {
         const value = read(child);
         if (value !== null) return value;
       }
@@ -321,7 +324,7 @@ const readMrssHostMetadata = (
 ): MrssHostMetadata => {
   const children = childrenByName(host);
   const mrssChild = (local: string): Child | undefined => {
-    const child = children.get(local)?.[0];
+    const child = children.first(local);
     return child && isMediaRss(child, hostCtx) ? child : undefined;
   };
   const thumbnail = mrssChild("thumbnail");
@@ -525,11 +528,11 @@ const extractCapLanguage = (
     const own = extractAtomLanguageCategory(item);
     if (own !== null) return own;
     if (hasAnyAtomCategory(item)) return "";
-    return feed.language() ?? "";
+    return feed.language ?? "";
   }
   const terms = collectRssCategoryTerms(item, itemCtx);
   if (terms.length > 0) return languageTerm(terms) ?? "";
-  return feed.language() ?? "";
+  return feed.language ?? "";
 };
 
 const rssLinkUrl = (
@@ -561,10 +564,10 @@ const atomLinkUrl = (
   return url;
 };
 
-const contributorsOf = (byName: ReadonlyMap<string, Child[]>): Child[] => [
-  ...(byName.get("managingeditor") ?? []),
-  ...(byName.get("author") ?? []),
-  ...(byName.get("creator") ?? []),
+const contributorsOf = (children: Children): Child[] => [
+  ...children.all("managingeditor"),
+  ...children.all("author"),
+  ...children.all("creator"),
 ];
 
 const parseItem = (
@@ -574,9 +577,8 @@ const parseItem = (
   isAtom: boolean,
 ): ParsedFeedItem => {
   const ctx = childContext(itemNode.attributes, parentCtx);
-  const byName = childrenByName(itemNode);
-  const all = (local: string): Child[] => byName.get(local) ?? [];
-  const first = (local: string): Child | undefined => byName.get(local)?.[0];
+  const children = childrenByName(itemNode);
+  const { all, first } = children;
   const firstDate = (...locals: string[]): Date | null => {
     for (const local of locals) {
       const child = first(local);
@@ -624,7 +626,7 @@ const parseItem = (
     (isAtom ? firstDate("modified", "updated") : firstDate("date")) ??
     published;
 
-  let authors = extractAuthorsWithoutMarkup(contributorsOf(byName));
+  let authors = extractAuthorsWithoutMarkup(contributorsOf(children));
   if (authors === undefined) {
     const own = isAtom
       ? atomAuthors(all("author"), ctx)
@@ -672,50 +674,41 @@ const parseItem = (
   return item;
 };
 
-const memo = (compute: () => string | null): (() => string | null) => {
-  let cached: string | null | undefined;
-  return () => {
-    if (cached === undefined) cached = compute();
-    return cached;
-  };
-};
-
 const parseRssFeed = (
   root: XmlElementNode,
   rootCtx: XmlContext,
 ): ParsedXmlFeed => {
   const rootChildren = childrenByName(root);
-  const channel = rootChildren.get("channel")?.[0]?.node;
+  const channel = rootChildren.first("channel")?.node;
   if (!channel) {
     throw new Error("The RSS feed does not have a channel element");
   }
   const channelCtx = childContext(channel.attributes, rootCtx);
-  const byName = childrenByName(channel);
-  const contributors = contributorsOf(byName);
+  const children = childrenByName(channel);
+  const contributors = contributorsOf(children);
   const feed: FeedScope = {
     authors:
       extractAuthorsWithoutMarkup(contributors) ?? contactAuthors(contributors),
-    language: memo(
-      () => languageTerm(collectRssCategoryTerms(channel, channelCtx)) ?? null,
-    ),
-    url: rssLinkUrl(byName.get("link") ?? [], channelCtx),
+    language:
+      languageTerm(collectRssCategoryTerms(channel, channelCtx)) ?? null,
+    url: rssLinkUrl(children.all("link"), channelCtx),
   };
   const items = [
-    ...(byName.get("item") ?? []).map(({ node }) =>
-      parseItem(node, channelCtx, feed, false),
-    ),
-    ...(rootChildren.get("item") ?? []).map(({ node }) =>
-      parseItem(node, rootCtx, feed, false),
-    ),
+    ...children
+      .all("item")
+      .map(({ node }) => parseItem(node, channelCtx, feed, false)),
+    ...rootChildren
+      .all("item")
+      .map(({ node }) => parseItem(node, rootCtx, feed, false)),
   ];
   return {
     authors: feed.authors,
     description:
-      textOf(byName.get("description")?.[0]) ||
-      textOf(byName.get("subtitle")?.[0]) ||
+      textOf(children.first("description")) ||
+      textOf(children.first("subtitle")) ||
       null,
     items,
-    title: textOf(byName.get("title")?.[0]) || null,
+    title: textOf(children.first("title")) || null,
     url: feed.url,
   };
 };
@@ -724,24 +717,24 @@ const parseAtomFeed = (
   root: XmlElementNode,
   rootCtx: XmlContext,
 ): ParsedXmlFeed => {
-  const byName = childrenByName(root);
+  const children = childrenByName(root);
   const feed: FeedScope = {
     authors:
-      extractAuthorsWithoutMarkup(contributorsOf(byName)) ??
-      atomAuthors(byName.get("author") ?? [], rootCtx),
-    language: memo(() => extractAtomLanguageCategory(root)),
-    url: atomLinkUrl(byName.get("link") ?? [], rootCtx),
+      extractAuthorsWithoutMarkup(contributorsOf(children)) ??
+      atomAuthors(children.all("author"), rootCtx),
+    language: extractAtomLanguageCategory(root),
+    url: atomLinkUrl(children.all("link"), rootCtx),
   };
   return {
     authors: feed.authors,
     description:
-      textOf(byName.get("subtitle")?.[0]) ||
-      textOf(byName.get("tagline")?.[0]) ||
+      textOf(children.first("subtitle")) ||
+      textOf(children.first("tagline")) ||
       null,
-    items: (byName.get("entry") ?? []).map(({ node }) =>
-      parseItem(node, rootCtx, feed, true),
-    ),
-    title: textOf(byName.get("title")?.[0]) || null,
+    items: children
+      .all("entry")
+      .map(({ node }) => parseItem(node, rootCtx, feed, true)),
+    title: textOf(children.first("title")) || null,
     url: feed.url,
   };
 };

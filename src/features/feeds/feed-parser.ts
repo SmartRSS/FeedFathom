@@ -1,5 +1,3 @@
-import { Type } from "typebox";
-import Schema from "typebox/schema";
 import type {
   FetchTrigger,
   WebSubStatus,
@@ -30,33 +28,18 @@ import type { ArticleImporter } from "#features/feeds/article-import.ts";
 import { decodeXml } from "#shared/util/decode-body.ts";
 import { httpStatusFailure } from "#shared/util/fetch-failure.ts";
 
-const jsonHubsPattern = /"hubs"\s*:/u;
-const jsonFeedHubsCheck = Schema.Compile(
-  Type.Object(
-    {
-      hubs: Type.Array(
-        Type.Object(
-          {
-            type: Type.Optional(Type.Unknown()),
-            url: Type.Optional(Type.Unknown()),
-          },
-          { additionalProperties: true },
-        ),
-      ),
-    },
-    { additionalProperties: true },
-  ),
-);
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
 
 function extractJsonFeedHubUrl(text: string): string | undefined {
-  if (!jsonHubsPattern.test(text)) return undefined;
+  if (!/"hubs"\s*:/u.test(text)) return undefined;
   try {
     const parsed: unknown = JSON.parse(text);
-    if (!jsonFeedHubsCheck.Check(parsed)) return undefined;
-    for (const hub of parsed.hubs) {
-      if (hub.type === "WebSub" && typeof hub.url === "string") {
-        return hub.url;
-      }
+    const hubs = isRecord(parsed) ? parsed["hubs"] : undefined;
+    if (!Array.isArray(hubs) || !hubs.every(isRecord)) return undefined;
+    for (const hub of hubs) {
+      const url = hub["url"];
+      if (hub["type"] === "WebSub" && typeof url === "string") return url;
     }
   } catch {}
   return undefined;
