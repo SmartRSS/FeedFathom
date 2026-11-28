@@ -55,84 +55,62 @@ export type ReaderResponse =
       ok: false;
     });
 
-const isEnvelope = (
-  value: Record<string, unknown>,
+type FieldCheck = (value: unknown) => boolean;
+
+const isString: FieldCheck = (value) => typeof value === "string";
+const is =
+  (expected: unknown): FieldCheck =>
+  (value) =>
+    value === expected;
+const oneOf =
+  (options: readonly string[]): FieldCheck =>
+  (value) =>
+    isOneOf(value, options);
+
+const requestShapes: Record<string, FieldCheck>[] = [
+  { action: is("capabilities") },
+  { action: is("fetch"), url: isString },
+];
+const responseShapes: Record<string, FieldCheck>[] = [
+  { action: is("capabilities"), available: is(true), ok: is(true) },
+  { action: is("fetch"), finalUrl: isString, html: isString, ok: is(true) },
+  {
+    action: oneOf(readerActions),
+    error: oneOf(readerErrorCodes),
+    ok: is(false),
+  },
+];
+
+const matchesShape = (
+  value: unknown,
   kind: "request" | "response",
-): boolean =>
-  value["channel"] === readerBridgeChannel &&
-  typeof value["id"] === "string" &&
-  requestIdPattern.test(value["id"]) &&
-  value["type"] === kind &&
-  value["version"] === readerBridgeVersion;
-
-const isCapabilitiesRequest = (value: unknown): value is ReaderRequest =>
-  hasExactKeys(value, ["action", "channel", "id", "type", "version"]) &&
-  value.action === "capabilities" &&
-  isEnvelope(value, "request");
-
-const isFetchRequest = (value: unknown): value is ReaderRequest =>
-  hasExactKeys(value, ["action", "channel", "id", "type", "url", "version"]) &&
-  value.action === "fetch" &&
-  typeof value.url === "string" &&
-  isEnvelope(value, "request");
+  fields: Record<string, FieldCheck>,
+): boolean => {
+  const keys = [...Object.keys(fields), "channel", "id", "type", "version"];
+  if (!hasExactKeys(value, keys)) return false;
+  for (const [key, check] of Object.entries(fields)) {
+    if (!check(value[key])) return false;
+  }
+  return (
+    value["channel"] === readerBridgeChannel &&
+    typeof value["id"] === "string" &&
+    requestIdPattern.test(value["id"]) &&
+    value["type"] === kind &&
+    value["version"] === readerBridgeVersion
+  );
+};
 
 export const isReaderRequest = (value: unknown): value is ReaderRequest =>
-  isCapabilitiesRequest(value) || isFetchRequest(value);
+  requestShapes.some((shape) => matchesShape(value, "request", shape));
 
-const isCapabilitiesResponse = (value: unknown): value is ReaderResponse =>
-  hasExactKeys(value, [
-    "action",
-    "available",
-    "channel",
-    "id",
-    "ok",
-    "type",
-    "version",
-  ]) &&
-  value.action === "capabilities" &&
-  value.available === true &&
-  value.ok === true &&
-  isEnvelope(value, "response");
-
-const isFetchResponse = (value: unknown): value is ReaderResponse =>
-  hasExactKeys(value, [
-    "action",
-    "channel",
-    "finalUrl",
-    "html",
-    "id",
-    "ok",
-    "type",
-    "version",
-  ]) &&
-  value.action === "fetch" &&
-  typeof value.finalUrl === "string" &&
-  typeof value.html === "string" &&
-  value.ok === true &&
-  isEnvelope(value, "response");
-
-const isErrorResponse = (value: unknown): value is ReaderResponse =>
-  hasExactKeys(value, [
-    "action",
-    "channel",
-    "error",
-    "id",
-    "ok",
-    "type",
-    "version",
-  ]) &&
-  isOneOf(value.action, readerActions) &&
-  isOneOf(value.error, readerErrorCodes) &&
-  value.ok === false &&
-  isEnvelope(value, "response");
+const isReaderResponse = (value: unknown): value is ReaderResponse =>
+  responseShapes.some((shape) => matchesShape(value, "response", shape));
 
 export const isReaderResponseForRequest = (
   value: unknown,
   request: ReaderRequest,
 ): value is ReaderResponse =>
-  (isCapabilitiesResponse(value) ||
-    isFetchResponse(value) ||
-    isErrorResponse(value)) &&
+  isReaderResponse(value) &&
   value.action === request.action &&
   value.id === request.id;
 

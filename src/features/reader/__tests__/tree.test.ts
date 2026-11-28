@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import type { FoldersDataService } from "#features/feeds/folder-data-service.ts";
 import type { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
-import { getTreeHandler } from "#features/reader/routes/tree.ts";
+import { getTreeHandler } from "#features/reader/routes.ts";
 import type { AuthedUser } from "#features/auth/session-plugin.ts";
 
 const services = {

@@ -1,10 +1,5 @@
 import type { AppConfig } from "#platform/config.ts";
-import type { FaviconRefresher } from "#features/feeds/favicon-refresher.ts";
-import type { FeedParser } from "#features/feeds/feed-parser.ts";
-import type { RetentionService } from "#features/feeds/retention.ts";
-import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
-import type { SourceEnqueuer } from "#features/feeds/source-enqueue.ts";
-import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
+import type * as feeds from "#features/feeds/services.ts";
 import { Type } from "typebox";
 import Schema from "typebox/schema";
 import { DelayedError, type Job, type JobsOptions } from "bullmq";
@@ -75,7 +70,15 @@ type JobWorker = {
   waitUntilReady(): Promise<unknown>;
 };
 
-export type MainWorkerServices = {
+export type MainWorkerServices = Pick<
+  typeof feeds,
+  | "faviconRefresher"
+  | "feedParser"
+  | "retentionService"
+  | "sourceEnqueuer"
+  | "sourcesDataService"
+  | "webSubSubscriber"
+> & {
   bullmqQueue: MainWorkerQueue;
   config: AppConfig;
   createWorker(
@@ -90,23 +93,8 @@ export type MainWorkerServices = {
     ) => Promise<WorkerReply>,
     options: { concurrency: number; lockDuration: number },
   ): JobWorker;
-  faviconRefresher: Pick<
-    FaviconRefresher,
-    "enqueueRefreshes" | "refreshFavicon"
-  >;
-  feedParser: Pick<FeedParser, "discoverAndSubscribeWebSub" | "parseSource">;
   jobHandlers: WorkerJobHandlers;
   requestHandlers: WorkerRequestHandlers;
-  retentionService: Pick<RetentionService, "prune">;
-  sourceEnqueuer: Pick<
-    SourceEnqueuer,
-    "enqueueDueSources" | "requeuePendingRefresh" | "runParse"
-  >;
-  sourcesDataService: Pick<
-    SourcesDataService,
-    "findSourceById" | "getSourcesDueFaviconRefresh" | "getSourcesToProcess"
-  >;
-  webSubSubscriber: Pick<WebSubSubscriber, "renewDue">;
 };
 
 const workerRequestConcurrency = 8;

@@ -89,7 +89,7 @@ The dashboard prefetches the next article in idle time (#716), so a cached copy 
 
 ### Favicons are content-addressed and pruned to the latest tree
 
-**Where:** `src/spa/sw.ts`, the `/api/favicon/` route, `pruneFavicons()`, `CacheScope.prunedFavicons`; `src/features/reader/routes/tree.ts`, the favicon `?v=` fingerprint
+**Where:** `src/spa/sw.ts`, the `/api/favicon/` route, `pruneFavicons()`, `CacheScope.prunedFavicons`; `src/features/reader/routes.ts`, the favicon `?v=` fingerprint
 
 The tree route appends a fingerprint of the favicon as `?v=`, so a path always decodes to the same bytes and a cached favicon is served cache-first with no revalidation. A miss bypasses the HTTP cache so copies stored there before favicons carried their CSP are not copied in. A changed icon gets a new URL and removed sources leave icons behind, so only the icons the latest tree names stay cached. The scope remembers the set it last pruned to, so a tree that names the same icons costs no scan of the cache.
 
