@@ -75,45 +75,44 @@ export function treeTabStopKey(
   return first ? treeNodeKey(first) : undefined;
 }
 
-export function withUnreadCounts(
+function withSourceUnread(
   nodes: TreeNode[],
-  counts: ReadonlyMap<string, number>,
+  unread: (source: Extract<TreeNode, { type: "source" }>) => number,
 ): TreeNode[] {
-  if (counts.size === 0) return nodes;
   let changed = false;
   const next = nodes.map((node) => {
     if (node.type === "folder") {
-      const children = withUnreadCounts(node.children, counts);
+      const children = withSourceUnread(node.children, unread);
       if (children === node.children) return node;
       changed = true;
       return { ...node, children };
     }
-    const count = counts.get(node.uid);
-    if (count === undefined || count === node.unreadCount) return node;
+    const count = unread(node);
+    if (count === node.unreadCount) return node;
     changed = true;
     return { ...node, unreadCount: count };
   });
   return changed ? next : nodes;
 }
 
+export function withUnreadCounts(
+  nodes: TreeNode[],
+  counts: ReadonlyMap<string, number>,
+): TreeNode[] {
+  if (counts.size === 0) return nodes;
+  return withSourceUnread(
+    nodes,
+    (source) => counts.get(source.uid) ?? source.unreadCount,
+  );
+}
+
 export function withDecrementedUnread(
   nodes: TreeNode[],
   deltas: Map<string, number>,
 ): TreeNode[] {
-  let changed = false;
-  const next = nodes.map((node) => {
-    if (node.type === "folder") {
-      const children = withDecrementedUnread(node.children, deltas);
-      if (children === node.children) return node;
-      changed = true;
-      return { ...node, children };
-    }
-    const delta = deltas.get(node.uid);
-    if (!delta) return node;
-    changed = true;
-    return { ...node, unreadCount: Math.max(0, node.unreadCount - delta) };
-  });
-  return changed ? next : nodes;
+  return withSourceUnread(nodes, (source) =>
+    Math.max(0, source.unreadCount - (deltas.get(source.uid) ?? 0)),
+  );
 }
 
 export function readStateDeltas(

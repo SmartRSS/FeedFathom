@@ -10,7 +10,7 @@ import type { TreeNode } from "#shared/contracts/responses.ts";
 import type { failureDetails } from "./api.ts";
 import { FailingFeedPanel } from "./failure-details.tsx";
 import { treeNodeKey, treeTabStopKey, type ListNode } from "./feed-tree.ts";
-import { Icon } from "./icon.tsx";
+import { ToolbarButton } from "./page-toolbar.tsx";
 import { feedFilterBox } from "./preferences.ts";
 import { ForEachNode, TreeItem } from "./tree-item.tsx";
 import addFolderRaw from "./assets/icons/Document/folder-add-fill.svg?raw";
@@ -83,52 +83,42 @@ export function SourcesPane(props: {
       ref={props.ref}
     >
       <div class="toolbar">
-        <button
-          aria-label="add source"
+        <ToolbarButton
+          icon={addRaw}
+          label="add source"
           title="Add feed"
           ref={props.addSourceRef}
           onClick={() => props.onAddSource()}
-        >
-          <Icon raw={addRaw} />
-          <span class="toolbar-label">Add feed</span>
-        </button>
-        <button
-          aria-label="add folder"
+        />
+        <ToolbarButton
+          icon={addFolderRaw}
+          label="add folder"
           title="Add folder"
           onClick={() => props.onAddFolder()}
-        >
-          <Icon raw={addFolderRaw} />
-          <span class="toolbar-label">Add folder</span>
-        </button>
-        <button
-          aria-label="source properties"
+        />
+        <ToolbarButton
+          icon={editRaw}
+          label="source properties"
           title="Edit"
           disabled={!props.editable}
           ref={props.propertiesRef}
           onClick={() => props.onProperties()}
-        >
-          <Icon raw={editRaw} />
-          <span class="toolbar-label">Edit</span>
-        </button>
-        <button
-          aria-label="delete source"
+        />
+        <ToolbarButton
+          icon={removeRaw}
+          label="delete source"
           title="Delete"
           disabled={!props.editable}
           onClick={() => props.onDelete()}
-        >
-          <Icon raw={removeRaw} />
-          <span class="toolbar-label">Delete</span>
-        </button>
+        />
         <span />
-        <button
-          aria-label="options"
-          title="Options"
+        <ToolbarButton
           class="only-mobile"
+          icon={settingsRaw}
+          label="options"
+          title="Options"
           onClick={() => props.onOptions()}
-        >
-          <Icon raw={settingsRaw} />
-          <span class="toolbar-label">Options</span>
-        </button>
+        />
       </div>
       <Show
         when={!props.loading}

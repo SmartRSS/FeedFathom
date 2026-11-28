@@ -1,4 +1,11 @@
-import { createSignal, createUniqueId, For, onSettled, Show } from "solid-js";
+import {
+  createSignal,
+  createUniqueId,
+  For,
+  onSettled,
+  Show,
+  type Element,
+} from "solid-js";
 import type { Static } from "typebox";
 import {
   type sessionResponse,
@@ -44,7 +51,7 @@ import {
 } from "./sw-protocol.ts";
 import { describeUserAgent } from "./user-agent.ts";
 import { helpDialog } from "./dialog.tsx";
-import { PageToolbar } from "./page-toolbar.tsx";
+import { AppLink, PageToolbar } from "./page-toolbar.tsx";
 
 type SessionUser = NonNullable<Static<typeof sessionResponse>["user"]>;
 
@@ -71,25 +78,14 @@ function sectionFromHash(hash: string): SectionId {
   return section?.id ?? sectionAliases[id] ?? "reading";
 }
 
-function PreferenceCheckbox(props: {
-  hint?: string;
-  label: string;
-  preference: Preference<boolean>;
+function PreferenceField(props: {
+  children: (hintId: string | undefined) => Element;
+  hint?: string | undefined;
 }) {
   const hintId = createUniqueId();
   return (
     <div class="options-field">
-      <label class="options-check">
-        <input
-          aria-describedby={props.hint ? hintId : undefined}
-          checked={props.preference.get()}
-          type="checkbox"
-          onChange={(event) =>
-            props.preference.set(event.currentTarget.checked)
-          }
-        />
-        <span>{props.label}</span>
-      </label>
+      {props.children(props.hint ? hintId : undefined)}
       <Show when={props.hint}>
         <p class="options-hint" id={hintId}>
           {props.hint}
@@ -99,38 +95,97 @@ function PreferenceCheckbox(props: {
   );
 }
 
+function PreferenceCheckbox(props: {
+  hint?: string;
+  label: string;
+  preference: Preference<boolean>;
+}) {
+  return (
+    <PreferenceField hint={props.hint}>
+      {(hintId) => (
+        <label class="options-check">
+          <input
+            aria-describedby={hintId}
+            checked={props.preference.get()}
+            type="checkbox"
+            onChange={(event) =>
+              props.preference.set(event.currentTarget.checked)
+            }
+          />
+          <span>{props.label}</span>
+        </label>
+      )}
+    </PreferenceField>
+  );
+}
+
 function PreferenceSelect<T extends boolean | string>(props: {
   hint?: string;
   label: string;
   preference: Setting<T>;
 }) {
-  const hintId = createUniqueId();
   return (
-    <div class="options-field">
-      <label>
-        {props.label}
-        <select
-          aria-describedby={props.hint ? hintId : undefined}
-          value={String(props.preference.get())}
-          onChange={(event) => {
-            const { value } = event.currentTarget;
-            const choice = props.preference.choices.find(
-              ([key]) => String(key) === value,
-            );
-            if (choice) props.preference.set(choice[0]);
-          }}
-        >
-          <For each={props.preference.choices}>
-            {([value, label]) => <option value={String(value)}>{label}</option>}
-          </For>
-        </select>
-      </label>
-      <Show when={props.hint}>
-        <p class="options-hint" id={hintId}>
-          {props.hint}
-        </p>
-      </Show>
-    </div>
+    <PreferenceField hint={props.hint}>
+      {(hintId) => (
+        <label>
+          {props.label}
+          <select
+            aria-describedby={hintId}
+            value={String(props.preference.get())}
+            onChange={(event) => {
+              const { value } = event.currentTarget;
+              const choice = props.preference.choices.find(
+                ([key]) => String(key) === value,
+              );
+              if (choice) props.preference.set(choice[0]);
+            }}
+          >
+            <For each={props.preference.choices}>
+              {([value, label]) => (
+                <option value={String(value)}>{label}</option>
+              )}
+            </For>
+          </select>
+        </label>
+      )}
+    </PreferenceField>
+  );
+}
+
+function createFormStatus(handleUnauthorized: (cause: unknown) => boolean) {
+  const [loading, setLoading] = createSignal(false);
+  const [message, setMessage] = createSignal("");
+  const [failed, setFailed] = createSignal(false);
+  async function run(
+    send: () => Promise<void>,
+    done: string,
+    fallback: string,
+  ) {
+    if (loading()) return;
+    setLoading(true);
+    setMessage("");
+    try {
+      await send();
+      setFailed(false);
+      setMessage(done);
+    } catch (cause) {
+      if (handleUnauthorized(cause)) return;
+      setFailed(true);
+      setMessage(messageOf(cause, fallback));
+    } finally {
+      setLoading(false);
+    }
+  }
+  return { failed, loading, message, run, setMessage };
+}
+
+function FormStatus(props: { status: ReturnType<typeof createFormStatus> }) {
+  return (
+    <Show when={props.status.message()}>
+      {(message) => (
+        <p role={props.status.failed() ? "alert" : "status"}>{message()}</p>
+      )}
+    </Show>
   );
 }
 
@@ -155,15 +210,11 @@ export function Options(props: {
   const [oldPassword, setOldPassword] = createSignal("");
   const [password, setPassword] = createSignal("");
   const [passwordConfirm, setPasswordConfirm] = createSignal("");
-  const [passwordLoading, setPasswordLoading] = createSignal(false);
-  const [passwordMessage, setPasswordMessage] = createSignal("");
-  const [passwordFailed, setPasswordFailed] = createSignal(false);
+  const passwordStatus = createFormStatus(props.handleUnauthorized);
   const [passwordErrors, setPasswordErrors] = createSignal<
     Partial<Record<AccountField, string>>
   >({});
-  const [opmlLoading, setOpmlLoading] = createSignal(false);
-  const [opmlMessage, setOpmlMessage] = createSignal("");
-  const [opmlFailed, setOpmlFailed] = createSignal(false);
+  const opmlStatus = createFormStatus(props.handleUnauthorized);
   const [user, setUser] = createSignal<SessionUser>();
   const [sessionMessage, setSessionMessage] = createSignal("");
   const [logoutLoading, setLogoutLoading] = createSignal(false);
@@ -213,33 +264,15 @@ export function Options(props: {
     }
   }
 
-  async function revokeSession(id: number) {
+  async function revoke(id: number, path: string, fallback: string) {
     setRevokingId(id);
     setSessionsMessage("");
     try {
-      await api(`/options/sessions/${id}`, successResponse, {
-        method: "DELETE",
-      });
+      await api(path, successResponse, { method: "DELETE" });
       await loadSessions();
     } catch (cause) {
       if (props.handleUnauthorized(cause)) return;
-      setSessionsMessage(messageOf(cause, "Could not sign out that session."));
-    } finally {
-      setRevokingId(undefined);
-    }
-  }
-
-  async function revokeOtherSessions() {
-    setRevokingId(-1);
-    setSessionsMessage("");
-    try {
-      await api("/options/sessions", successResponse, { method: "DELETE" });
-      await loadSessions();
-    } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
-      setSessionsMessage(
-        messageOf(cause, "Could not sign out the other sessions."),
-      );
+      setSessionsMessage(messageOf(cause, fallback));
     } finally {
       setRevokingId(undefined);
     }
@@ -260,60 +293,44 @@ export function Options(props: {
     }
   }
 
-  async function submitPassword(event: Event) {
+  function submitPassword(event: Event) {
     event.preventDefault();
-    if (passwordLoading()) return;
-    setPasswordMessage("");
+    if (passwordStatus.loading()) return;
+    passwordStatus.setMessage("");
     const errors = accountFieldErrors({
       confirm: passwordConfirm(),
       password: password(),
     });
     setPasswordErrors(errors);
     if (Object.keys(errors).length > 0) return;
-    setPasswordLoading(true);
-    try {
-      await api("/options/password", successResponse, {
-        json: {
-          oldPassword: oldPassword(),
-          password1: password(),
-          password2: passwordConfirm(),
-        },
-        method: "POST",
-        request: passwordRequest,
-      });
-      setPasswordFailed(false);
-      setPasswordMessage("Password changed.");
-      void loadSessions();
-    } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
-      setPasswordFailed(true);
-      setPasswordMessage(messageOf(cause, "Could not change your password."));
-    } finally {
-      setPasswordLoading(false);
-    }
+    void passwordStatus.run(
+      async () => {
+        await api("/options/password", successResponse, {
+          json: {
+            oldPassword: oldPassword(),
+            password1: password(),
+            password2: passwordConfirm(),
+          },
+          method: "POST",
+          request: passwordRequest,
+        });
+        void loadSessions();
+      },
+      "Password changed.",
+      "Could not change your password.",
+    );
   }
 
-  async function submitOpml(
-    event: SubmitEvent & { currentTarget: HTMLFormElement },
-  ) {
+  function submitOpml(event: SubmitEvent & { currentTarget: HTMLFormElement }) {
     event.preventDefault();
-    if (opmlLoading()) return;
-    setOpmlLoading(true);
-    setOpmlMessage("");
-    try {
-      await api("/options/opml", successResponse, {
-        body: new FormData(event.currentTarget),
-        method: "POST",
-      });
-      setOpmlFailed(false);
-      setOpmlMessage("Subscriptions imported.");
-    } catch (cause) {
-      if (props.handleUnauthorized(cause)) return;
-      setOpmlFailed(true);
-      setOpmlMessage(messageOf(cause, "Could not import the OPML file."));
-    } finally {
-      setOpmlLoading(false);
-    }
+    const body = new FormData(event.currentTarget);
+    void opmlStatus.run(
+      async () => {
+        await api("/options/opml", successResponse, { body, method: "POST" });
+      },
+      "Subscriptions imported.",
+      "Could not import the OPML file.",
+    );
   }
 
   return (
@@ -483,14 +500,10 @@ export function Options(props: {
                   required
                 />
               </label>
-              <button class="button-primary" disabled={opmlLoading()}>
-                {opmlLoading() ? "Importing…" : "Import"}
+              <button class="button-primary" disabled={opmlStatus.loading()}>
+                {opmlStatus.loading() ? "Importing…" : "Import"}
               </button>
-              <Show when={opmlMessage()}>
-                {(message) => (
-                  <p role={opmlFailed() ? "alert" : "status"}>{message()}</p>
-                )}
-              </Show>
+              <FormStatus status={opmlStatus} />
             </form>
             <section class="options-card">
               <h2>Export OPML</h2>
@@ -519,15 +532,9 @@ export function Options(props: {
                     {account().name} ({account().email})
                   </p>
                   <Show when={account().isAdmin}>
-                    <a
-                      href="/admin"
-                      onClick={(event) => {
-                        event.preventDefault();
-                        props.navigate("/admin");
-                      }}
-                    >
+                    <AppLink href="/admin" navigate={props.navigate}>
                       Admin
-                    </a>
+                    </AppLink>
                   </Show>
                   <button
                     type="button"
@@ -564,7 +571,13 @@ export function Options(props: {
                         <button
                           type="button"
                           disabled={revokingId() !== undefined}
-                          onClick={() => void revokeSession(session.id)}
+                          onClick={() =>
+                            void revoke(
+                              session.id,
+                              `/options/sessions/${session.id}`,
+                              "Could not sign out that session.",
+                            )
+                          }
                         >
                           {revokingId() === session.id
                             ? "Signing out…"
@@ -578,7 +591,13 @@ export function Options(props: {
                   <button
                     type="button"
                     disabled={revokingId() !== undefined}
-                    onClick={() => void revokeOtherSessions()}
+                    onClick={() =>
+                      void revoke(
+                        -1,
+                        "/options/sessions",
+                        "Could not sign out the other sessions.",
+                      )
+                    }
                   >
                     {revokingId() === -1
                       ? "Signing out…"
@@ -612,16 +631,15 @@ export function Options(props: {
                 value={passwordConfirm()}
                 onInput={setPasswordConfirm}
               />
-              <button class="button-primary" disabled={passwordLoading()}>
-                {passwordLoading() ? "Changing password…" : "Change password"}
+              <button
+                class="button-primary"
+                disabled={passwordStatus.loading()}
+              >
+                {passwordStatus.loading()
+                  ? "Changing password…"
+                  : "Change password"}
               </button>
-              <Show when={passwordMessage()}>
-                {(message) => (
-                  <p role={passwordFailed() ? "alert" : "status"}>
-                    {message()}
-                  </p>
-                )}
-              </Show>
+              <FormStatus status={passwordStatus} />
             </form>
           </section>
         </Show>

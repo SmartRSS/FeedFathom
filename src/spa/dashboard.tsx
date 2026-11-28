@@ -165,7 +165,7 @@ function createRowFlags(indexes: Accessor<ReadonlySet<number>>) {
   return (index: number) => flags[index] === true;
 }
 
-export function Dashboard(props: {
+export type ShellProps = {
   backPane(): void;
   closeDiscovery(): Promise<void>;
   discovery(): boolean;
@@ -174,9 +174,14 @@ export function Dashboard(props: {
   navigate(to: string): void;
   openDiscovery(): void;
   pane(): DashboardPane;
-  preview?: Extract<Route, { name: "preview" }> | undefined;
   whenPaneShown(run: () => void): void;
-}) {
+};
+
+export function Dashboard(
+  props: ShellProps & {
+    preview?: Extract<Route, { name: "preview" }> | undefined;
+  },
+) {
   let disposed = false;
   let sourcesPaneElement: HTMLElement | undefined;
   let addSourceButton: HTMLButtonElement | undefined;

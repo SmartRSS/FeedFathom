@@ -3,8 +3,7 @@ import type { Article } from "#shared/contracts/responses.ts";
 import { ArticleMarkup } from "./article-markup.tsx";
 import { Enclosures } from "./enclosures.tsx";
 import type { ReaderContent } from "./reader-extraction.ts";
-import { Icon } from "./icon.tsx";
-import { BackButton } from "./page-toolbar.tsx";
+import { BackButton, ToolbarButton } from "./page-toolbar.tsx";
 import { displayModes, type ReaderState } from "./reader-content.ts";
 import { ReaderHeader } from "./reader-header.tsx";
 import removeRaw from "./assets/icons/System/delete-bin-7-fill.svg?raw";
@@ -59,24 +58,21 @@ export function ReaderPane(props: {
     >
       <div class="toolbar">
         <BackButton backPane={props.backPane} />
-        <button
-          aria-label="delete article"
+        <ToolbarButton
+          icon={removeRaw}
+          label="delete article"
           title="Delete article"
+          text="Delete"
           disabled={!props.hasArticle}
           onClick={(event) => props.onDelete(event)}
-        >
-          <Icon raw={removeRaw} />
-          <span class="toolbar-label">Delete</span>
-        </button>
-        <button
-          aria-label="share article"
+        />
+        <ToolbarButton
+          icon={shareRaw}
+          label="share article"
           title="Share"
           disabled={!props.hasArticle}
           onClick={() => props.onShare()}
-        >
-          <Icon raw={shareRaw} />
-          <span class="toolbar-label">Share</span>
-        </button>
+        />
         <span />
         <Show when={props.reader.available()}>
           <select
@@ -101,14 +97,12 @@ export function ReaderPane(props: {
             </For>
           </select>
         </Show>
-        <button
-          aria-label="options"
+        <ToolbarButton
+          icon={settingsRaw}
+          label="options"
           title="Options"
           onClick={() => props.onOptions()}
-        >
-          <Icon raw={settingsRaw} />
-          <span class="toolbar-label">Options</span>
-        </button>
+        />
       </div>
       <div
         class={[

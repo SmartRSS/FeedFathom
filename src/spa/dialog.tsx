@@ -1,30 +1,26 @@
-import { createEffect, createSignal, For, onCleanup, Show } from "solid-js";
+import {
+  createEffect,
+  createSignal,
+  For,
+  Match,
+  onCleanup,
+  Show,
+  Switch,
+} from "solid-js";
 import { shortcutHelp } from "./keyboard-shortcuts.ts";
 
 export const isDialogOpen = () =>
   document.querySelector("dialog[open]") !== null;
 
-type DialogRequest =
-  | {
-      kind: "confirm";
-      title: string;
-      message: string;
-      danger: boolean;
-      confirmLabel: string;
-      resolve(value: boolean | string | null): void;
-    }
-  | {
-      kind: "prompt";
-      title: string;
-      label: string;
-      initial: string;
-      confirmLabel: string;
-      resolve(value: boolean | string | null): void;
-    }
-  | {
-      kind: "help";
-      resolve(value: boolean | string | null): void;
-    };
+type DialogRequest = {
+  confirmLabel: string;
+  danger: boolean;
+  initial: string;
+  kind: "confirm" | "help" | "prompt";
+  resolve(value: boolean | string | null): void;
+  text: string;
+  title: string;
+};
 
 function Shortcuts() {
   return (
@@ -77,9 +73,10 @@ export function confirmDialog(
     show({
       confirmLabel: options.confirmLabel,
       danger: options.danger ?? false,
+      initial: "",
       kind: "confirm",
-      message,
       resolve: (value) => resolve(value === true),
+      text: message,
       title,
     }),
   );
@@ -93,10 +90,11 @@ export function promptDialog(
   return new Promise((resolve) =>
     show({
       confirmLabel: options.confirmLabel,
+      danger: false,
       initial: options.initial ?? "",
       kind: "prompt",
-      label,
       resolve: (value) => resolve(typeof value === "string" ? value : null),
+      text: label,
       title,
     }),
   );
@@ -104,7 +102,15 @@ export function promptDialog(
 
 export function helpDialog(): Promise<void> {
   return new Promise((resolve) =>
-    show({ kind: "help", resolve: () => resolve() }),
+    show({
+      confirmLabel: "Close",
+      danger: false,
+      initial: "",
+      kind: "help",
+      resolve: () => resolve(),
+      text: "",
+      title: "Keyboard shortcuts",
+    }),
   );
 }
 
@@ -150,44 +156,6 @@ export function DialogHost() {
     if (current) finish(cancelValue(current));
   };
 
-  const submitPrompt = () => {
-    const current = request();
-    if (current?.kind !== "prompt") return;
-    finish(inputRef?.value ?? "");
-  };
-
-  const text = () => {
-    const current = request();
-    if (!current) return "";
-    return current.kind === "prompt"
-      ? current.label
-      : current.kind === "confirm"
-        ? current.message
-        : "";
-  };
-  const title = () => {
-    const current = request();
-    return current?.kind === "help"
-      ? "Keyboard shortcuts"
-      : (current?.title ?? "");
-  };
-  const promptRequest = () => {
-    const current = request();
-    return current?.kind === "prompt" ? current : undefined;
-  };
-  const helpRequest = () => {
-    const current = request();
-    return current?.kind === "help" ? current : undefined;
-  };
-  const confirmLabel = () => {
-    const current = request();
-    return current?.kind === "help" ? "" : (current?.confirmLabel ?? "");
-  };
-  const danger = () => {
-    const current = request();
-    return current?.kind === "confirm" && current.danger;
-  };
-
   return (
     <Show when={request()}>
       {(current) => (
@@ -218,13 +186,13 @@ export function DialogHost() {
           <form
             onSubmit={(event) => {
               event.preventDefault();
-              if (current().kind === "prompt") submitPrompt();
+              if (current().kind === "prompt") finish(inputRef?.value ?? "");
               else if (current().kind === "confirm") finish(true);
               else cancel();
             }}
           >
             <h2 class="app-dialog-title" id="app-dialog-title">
-              {title()}
+              {current().title}
             </h2>
             <button
               aria-label="Close"
@@ -235,44 +203,37 @@ export function DialogHost() {
             >
               ×
             </button>
-            <Show
-              when={helpRequest()}
-              fallback={
-                <Show
-                  when={promptRequest()}
-                  fallback={<p id="app-dialog-prompt">{text()}</p>}
-                >
-                  {(prompt) => (
-                    <label>
-                      <span id="app-dialog-prompt">{text()}</span>
-                      <input
-                        autofocus
-                        ref={inputRef}
-                        type="text"
-                        value={prompt().initial}
-                      />
-                    </label>
-                  )}
-                </Show>
-              }
-            >
-              <Shortcuts />
-            </Show>
+            <Switch fallback={<p id="app-dialog-prompt">{current().text}</p>}>
+              <Match when={current().kind === "help"}>
+                <Shortcuts />
+              </Match>
+              <Match when={current().kind === "prompt"}>
+                <label>
+                  <span id="app-dialog-prompt">{current().text}</span>
+                  <input
+                    autofocus
+                    ref={inputRef}
+                    type="text"
+                    value={current().initial}
+                  />
+                </label>
+              </Match>
+            </Switch>
             <div class="app-dialog-actions">
-              <Show when={!helpRequest()}>
+              <Show when={current().kind !== "help"}>
                 <button type="button" onClick={cancel}>
                   Cancel
                 </button>
               </Show>
               <button
                 class={{
-                  "app-dialog-danger": danger(),
-                  "button-primary": !danger(),
+                  "app-dialog-danger": current().danger,
+                  "button-primary": !current().danger,
                 }}
                 ref={confirmRef}
                 type="submit"
               >
-                {helpRequest() ? "Close" : confirmLabel()}
+                {current().confirmLabel}
               </button>
             </div>
           </form>
