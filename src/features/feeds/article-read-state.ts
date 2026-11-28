@@ -26,9 +26,6 @@ export const unreadCondition = (columns: ReadStateColumns): SQL =>
     )
   )`;
 
-const notRemovedCondition = (columns: ReadStateColumns): SQL =>
-  sql`(${columns.userId} IS NULL OR ${columns.deletedAt} IS NULL)`;
-
 export const readCondition = (columns: ReadStateColumns): SQL =>
   sql`(
     ${columns.userId} IS NOT NULL
@@ -50,5 +47,5 @@ export const articleFilterCondition = (
 ): SQL => {
   if (filter === "unread") return unreadCondition(columns);
   if (filter === "read") return readCondition(columns);
-  return notRemovedCondition(columns);
+  return sql`(${columns.userId} IS NULL OR ${columns.deletedAt} IS NULL)`;
 };

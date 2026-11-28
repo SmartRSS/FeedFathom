@@ -45,7 +45,7 @@ The server waits `workerRequestTimeoutMs` (60 s) for the whole exchange, adding 
 
 ### A client that leaves cancels its Find or Preview request in the worker
 
-**Where:** `src/platform/worker-requests.ts`, `WorkerRequests.request()`, `workerRequestCancelChannel`, `listenForWorkerRequestCancels()`; `src/platform/http/request-deadline.ts`, `RequestDeadline`; `src/worker.ts`; `src/features/feeds/routes/find.ts`, `src/features/feeds/routes/preview.ts`
+**Where:** `src/platform/worker-requests.ts`, `WorkerRequests.request()`, `workerRequestCancelChannel`, `listenForWorkerRequestCancels()`; `src/platform/http/request-deadline.ts`, `RequestDeadline`; `src/worker.ts`; `src/features/feeds/routes.ts`, `GET /api/find`, `GET /api/preview`
 
 Bun aborts `request.signal` when the browser drops the connection, and the SPA drops it often: feed discovery cancels the previous lookup on each new one, and `raceGet` aborts the loser of a stalled GET. The find and preview routes pass that signal to `WorkerRequests.request`, which joins it to the request's deadline, stops waiting, and publishes the job id on the `requests:cancel` Redis channel. Every worker subscribes on a dedicated connection and calls BullMQ's `cancelJob`, which is a no-op on workers that do not hold the job. The job's abort signal reaches the handler and its `HttpClient.get`, whose deadline aborts the outbound fetch and rate-limiter wait with the client's reason. `answerWorkerRequest` answers a cancelled job as failed without logging it, since nobody reads the reply.
 

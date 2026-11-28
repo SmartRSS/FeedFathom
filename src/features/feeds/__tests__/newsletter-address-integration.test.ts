@@ -14,7 +14,6 @@ import { ArticlesDataService } from "#features/feeds/article-data-service.ts";
 import { ArticleImporter } from "#features/feeds/article-import.ts";
 import { OutboundFetchBudget } from "#features/feeds/outbound-fetch-budget.ts";
 import { RetentionService } from "#features/feeds/retention.ts";
-import { postNewsletterAddressHandler } from "#features/feeds/routes/newsletter-address.ts";
 import { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
 import {
@@ -24,6 +23,7 @@ import {
 import {
   createFeedRoutes,
   type FeedRouteServices,
+  postNewsletterAddressHandler,
 } from "#features/feeds/routes.ts";
 import {
   createReaderRoutes,

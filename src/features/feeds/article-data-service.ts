@@ -324,18 +324,8 @@ export class ArticlesDataService {
         )
         .onConflictDoUpdate({
           set: {
-            author: sql`
-              CASE
-                WHEN excluded.author IS DISTINCT FROM ${articles.author} THEN excluded.author
-                ELSE ${articles.author}
-              END
-            `,
-            content: sql`
-              CASE
-                WHEN excluded.content IS DISTINCT FROM ${articles.content} THEN excluded.content
-                ELSE ${articles.content}
-              END
-            `,
+            author: sql`excluded.author`,
+            content: sql`excluded.content`,
             enclosures: sql`excluded.enclosures`,
             lastSeenInFeedAt: sql`excluded.last_seen_in_feed_at`,
             publishedAt: sql`
@@ -350,12 +340,7 @@ export class ArticlesDataService {
                 ELSE GREATEST(${articles.sanitizedVersion}, excluded.sanitized_version)
               END
             `,
-            title: sql`
-              CASE
-                WHEN excluded.title IS DISTINCT FROM ${articles.title} THEN excluded.title
-                ELSE ${articles.title}
-              END
-            `,
+            title: sql`excluded.title`,
             updatedAt: sql`
               CASE
                 WHEN ${fieldChange} THEN
@@ -373,12 +358,7 @@ export class ArticlesDataService {
                 ELSE ${articles.updatedAt}
               END
             `,
-            url: sql`
-              CASE
-                WHEN excluded.url IS DISTINCT FROM ${articles.url} THEN excluded.url
-                ELSE ${articles.url}
-              END
-            `,
+            url: sql`excluded.url`,
           },
           setWhere: sql`
             excluded.last_seen_in_feed_at >= ${articles.lastSeenInFeedAt}

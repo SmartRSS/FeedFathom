@@ -70,26 +70,6 @@ export class ArticleImporter {
         url: article.url,
       });
     }
-    const changed = await this.importArticles(sourceId, rows, {
-      alwaysRecount,
-    });
-    await this.sourcesDataService.successSource(sourceId, {
-      ...(bodyHash === undefined
-        ? {}
-        : { bodyHash: hasExpiringAlert ? null : bodyHash }),
-      cached,
-      homeUrl,
-      notBefore: freshUntil ? new Date(freshUntil) : undefined,
-      trigger,
-    });
-    return changed;
-  }
-
-  private async importArticles(
-    sourceId: number,
-    rows: Omit<ArticleInsert, "lastSeenInFeedAt">[],
-    { alwaysRecount = false }: { alwaysRecount?: boolean } = {},
-  ): Promise<number> {
     let upsertError: unknown;
     let changed = 0;
     try {
@@ -110,6 +90,15 @@ export class ArticleImporter {
     }
     if (upsertError !== undefined) throw upsertError;
     if (changed > 0) this.articleEventPublisher.publish(sourceId, changed);
+    await this.sourcesDataService.successSource(sourceId, {
+      ...(bodyHash === undefined
+        ? {}
+        : { bodyHash: hasExpiringAlert ? null : bodyHash }),
+      cached,
+      homeUrl,
+      notBefore: freshUntil ? new Date(freshUntil) : undefined,
+      trigger,
+    });
     return changed;
   }
 }

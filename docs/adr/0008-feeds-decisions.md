@@ -19,7 +19,7 @@ Every article query joins `user_sources` for the requesting user, and that join,
 
 ### Article visibility and read state each have one SQL definition
 
-**Where:** `src/features/feeds/article-read-state.ts`, `subscriptionSeesArticle`, `unreadCondition`, `readCondition`, `notRemovedCondition`; `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `setUserArticlesRead()`; `src/shared/contracts/responses.ts`, `articleSummaryResponse.read`
+**Where:** `src/features/feeds/article-read-state.ts`, `subscriptionSeesArticle`, `unreadCondition`, `readCondition`, `articleFilterCondition`; `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `setUserArticlesRead()`; `src/shared/contracts/responses.ts`, `articleSummaryResponse.read`
 
 A subscription sees an article when the feed listed it at or after the subscription began. The article list, the `read` flag the server computes for each row, `recomputeUnreadCounts` and retention all use these expressions, because two queries that answer the same question drift apart and an unread badge with nothing behind it is the hardest failure to notice. Unread compares `read_at` with `articles.updated_at`, so a post rewritten after you read it is unread again; `readCondition` spells out `updated_at IS NULL` because `NOT (updated_at > read_at)` is NULL for an unedited article. A removal is terminal and hidden in every filter, marking read never touches `deleted_at`, read and unread partition the rest, and the count tests for the article row itself, because a subscription with no articles leaves the LEFT JOIN's state columns NULL.
 
@@ -79,7 +79,7 @@ A subscription sees an article when `last_seen_in_feed_at` reaches its `created_
 
 ### Unread badges are recounted only when a row changed, an upsert failed, or the import is one-off
 
-**Where:** `src/features/feeds/article-import.ts`, `ArticleImporter.importArticles()`
+**Where:** `src/features/feeds/article-import.ts`, `ArticleImporter.recordFetch()`
 
 Most polls change nothing and the recount aggregates every retained article against every subscriber (#897), so it runs only when a row changed. `batchUpsertArticles` commits batch by batch, so after a failure the badges are recounted anyway and the upsert error re-raised, with a recount error only logged. `alwaysRecount` serves one-off imports (subscribe, mail), where a retry after a crash between upsert and recount changes no row but still has a badge to fix.
 
@@ -123,7 +123,7 @@ What a source carried before anyone subscribed is something no subscriber can se
 
 ### Newsletter articles age out on delivery age alone
 
-**Where:** `src/features/feeds/retention.ts`, `emailRetentionDays`, `deleteUnreachableRows()`
+**Where:** `src/features/feeds/retention.ts`, `emailRetentionDays`, `RetentionService.prune()`
 
 An email source has no feed to drop an item from, and every delivery stamps `last_success`, which would make every earlier newsletter look dropped, so the gone-from-feed rule skips it. A newsletter a current subscriber could have seen is pruned at 90 days of delivery age whether or not anyone deleted it, so an active subscriber who never deletes does not keep every row forever.
 
@@ -135,13 +135,13 @@ With `user_sources` empty, "delete sources nobody subscribes to" deletes every s
 
 ### An expired owner's newsletter address passes to the earliest active subscriber
 
-**Where:** `src/features/feeds/retention.ts`, `deleteUnreachableRows()`; `src/features/feeds/user-source-data-service.ts`, `UserSourcesDataService`
+**Where:** `src/features/feeds/retention.ts`, `RetentionService.prune()`; `src/features/feeds/user-source-data-service.ts`, `UserSourcesDataService`
 
 Migration 0013 made the earliest subscriber of an older shared email source its owner; the others keep their subscriptions, may subscribe again idempotently, and cannot return once they leave. When the owner expires, ownership passes to the earliest active subscriber, because deleting the source would cascade away the others' rows; even a rollback to code without the handoff must leave their subscriptions and mail intact. An unshared source loses its owner (`reserved_by` SET NULL) and falls to the orphan delete. One cutoff serves both statements so no user expires between them.
 
 ### An owned newsletter address that has received mail stays as a tombstone
 
-**Where:** `src/features/feeds/retention.ts`, `tombstone`, `deleteUnreachableRows()`; `src/features/feeds/source-data-service.ts`, `findMailRecipient()`
+**Where:** `src/features/feeds/retention.ts`, `tombstone`, `RetentionService.prune()`; `src/features/feeds/source-data-service.ts`, `findMailRecipient()`
 
 Deleting an owned address that has had mail would let any account create it and receive its owner's mail, so the row stays, its articles are deleted, and `findMailRecipient` bounces new mail to it once the reservation grace has passed. An address that never had mail is deleted, or every Generate click would leave a row forever. Email delivery is the only writer of an email source's `last_success`, which is what marks "has had mail".
 
@@ -179,7 +179,7 @@ The per-source job id is BullMQ's dedupe key (#813). A request for a waiting or 
 
 ### The server asks the worker to queue a refresh, so only the worker runs the coalescing protocol
 
-**Where:** `src/features/feeds/source-jobs.ts`, `SourceJobs.refresh()`, `createSourceJobHandlers()`; `src/features/feeds/routes/refresh.ts`, `postRefreshSourceHandler()`; `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`; `src/features/feeds/opml-import-service.ts`, `OpmlImportService.insertTree()`; `src/features/jobs/__tests__/source-jobs-integration.test.ts`
+**Where:** `src/features/feeds/source-jobs.ts`, `SourceJobs.refresh()`, `createSourceJobHandlers()`; `src/features/feeds/routes.ts`, `postRefreshSourceHandler()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`; `src/features/feeds/opml-import-service.ts`, `OpmlImportService.insertTree()`; `src/features/jobs/__tests__/source-jobs-integration.test.ts`
 
 The job ids, the merge script and the pending-refresh marker above are a protocol the worker may one day implement in another language, so only worker code calls `enqueueSource`. A refresh click, a subscription with no snapshot or whose snapshot import failed, and an OPML import each add one `REFRESH_SOURCES` job with the source ids; an import sends every source it subscribed in that one job. The worker calls `enqueueSource` once per id with the defaults the server used (`manual`, cache bypassed).
 
@@ -223,7 +223,7 @@ Every sortable column except url holds duplicates (`recent_failures` is 0 for al
 
 ### The worker fetches, parses, maps and sanitizes for find, preview, subscribe and article reads
 
-**Where:** `src/features/feeds/feed-requests.ts`, `FeedRequests`, `createFeedRequestHandlers()`; `src/features/feeds/routes/find.ts`, `src/features/feeds/routes/opml.ts`, `src/features/feeds/routes/preview.ts`, `src/features/feeds/routes/subscribe.ts`; `src/features/reader/routes.ts`, `GET /api/article`
+**Where:** `src/features/feeds/feed-requests.ts`, `FeedRequests`, `createFeedRequestHandlers()`; `src/features/feeds/routes.ts`; `src/features/reader/routes.ts`, `GET /api/article`
 
 A large feed held the API server's event loop for as long as it took to parse, rewrite and sanitize it, and every other user's request waited behind it. The server now keeps only the session, the per-user budget, plain database reads and writes, and the response; it hands the rest to the worker as a request on the dedicated `requests` queue (ADR 0012) and waits for the reply. `FeedRequests` is the server side, `createFeedRequestHandlers` the worker side, and the two compiled schemas for each request in between are the contract.
 
@@ -255,7 +255,7 @@ This matches the extension's `querySelector`, so the server and the extension re
 
 ### A preview is bounded, but subscribing imports the whole feed
 
-**Where:** `src/features/feeds/feed-mapper.ts`, `previewArticleLimit`, `previewContentBytesLimit`, `mapFeedToPreview()`, `FeedPreview`; `src/features/feeds/feed-requests.ts`, `isImportableSnapshot()`, `completePreview()`; `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`
+**Where:** `src/features/feeds/feed-mapper.ts`, `previewArticleLimit`, `previewContentBytesLimit`, `mapFeedToPreview()`, `FeedPreview`; `src/features/feeds/feed-requests.ts`, `isImportableSnapshot()`, `completePreview()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`
 
 A preview is a sample the user waits for, and its reply passes through Redis, so items are bounded (50 articles, 512 KiB of body, at least the first article) before link rewriting. A truncated preview keeps the complete parsed feed and the post-redirect `finalUrl`. The worker hands subscribe the cached preview unchanged as the subscription's snapshot, and the worker's snapshot import has `completePreview` map it in full once, resolving relative links against `finalUrl` as every poll does; otherwise the first poll rewrites each article and read articles come back unread. Mapping in the worker is why the snapshot keeps the feed rather than the mapped articles. A truncated preview without its feed is not stored. The import is a plain upsert that keeps subscribe fast; if it fails, even after committing some batches, or the feed is missing, the source is queued for the worker. A server on the previous release accepts the new snapshot, which carries `feed` and `finalUrl` like a cache entry, but imports only its first 50 articles; the next poll brings the rest.
 
@@ -273,7 +273,7 @@ Mapping and sanitizing every item runs on the worker's event loop while the user
 
 ### Preview cache failures degrade instead of failing the request
 
-**Where:** `src/features/feeds/feed-preview-cache.ts`, `FeedPreviewCache.get()`, `FeedPreviewCache.save()`; `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`
+**Where:** `src/features/feeds/feed-preview-cache.ts`, `FeedPreviewCache.get()`, `FeedPreviewCache.save()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`
 
 A failed read is a miss, and subscribe queues the feed for the worker. Subscribe treats a `PREVIEW_SNAPSHOT` request that fails or times out the same way. A failed write is logged, because discovery already answered and the later subscribe would otherwise find nothing with no clue why.
 
@@ -297,7 +297,7 @@ Mapping reads the same fields whichever parser produced the feed. `parsedFeedSch
 
 ### An email source is never fetched, but its subscription is still initialized
 
-**Where:** `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`; `src/features/jobs/main.ts`, `MainWorker.runJob()`
+**Where:** `src/features/feeds/routes.ts`, `postSubscribeHandler()`; `src/features/jobs/main.ts`, `MainWorker.runJob()`
 
 A newsletter's articles arrive by mail and its address is not a URL, so parsing it would only record a failure and mark the source broken. Subscribe does not enqueue it but still runs the initialization lease with an empty body. A refresh request can still queue a job, and the worker drops ParseSource for an email source.
 
@@ -305,13 +305,13 @@ A newsletter's articles arrive by mail and its address is not a URL, so parsing 
 
 ### A newsletter address is minted by the SPA and reserved before Subscribe
 
-**Where:** `src/features/feeds/routes/newsletter-address.ts`, `postNewsletterAddressHandler()`; `src/shared/contracts/requests.ts`, `newsletterAddressRequest`; `src/shared/contracts/spa-routes.ts`, `PreviewRoute`
+**Where:** `src/features/feeds/routes.ts`, `postNewsletterAddressHandler()`; `src/shared/contracts/requests.ts`, `newsletterAddressRequest`; `src/shared/contracts/spa-routes.ts`, `PreviewRoute`
 
 The user pastes the address into a sign-up form before pressing Subscribe, so mail, often the confirmation the newsletter waits for, can arrive first (#1116). Minting therefore creates the email source at once with `reservedBy` set, and that mail is stored instead of bounced; nobody sees it until the user subscribes, and once the address is a day old retention deletes its mail while nobody subscribes but keeps the address reserved. The extension asks the SPA's `/preview?newsletter` route to mint because the SPA knows the mail domain, which keeps the format in one place. Reserving an existing source leaves it as it is, whoever owns it, with the same answer, so the endpoint reveals nothing about the address.
 
 ### Only an address minted here can create a newsletter source, and it belongs to one account
 
-**Where:** `src/shared/util/newsletter-address.ts`, `newsletterAddress()`, `isNewsletterAddress()`, `isMintedNewsletterAddress()`; `src/features/feeds/user-source-data-service.ts`, `addSourceToUser()`, `subscribe()`; `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`
+**Where:** `src/shared/util/newsletter-address.ts`, `newsletterAddress()`, `isNewsletterAddress()`, `isMintedNewsletterAddress()`; `src/features/feeds/user-source-data-service.ts`, `addSourceToUser()`, `subscribe()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`
 
 A minted address only has to be unguessable and unique, and belongs to the account that created it. Only the minted format on this instance's mail domain may create a source, so no account can take `postmaster@` or another mailbox certificate authorities mail to validate the domain. Subscribe still accepts the dashed-UUID format older extensions mint; the reservation endpoint, called only by the SPA, accepts the current format alone. A subscription to an address reserved by another account, or to an unminted address with no source, returns `"refused"`, and the route answers it with the same 422 as a malformed target, so a refusal says nothing about the address.
 
@@ -323,7 +323,7 @@ A subscription's `created_at` is where it starts seeing articles, and mail sent 
 
 ### A newsletter links home to the app's public origin
 
-**Where:** `src/features/feeds/routes/newsletter-address.ts`, `newsletterHomeUrl()`
+**Where:** `src/features/feeds/routes.ts`, `newsletterHomeUrl()`
 
 A newsletter has no site of its own, so its home URL is this app: `publicOrigin` when `FEED_FATHOM_DOMAIN` is set, else the request's origin. Behind a proxy that rewrites `Host` the request's origin is the upstream address, so such deployments need the public origin configured.
 
@@ -337,13 +337,13 @@ The hub calls the callback, not a signed-in reader. Inside `signedInRoutes` ever
 
 ### WebSub verification answers 404 for anything it cannot verify
 
-**Where:** `src/features/feeds/routes/websub.ts`, `createWebSubRoutes()`
+**Where:** `src/features/feeds/routes.ts`, `createFeedRoutes()`
 
 The spec makes 404 the way a hub learns a subscription failed or was deleted. Any other answer to an unknown token, wrong mode or mismatched topic leaves the hub retrying forever.
 
 ### The push body is capped while it streams in
 
-**Where:** `src/features/feeds/routes/websub.ts`, `readCappedPushBody()`
+**Where:** `src/features/feeds/routes.ts`, `readCappedPushBody()`
 
 A push replaces a fetch, so it may be as large as a feed body and no larger. The callback is unauthenticated and the signature can only be checked over buffered bytes, so the cap runs on the stream and abandons an oversized body mid-read; a declared `Content-Length` is checked but not trusted. Extends ADR 0003.
 
@@ -355,7 +355,7 @@ The seeded body must outlive any normal backlog before the queued parse and no m
 
 ### A verified push goes to the worker, which seeds the cache and queues the parse
 
-**Where:** `src/features/feeds/routes/websub.ts`, `createWebSubRoutes()`; `src/features/feeds/source-jobs.ts`, `SourceJobs.push()`, `createSourceJobHandlers()`
+**Where:** `src/features/feeds/routes.ts`, `createFeedRoutes()`; `src/features/feeds/source-jobs.ts`, `SourceJobs.push()`, `createSourceJobHandlers()`
 
 The cache entry's format and lock belong to the HTTP client the worker runs, so the server only checks the hub's signature, adds a `WEBSUB_PUSH` job with the source id and URL, the body in base64 and every request header, and answers the hub. It does not choose headers; `seedCache` keeps the ones it stores (ADR 0013). The body is capped as it streams in, so a job holds at most 24 MiB of body as 32 MiB of base64, and it is removed once handled. The worker seeds the cache when the body is not empty and queues the `websub-push` parse with `skipCache` unless the seed succeeded, the rule the route applied before. The hub gets its 2xx once Redis holds the job, as it did once the parse was queued, and a failed add is a 500 the hub retries. A job lost after that loses the push as a lost ParseSource job did, and the daily poll of a verified source catches up. With a 64 KiB push and an idle worker, the route spends 0.4 ms instead of 0.6 ms, and the parse is queued 2.8 ms after the route starts (p95 4.9 ms).
 
@@ -379,25 +379,25 @@ Plain RSS often advertises its hub with `atom:link`, so both `link` and `atom:li
 
 ### Discovery probes candidates one at a time through the parse pipeline
 
-**Where:** `src/features/feeds/feed-discovery.ts`, `markWebSubAvailability()`
+**Where:** `src/features/feeds/feed-requests.ts`, `markWebSubAvailability()`
 
 The discovery list shows push availability before subscribing, so each candidate goes through the cached, rate-limited parse pipeline. Candidates usually share a host, and probed together they queue on its rate limit and the late ones read as having no hub (#909), so they run sequentially in found order. Each probe catches its own failure and a failed candidate comes back unmarked rather than dropped, so its error surfaces at preview instead of the feed vanishing.
 
 ### WebSub discovery is queued at subscribe time, unawaited, and only logs its failures
 
-**Where:** `src/features/feeds/source-enqueue.ts`, `SourceEnqueuer.enqueueWebSubDiscovery()`, `discoverWebSubJobId()`; `src/features/feeds/source-jobs.ts`, `SourceJobs.discoverWebSub()`, `createSourceJobHandlers()`; `src/features/jobs/main.ts`, `MainWorker.runJob()`; `src/features/feeds/feed-parser.ts`, `FeedParser.discoverAndSubscribeWebSub()`; `src/features/feeds/routes/subscribe.ts`, `postSubscribeHandler()`
+**Where:** `src/features/feeds/source-enqueue.ts`, `SourceEnqueuer.enqueueWebSubDiscovery()`, `discoverWebSubJobId()`; `src/features/feeds/source-jobs.ts`, `SourceJobs.discoverWebSub()`, `createSourceJobHandlers()`; `src/features/jobs/main.ts`, `MainWorker.runJob()`; `src/features/feeds/feed-parser.ts`, `FeedParser.discoverAndSubscribeWebSub()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`
 
 Subscribe queues a `DISCOVER_WEBSUB` job so a WebSub feed does not wait on polling for a later `parseSource`. It does so through a `REQUEST_WEBSUB_DISCOVERY` job that the worker turns into the `DISCOVER_WEBSUB` job, so the per-source job id stays in the worker. Discovery fetches and parses the feed, so it runs in the worker like every other fetch, as a plain job on the main queue rather than a request: nobody waits for its answer. The job carries only the source id, and the worker reads the URL and WebSub state when it runs, so a source that became verified meanwhile is not subscribed twice. Its id is per source, so repeated subscribes to a source while one is waiting queue it once. Subscribe does not await the enqueue and only logs its failure, as it only logged a failed discovery before. Failures in the job are only logged, since the article fetch alongside it reports fetch and parse errors. If the job is lost, a later poll re-discovers the hub, and `claimWebSubSubscribeAttempt` keeps it from subscribing twice.
 
 ### Pending subscriptions are retried daily under an atomic claim
 
-**Where:** `src/features/feeds/websub-lease-policy.ts`, `shouldAttemptWebSubSubscribe()`; `src/features/feeds/websub-state-service.ts`, `claimWebSubSubscribeAttempt()`, `recordWebSubDiscovery()`
+**Where:** `src/features/feeds/websub.ts`, `shouldAttemptWebSubSubscribe()`; `src/features/feeds/websub-state-service.ts`, `claimWebSubSubscribeAttempt()`, `recordWebSubDiscovery()`
 
 Subscribing again is idempotent at the hub, so retrying `pending` heals a verification the hub silently dropped; `verified` is live and `failed` was refused, so neither is retried. The claim is an atomic `UPDATE` that fails inside another attempt's cooldown, a day for a pending subscription, so no two hub requests race with different callback tokens. A retry keeps the pending token and secret so a hub verifying the earlier request still finds its callback. The flat daily retry is deliberate; counting attempts is the upgrade if a dead hub's daily POST starts to matter.
 
 ### A hub's lease is honoured only when it is a finite positive number
 
-**Where:** `src/features/feeds/websub-lease-policy.ts`, `resolveLeaseSeconds()`
+**Where:** `src/features/feeds/websub.ts`, `resolveLeaseSeconds()`
 
 `hub.lease_seconds` is a query parameter and can be absent, empty, non-numeric, negative or infinite. Anything else falls back to one day rather than a lease that has already expired or never expires.
 
@@ -535,19 +535,19 @@ Providers return error placeholders, such as an HTML 404 page or HTML-escaped SV
 
 ### Favicon normalization never loses an icon and refuses huge canvases
 
-**Where:** `src/features/feeds/favicon-normalization.ts`, `normalizeFavicon()`
+**Where:** `src/features/feeds/favicon-selection.ts`, `normalizeFavicon()`
 
 Any failure in decode, resize or re-encode returns the original bytes. A source claiming more than 4096×4096 pixels is refused through `maxPixels` before Bun.Image allocates.
 
 ### ICO frames are chosen by the size rule and rebuilt as 32-bit BMPs for Bun.Image
 
-**Where:** `src/features/feeds/favicon-normalization.ts`, `icoFrame()`, `bmpFromIcoFrame()`
+**Where:** `src/features/feeds/favicon-selection.ts`, `icoFrame()`, `bmpFromIcoFrame()`
 
 `icoFrame` uses the provider-selection rule (exact size, else smallest larger, else largest; higher bit depth on a tie), and a PNG frame passes as-is. Bun.Image decodes only 24- and 32-bit BMPs and drops alpha without a BITMAPV4HEADER mask, so each headerless DIB (height covering the XOR image plus AND mask, palette at 8 bpp or less, bottom-up rows padded to 4 bytes) is expanded to BGRA behind a V4 header with positive height. Only 32-bit frames with non-zero alpha keep their own; the rest take transparency from the AND mask (1 is transparent).
 
 ### Favicons are served sandboxed and cached privately forever under a content fingerprint
 
-**Where:** `src/features/feeds/routes/favicon.ts`, `getFaviconHandler()`; `src/features/feeds/user-source-data-service.ts`, `getUserSources()`; `src/features/reader/routes.ts`, `getTreeHandler()`
+**Where:** `src/features/feeds/routes.ts`, `getFaviconHandler()`; `src/features/feeds/user-source-data-service.ts`, `getUserSources()`; `src/features/reader/routes.ts`, `getTreeHandler()`
 
 The handler drops media-type parameters and refuses anything but `image/*`, but the `sandbox` CSP is what stops an SVG opened directly from running script in the app origin. The response is `private` because the route is behind the session cookie, and `immutable` for a year because the tree puts `md5(favicon)` in the URL as `?v=` (#902), so the URL changes exactly when the icon does. A source with no fingerprint gets `null` rather than a bare `/api/favicon/:id` that would 404 on every load.
 
@@ -587,6 +587,6 @@ Bun.XML escapes every node and refuses ill-formed output, so a title with `&` or
 
 ### OPML export leaves out newsletter subscriptions
 
-**Where:** `src/features/feeds/routes/opml.ts`, `subscriptionTree()`
+**Where:** `src/features/feeds/opml-export.ts`, `subscriptionTree()`
 
 A newsletter's URL is an address this instance routes mail for. Imported anywhere else it is a feed no reader can fetch and nothing will ever deliver to.

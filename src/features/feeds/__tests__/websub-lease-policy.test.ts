@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import {
   resolveLeaseSeconds,
   shouldAttemptWebSubSubscribe,
-} from "../websub-lease-policy.ts";
+} from "#features/feeds/websub.ts";
 
 test("honours a finite positive lease from the hub", () => {
   expect(resolveLeaseSeconds("3600")).toBe(3600);

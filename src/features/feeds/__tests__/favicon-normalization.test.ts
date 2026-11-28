@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import { inflateSync } from "node:zlib";
-import { normalizeFavicon } from "../favicon-normalization.ts";
+import { normalizeFavicon } from "#features/feeds/favicon-selection.ts";
 
 type Rgba = [number, number, number, number];
 type Paint = (x: number, y: number) => Rgba;

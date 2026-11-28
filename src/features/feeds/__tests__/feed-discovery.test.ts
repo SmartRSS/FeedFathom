@@ -1,6 +1,9 @@
 import { describe, expect, test } from "bun:test";
 import { Readable } from "node:stream";
-import { markWebSubAvailability, type WebSubProbe } from "../feed-discovery.ts";
+import {
+  markWebSubAvailability,
+  type WebSubProbe,
+} from "#features/feeds/feed-requests.ts";
 import { HttpClient } from "#platform/http/http-client.ts";
 import { createFakeHttpRedis } from "#platform/http/__tests__/fake-http-redis.ts";
 
