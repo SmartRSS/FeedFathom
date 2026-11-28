@@ -6,7 +6,7 @@ import {
 } from "node:http";
 import { request as requestHttps } from "node:https";
 import { isIP } from "node:net";
-import { type Readable } from "node:stream";
+import type { Readable, Transform } from "node:stream";
 import { createBrotliDecompress, createGunzip, createInflate } from "node:zlib";
 import {
   isBlockedAddress,
@@ -92,19 +92,16 @@ export function createNativeHttpTransport(
           } satisfies LookupAddress,
         ]
       : await raceAbort(dependencies.lookup(normalizedHostname), signal);
-    if (addresses.length === 0) {
+    const [selected] = addresses;
+    if (!selected)
       throw new HttpPolicyError("Hostname resolved to no addresses");
-    }
     for (const address of addresses) {
       if (isIP(address.address) !== address.family) {
         throw new HttpPolicyError("Hostname returned a malformed DNS address");
       }
-      assertGlobalAddress(address.address, address.family);
+      if (isBlockedAddress(address.address))
+        throw new HttpPolicyError("Non-global IP addresses are not allowed");
     }
-
-    const selected = addresses[0];
-    if (!selected)
-      throw new HttpPolicyError("Hostname resolved to no addresses");
     const requestHeaders = new Headers(headers);
     requestHeaders.set("host", url.host);
     return dependencies.dispatch({
@@ -127,15 +124,6 @@ export const nativeHttpTransport = createNativeHttpTransport();
 function ipFamily(address: string): 4 | 6 | undefined {
   const family = isIP(address);
   return family === 4 || family === 6 ? family : undefined;
-}
-
-function assertGlobalAddress(
-  address: string,
-  family: number,
-): asserts family is 4 | 6 {
-  if ((family !== 4 && family !== 6) || isBlockedAddress(address)) {
-    throw new HttpPolicyError("Non-global IP addresses are not allowed");
-  }
 }
 
 async function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
@@ -186,6 +174,13 @@ async function dispatchNativeRequest(
   });
 }
 
+const contentDecoders = new Map<string, () => Transform>([
+  ["br", createBrotliDecompress],
+  ["deflate", createInflate],
+  ["gzip", createGunzip],
+  ["x-gzip", createGunzip],
+]);
+
 function toNativeResponse(
   incoming: IncomingMessage,
   url: string,
@@ -205,14 +200,7 @@ function toNativeResponse(
     .filter((encoding) => encoding && encoding !== "identity")
     .toReversed();
   for (const encoding of encodings) {
-    const decoder =
-      encoding === "gzip" || encoding === "x-gzip"
-        ? createGunzip()
-        : encoding === "deflate"
-          ? createInflate()
-          : encoding === "br"
-            ? createBrotliDecompress()
-            : undefined;
+    const decoder = contentDecoders.get(encoding)?.();
     if (!decoder) {
       for (const stream of streams) stream.destroy();
       throw new HttpPolicyError(`Unsupported content encoding: ${encoding}`);
