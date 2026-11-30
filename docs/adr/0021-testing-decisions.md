@@ -229,6 +229,12 @@ A server already on the port may be another checkout's, serving other code, so t
 
 A controlling service worker forwards the page's request with its signal, but Chromium does not abort `FetchEvent.request.signal` when the page cancels, so the worker's network fetch runs on. Only the page's own fetches are counted when checking that abandoned article bodies are cancelled.
 
+### The controlled sign-in test accepts the cached tree's 504 but does not need it
+
+**Where:** `tests/browser/spa.spec.ts`, "signing in on a page the worker controls leaves the account change to the worker"
+
+After the sign-in the dashboard asks the worker for the cached tree, and the new account scope answers 504 when that request runs before the fresh tree is cached. Which one comes first depends on timing: on a slow runner the fresh tree wins and no 504 is logged. The test drops that one console error, whether it appeared or not, and still fails on any other.
+
 ### Aborted requests reject route.fallback()
 
 **Where:** `tests/browser/spa.spec.ts`, holding routes for tree, article and article-page requests
