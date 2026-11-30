@@ -34,7 +34,7 @@ export default defineConfig({
     ? {}
     : {
         webServer: {
-          command: `bun run watch-spa -- --port ${localPort}`,
+          command: `bun run build-spa --mode development && bunx vite preview --config src/spa/vite.config.ts --port ${localPort}`,
           cwd: root,
           reuseExistingServer: false,
           url: localBaseUrl,

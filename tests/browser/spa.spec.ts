@@ -22,7 +22,6 @@ import {
   treeResponse,
   type TreeNode,
 } from "#shared/contracts/responses.ts";
-import type * as Dialogs from "../../src/spa/dialog.tsx";
 import {
   installApiFixture,
   malformed,
@@ -2949,39 +2948,25 @@ test("? opens the shortcut help dialog and Escape closes it", async ({
 test("a second dialog request cancels the one still pending", async ({
   page,
 }) => {
-  await openApp(page);
-  await expect(page.locator(".sources-pane .source").first()).toBeFocused();
-  const opener = page.getByRole("button", { name: "add folder" });
-  await opener.focus();
-
-  await page.evaluate(async (url) => {
-    const { confirmDialog }: typeof Dialogs = await import(url);
-    Reflect.set(
-      globalThis,
-      "firstDialog",
-      confirmDialog("First?", "", { confirmLabel: "OK" }),
-    );
-  }, "/dialog.tsx");
+  const state = await openApp(page, { emptyFolder: true });
+  await page.locator("button.source").filter({ hasText: "Later" }).click();
+  const opener = page.getByRole("button", { name: "delete source" });
+  await opener.click();
 
   const dialog = page.getByRole("dialog");
-  await expect(dialog).toHaveAccessibleName("First?");
+  await expect(dialog).toHaveAccessibleName('Delete "Later"?');
   await expect(dialog.locator(":focus")).toHaveCount(1);
 
-  const first = await page.evaluate(async (url) => {
-    const { promptDialog }: typeof Dialogs = await import(url);
-    void promptDialog("Second", "Name", {
-      confirmLabel: "OK",
-      initial: "kept",
-    });
-    return await Promise.resolve(Reflect.get(globalThis, "firstDialog"));
-  }, "/dialog.tsx");
-  expect(first).toBe(false);
+  await page
+    .getByRole("button", { name: "source properties" })
+    .evaluate((button: HTMLElement) => button.click());
 
-  await expect(dialog).toHaveAccessibleName("Second");
-  await expect(dialog.getByRole("textbox")).toHaveValue("kept");
+  await expect(dialog).toHaveAccessibleName("Rename folder");
+  await expect(dialog.getByRole("textbox")).toHaveValue("Later");
   await page.keyboard.press("Escape");
   await expect(dialog).toHaveCount(0);
   await expect(opener).toBeFocused();
+  expect(state.removedFolderIds).toEqual([]);
 });
 
 test("the options page can open the shortcut help dialog without a keyboard", async ({
