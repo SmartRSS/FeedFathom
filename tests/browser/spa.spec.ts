@@ -3528,9 +3528,14 @@ test("unmounting during a poll leaves one live loop after remounting", async ({
   await page.getByRole("link", { name: "Home" }).click();
   await expect.poll(() => tree.requests()).toBe(3);
   await expect(sourceRow(page)).toBeVisible();
+  const fourthPoll = page.waitForResponse("**/api/tree");
   await page.clock.runFor(30_000);
   await expect.poll(() => tree.requests()).toBe(4);
-  await page.clock.runFor(59_000);
+  await fourthPoll;
+  for (let second = 0; second < 59; second += 1) {
+    // eslint-disable-next-line no-await-in-loop -- One second at a time, so the poll the fourth response schedules lands in the first second, not partway through a 59-second jump.
+    await page.clock.runFor(1_000);
+  }
   expect(tree.requests()).toBe(4);
   await page.clock.runFor(1_000);
   await expect.poll(() => tree.requests()).toBe(5);
