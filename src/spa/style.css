@@ -201,7 +201,7 @@
      values -- a page is assumed light-only until it declares it
      supports both, so an OS/browser dark preference would otherwise be
      ignored entirely by every System Color in this file. */
-  color-scheme: light dark;
+  color-scheme : light dark;
   --selected-fg: #fff;
   /* One accent: links, selection and primary buttons share it. */
   --blue: var(--selected-bg);
