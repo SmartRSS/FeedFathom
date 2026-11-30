@@ -1,7 +1,6 @@
 import { Elysia } from "elysia";
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { RedisClient, SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import { requireDisposableRedisUrl } from "#platform/__tests__/disposable-redis-url.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
@@ -29,11 +28,8 @@ import {
   createReaderRoutes,
   type ReaderRouteServices,
 } from "#features/reader/routes.ts";
-import { migrateDatabase } from "../../../migrator.ts";
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
 const mailDomain = "mail.example.test";
 const address = `0123456789abcdef@${mailDomain}`;
 
@@ -105,10 +101,7 @@ const createAccount = async (name: string) => {
 };
 
 beforeEach(async () => {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
   account = await createAccount("reader");
   other = await createAccount("other");
 });

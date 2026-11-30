@@ -204,12 +204,12 @@ The port comes from `FEEDFATHOM_PORT`, which the deployment workflow passes thro
 CI and release workflows are split by lifecycle:
 
 - **Pull requests (`ci.yml`)** run `quality` in parallel with `pr_smoke` (internal PRs build and load all three `linux/amd64` release targets from the checkout via `deploy/docker-bake.hcl`, then smoke the exact local SHA; fork PRs run quality only).
-- **A `main` push (`release.yml`)** builds and pushes multi-platform (`linux/amd64`, `linux/arm64`) full-SHA manifests in parallel with `quality`, smokes that exact SHA, waits for older releases on `main`, promotes each verified manifest to `latest`, creates a GitHub Release, and deploys through `deploy-production.yml`. Non-runtime paths (`docs/**`, `README.md`, editor/agent directories) are ignored; `docs/**` deploys via `pages.yml`.
+- **A `main` push (`release.yml`)** builds and pushes multi-platform (`linux/amd64`, `linux/arm64`) full-SHA manifests, smokes that exact SHA, waits for older releases on `main`, then deploys through `deploy-production.yml` while it promotes each verified manifest to `latest` and creates a GitHub Release. It does not re-run `quality`: the `main` ruleset already makes the pull request pass it on the same tree. Non-runtime paths (`docs/**`, `README.md`, editor/agent directories) are ignored; `docs/**` deploys via `pages.yml`.
 - **Manual redeploy (`redeploy.yml`)** accepts one 40-character lowercase hexadecimal `deploy_tag`. It verifies all three existing manifests, checks out the smoke and stack definitions from that same commit, smokes them without rebuilding or retagging, waits for any in-flight `release.yml` or older `redeploy.yml` runs, and deploys through `deploy-production.yml` without updating `latest`.
 
 There are no branch image tags.
 
-The protected `production` GitHub environment deploys the stack only when the repository variable `ENABLE_SWARM_DEPLOYMENT` is exactly `true`. A main-push deployment also requires successful `latest` promotion. Manual deployment uses the same verified `deploy_tag` and doesn't update `latest`. The production stack defaults to `1` server replica (`APP_REPLICAS`) and `10` worker replicas (`WORKER_REPLICAS`).
+The protected `production` GitHub environment deploys the stack only when the repository variable `ENABLE_SWARM_DEPLOYMENT` is exactly `true`. Manual deployment uses the same verified `deploy_tag` and doesn't update `latest`. The production stack defaults to `1` server replica (`APP_REPLICAS`) and `10` worker replicas (`WORKER_REPLICAS`).
 
 ### Sizing for a smaller host
 

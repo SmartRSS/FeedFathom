@@ -40,7 +40,6 @@ FROM oven/bun:1.4.4-distroless AS release
 WORKDIR /app
 ENV NODE_ENV=production
 USER 65532:65532
-COPY --chown=65532:65532 package.json /app/
 ARG FEEDFATHOM_BUILD=""
 ENV FEEDFATHOM_BUILD=$FEEDFATHOM_BUILD
 ENTRYPOINT ["/usr/local/bin/bun", "--no-addons"]

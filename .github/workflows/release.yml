@@ -20,9 +20,6 @@ env:
   IMAGE_PREFIX: ghcr.io/smartrss/feedfathom
 
 jobs:
-  quality:
-    uses: ./.github/workflows/quality.yml
-
   build_metadata:
     name: Compute shared release version
     runs-on: ubuntu-latest
@@ -140,11 +137,19 @@ jobs:
           ')
           printf 'Built extension content hash: %s\n' "$CONTENT_HASH"
 
-          PREVIOUS_TAG=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-            | jq -r '[.[][]
+          PREVIOUS_TAG=""
+          PAGE=1
+          while [ -z "$PREVIOUS_TAG" ]; do
+            RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${PAGE}")
+            if [ "$(jq length <<< "$RELEASES")" -eq 0 ]; then
+              break
+            fi
+            PREVIOUS_TAG=$(jq -r '[.[]
                    | select((.draft or .prerelease) | not)
                    | select([.assets[].name] | index("extension-content-hash.txt"))]
-                  | first | .tag_name // empty')
+                  | first | .tag_name // empty' <<< "$RELEASES")
+            PAGE=$((PAGE + 1))
+          done
           PREVIOUS_HASH=""
           if [ -n "$PREVIOUS_TAG" ]; then
             gh release download "$PREVIOUS_TAG" --pattern extension-content-hash.txt --output - > /tmp/previous-hash
@@ -238,9 +243,7 @@ jobs:
 
   await_turn:
     name: Wait for older merges to finish
-    needs:
-      - quality
-      - release_smoke
+    needs: release_smoke
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -362,7 +365,7 @@ jobs:
 
   deploy:
     name: Deploy to production
-    needs: promote
+    needs: await_turn
     uses: ./.github/workflows/deploy-production.yml
     with:
       deploy_tag: ${{ github.sha }}

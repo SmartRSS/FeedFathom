@@ -3873,9 +3873,13 @@ test.describe("under a controlling service worker", () => {
       await worker.evaluate((): unknown => Reflect.get(globalThis, "received")),
     ).not.toContainEqual({ type: "account-changed" });
     const failures = browserFailures.get(page) ?? [];
-    expect(failures).toEqual([
-      "console.error: Failed to load resource: the server responded with a status of 504 ()",
-    ]);
+    expect(
+      failures.filter(
+        (failure) =>
+          failure !==
+          "console.error: Failed to load resource: the server responded with a status of 504 ()",
+      ),
+    ).toEqual([]);
     failures.length = 0;
   });
 

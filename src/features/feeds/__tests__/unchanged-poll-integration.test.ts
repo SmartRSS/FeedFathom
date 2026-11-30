@@ -2,7 +2,6 @@ import { afterAll, beforeEach, expect, setSystemTime, test } from "bun:test";
 import { SQL } from "bun";
 import { drizzle } from "drizzle-orm/bun-sql";
 import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { ArticlesDataService } from "#features/feeds/article-data-service.ts";
 import { ArticleImporter } from "#features/feeds/article-import.ts";
@@ -17,11 +16,8 @@ import * as schema from "#platform/db/schema.ts";
 import { createFakeHttpRedis } from "#platform/http/__tests__/fake-http-redis.ts";
 import { HttpClient } from "#platform/http/http-client.ts";
 import { RedirectMap } from "#features/feeds/redirect-map.ts";
-import { migrateDatabase } from "../../../migrator.ts";
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
 const feedUrl = "https://1.1.1.1/feed";
 
 const databaseUrl = requireDisposableDatabaseUrl();
@@ -55,10 +51,7 @@ beforeEach(async () => {
   recounts = 0;
   published = [];
   articleWrites.length = 0;
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
   const [source] = await client<{ id: number }[]>`
     INSERT INTO sources (url, home_url, kind, last_success, not_before)
     VALUES (${feedUrl}, 'https://1.1.1.1', 'feed', NOW(), NOW())

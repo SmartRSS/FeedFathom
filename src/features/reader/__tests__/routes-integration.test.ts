@@ -1,6 +1,5 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import { unreadCountsHeader } from "#shared/contracts/headers.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
@@ -13,11 +12,7 @@ import {
   createReaderRoutes,
   type ReaderRouteServices,
 } from "#features/reader/routes.ts";
-import { migrateDatabase } from "../../../migrator.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 const databaseUrl = requireDisposableDatabaseUrl();
 const client = new SQL(databaseUrl);
@@ -65,10 +60,7 @@ async function addArticle(sourceId: number, title: string) {
 }
 
 beforeEach(async () => {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
 
   const [user] = await client<{ id: number }[]>`
     INSERT INTO users (email, name, password, status)
