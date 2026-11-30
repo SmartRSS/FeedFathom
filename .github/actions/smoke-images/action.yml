@@ -1,0 +1,38 @@
+name: Smoke app images
+description: Start the app images already in the local Docker store with their infrastructure, then run the production browser smoke test against them.
+
+runs:
+  using: composite
+  steps:
+    - name: Select smoke browser
+      id: browser
+      shell: bash
+      run: |
+        if command -v google-chrome >/dev/null 2>&1; then
+          echo "channel=chrome" >> "$GITHUB_OUTPUT"
+        else
+          bunx playwright install chromium
+          echo "channel=" >> "$GITHUB_OUTPUT"
+        fi
+
+    - name: Start the images under test without rebuilding or pulling
+      shell: bash
+      run: |
+        docker compose -f compose.yml -f deploy/compose.smoke.yml up -d --no-build --pull never
+        docker compose -f compose.yml -f deploy/compose.smoke.yml up -d --wait --wait-timeout 300 --no-build --pull never server worker
+
+    - name: Run production browser smoke test
+      shell: bash
+      env:
+        PLAYWRIGHT_BASE_URL: http://127.0.0.1:3456
+        PLAYWRIGHT_CHANNEL: ${{ steps.browser.outputs.channel }}
+      run: bun run test:smoke
+
+    - name: Print logs on failure
+      if: failure()
+      shell: bash
+      run: |
+        printf '%s\n' 'Verification failed. Printing logs for all services:'
+        docker compose -f compose.yml -f deploy/compose.smoke.yml logs migrator worker server
+        printf '%s\n' 'Current container status:'
+        docker compose -f compose.yml -f deploy/compose.smoke.yml ps

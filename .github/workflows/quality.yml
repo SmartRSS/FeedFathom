@@ -31,7 +31,7 @@ jobs:
         run: bun bin/check-required-checks.ts
 
       - name: Check deploy script
-        run: shellcheck deploy/deploy.sh
+        run: shellcheck deploy/deploy.sh bin/ci-background.sh
 
       - name: Cache TLA+ tools
         uses: actions/cache@v6
@@ -81,11 +81,15 @@ jobs:
       - name: Set up Bun project
         uses: ./.github/actions/bun-project
 
-      - name: Run unit tests
-        run: bun run test:unit
+      - name: Start unit tests
+        run: bin/ci-background.sh start unit bun run test:unit
 
       - name: Run integration tests
         run: bun run test:integration
+
+      - name: Wait for unit tests
+        if: ${{ !cancelled() }}
+        run: bin/ci-background.sh wait unit
 
   browser_shard:
     name: Browser tests shard ${{ matrix.shard }}/2

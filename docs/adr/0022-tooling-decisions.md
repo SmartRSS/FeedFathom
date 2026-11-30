@@ -97,7 +97,7 @@ The tools that load these configs and the Cloudflare Workers runtime require a d
 
 ### Dev startup starts every service, then waits only on server and worker
 
-**Where:** `bin/dev.ts`, `startup`; `.github/workflows/release-smoke.yml`, the start and wait steps
+**Where:** `bin/dev.ts`, `startup`; `.github/actions/smoke-images/action.yml`, the start step
 
 `docker compose up --wait` reports the migrator's clean exit(0) as a failure, and naming services does not help because a named service's dependencies are waited on too. So the script starts everything first, then waits only on the two services that stay up. Nothing is lost: the worker stays unready until the schema exists, so waiting for it to report healthy already waits for migrations to succeed.
 
@@ -135,7 +135,7 @@ Each timeout sits well above the job's real runtime. A runner that hangs instead
 
 ### The Bun version comes from package.json and Playwright is cached by package version
 
-**Where:** `.github/actions/bun-project/action.yml`, `bun-version-file`, `playwright-cache`; `package.json`, `packageManager`; `.github/workflows/release-smoke.yml`, "Select smoke browser"
+**Where:** `.github/actions/bun-project/action.yml`, `bun-version-file`, `playwright-cache`; `package.json`, `packageManager`; `.github/actions/smoke-images/action.yml`, "Select smoke browser"
 
 CI reads the Bun version from `packageManager`, so local runs and CI cannot drift apart. Renovate is disabled in `.github/renovate.json`, so every extra pin would be maintained by hand. The Playwright browser cache is keyed on the installed `@playwright/test` version rather than `bun.lock`, so unrelated dependency bumps do not evict Chromium, and `ubuntu-latest` already ships Chromium's runtime libraries so `playwright install` skips `--with-deps`. The production smoke test loads no extension and uses the runner's preinstalled Chrome (`PLAYWRIGHT_CHANNEL=chrome`) when available.
 
@@ -143,31 +143,31 @@ CI reads the Bun version from `packageManager`, so local runs and CI cannot drif
 
 **Where:** `.github/workflows/quality.yml`, `unit`, `browser_shard`, `browser`; `tests/browser/playwright.config.ts`
 
-Full unit tests finish in under ten seconds, so running them in full on every pull request avoids a shallow-vs-deep checkout dance and keeps PR coverage identical to `main`. Playwright's `--only-changed` sees only what a spec imports statically, not the app code loaded over HTTP, so the browser job runs every spec with `fullyParallel: true` (and four workers in CI) so `spa.spec.ts` does not serialize on a single core. Even so it was the longest pull request check, so `browser_shard` splits the tests across two runners. The `browser` job only joins them, which keeps the required check `quality / Browser tests` under its pinned name; it runs on `!cancelled()` and passes only when every shard did, because a skipped required check counts as passing.
+Full unit tests finish in under ten seconds, so running them in full on every pull request avoids a shallow-vs-deep checkout dance and keeps PR coverage identical to `main`. Playwright's `--only-changed` sees only what a spec imports statically, not the app code loaded over HTTP, so the browser job runs every spec with `fullyParallel: true` (and four workers in CI) so `spa.spec.ts` does not serialize on a single core. Even so it was the longest pull request check, so `browser_shard` splits the tests across two runners. The `unit` job starts the unit suite in the background and runs the integration suite beside it: the unit suite needs neither service, and the two together take as long as the integration suite alone. The `browser` job only joins them, which keeps the required check `quality / Browser tests` under its pinned name; it runs on `!cancelled()` and passes only when every shard did, because a skipped required check counts as passing.
 
 ### The lint job builds all targets, checks the deploy script, and caches TLA+
 
 **Where:** `.github/workflows/quality.yml`, `lint`; `bin/model-check.sh`
 
-`bun run build-project` finishes in a couple of seconds, so it runs inside `lint` instead of booting a separate runner. Running `shellcheck deploy/deploy.sh` in `lint` catches broken edits on the PR instead of mid-deploy. `tla2tools.jar` is cached by `bin/model-check.sh`'s hash, and `model-check.sh` runs all seven TLC configurations in parallel.
+`bun run build-project` finishes in a couple of seconds, so it runs inside `lint` instead of booting a separate runner. Running `shellcheck` on `deploy/deploy.sh` and `bin/ci-background.sh` in `lint` catches broken edits on the PR instead of mid-deploy. `tla2tools.jar` is cached by `bin/model-check.sh`'s hash, and `model-check.sh` runs all seven TLC configurations in parallel.
 
 ## Release pipeline
 
 ### Release versions are date fields offset so none needs a leading zero
 
-**Where:** `.github/workflows/release.yml`, `build_metadata`
+**Where:** `.github/workflows/release.yml`, `build_images`, "Compute version"
 
-The version is the year minus 1900, then the day of the year plus 100, the minute of the day plus 1000, and the second plus 10. A WebExtension manifest version forbids a leading zero in any field, and the same string is the release tag and the images' `FEEDFATHOM_BUILD`, so each offset lifts its field above the range that would need padding and keeps it fixed-width. One job computes the version and the extension and image builds read its output, so separate `date` calls cannot disagree. The year field needs its offset too: a two-digit year falls from 99 to 0 in 2100, and browsers compare versions field by field, so no later build would update an installed extension. Minus 1900 gives 126 in 2026, above the 26 that every version issued with the two-digit year carries.
+The version is the year minus 1900, then the day of the year plus 100, the minute of the day plus 1000, and the second plus 10. A WebExtension manifest version forbids a leading zero in any field, and the same string is the release tag and the images' `FEEDFATHOM_BUILD`, so each offset lifts its field above the range that would need padding and keeps it fixed-width. `build_images` computes the version and `build_extension` reads it from that job's output, so separate `date` calls cannot disagree. The extension waits for the whole image job, which costs nothing on the way to production: only the GitHub release and the docs site wait on the extension. The year field needs its offset too: a two-digit year falls from 99 to 0 in 2100, and browsers compare versions field by field, so no later build would update an installed extension. Minus 1900 gives 126 in 2026, above the 26 that every version issued with the two-digit year carries.
 
 ### Multi-arch images build natively on amd64 via docker buildx bake
 
 **Where:** `Dockerfile`, `installer`, `builder-base`, `release`; `deploy/docker-bake.hcl`; `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`
 
-`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker/bake-action` job on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs.
+`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker buildx bake` on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs.
 
 ### Image builds use no GitHub Actions layer cache
 
-**Where:** `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`, `Build the exact app images under test`
+**Where:** `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`, "Start fetching the images under test"
 
 A build with nothing cached does about three seconds of work: the production install and four bundles. Saving the layer cache cost twelve to fourteen seconds per image on every release, and loading it needed the docker-container driver, whose setup took eleven seconds on every pull request. Without it a pull request's smoke build takes about eighteen seconds instead of about thirty, and the cache no longer fills the repository's Actions quota. The pull request build uses Docker's built-in builder; the release keeps `setup-buildx-action`, because a multi-platform push needs the container driver.
 
@@ -187,15 +187,27 @@ A file outside a stage's inputs cannot invalidate that stage's cache. The server
 
 ### Main does not re-run quality
 
-**Where:** `.github/workflows/release.yml`, `await_turn`; the `main` ruleset
+**Where:** `.github/workflows/release.yml`, `build_images`; the `main` ruleset
 
-The `main` ruleset requires a pull request and strict, up-to-date status checks, with no bypass actors, so every merge commit on `main` has the tree its pull request tested, and quality already passed on it. Re-running quality on `main` could only catch a flake or runner drift, and a flake then blocked deploying code that had already passed. `await_turn` waits for `release_smoke`, which still checks the exact published images.
+The `main` ruleset requires a pull request and strict, up-to-date status checks, with no bypass actors, so every merge commit on `main` has the tree its pull request tested, and quality already passed on it. Re-running quality on `main` could only catch a flake or runner drift, and a flake then blocked deploying code that had already passed. `build_images` still smokes the images it publishes before its turn comes.
+
+### The release smokes the images it built and checks they are the ones it pushed
+
+**Where:** `.github/workflows/release.yml`, `build_images`; `.github/actions/smoke-images/action.yml`
+
+One BuildKit daemon runs two bakes at once: one loads the `linux/amd64` images into the runner's Docker, the other pushes both platforms to GHCR. BuildKit shares their common steps, so the push costs little more than the upload. The smoke runs on the loaded images while the push finishes, then "Require the published images to be the smoked ones" compares the published `linux/amd64` layer digests, environment and command with the smoked images and fails on any difference. Pulling the published images back from GHCR took 12 to 50 seconds, and the separate version, smoke and turn jobs added two to three seconds of scheduling each.
+
+### Slow setup steps overlap through bin/ci-background.sh
+
+**Where:** `bin/ci-background.sh`; `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`; `.github/workflows/quality.yml`, `unit`
+
+A step's commands run one after another, so an image build, a registry pull or a test suite that does not need Bun starts in the background and runs while Bun sets up. `bin/ci-background.sh start` records each command's output and exit code under `$RUNNER_TEMP`, and `wait` prints each output in its own log group and fails with the first non-zero code it finds. The wait gives up after 15 minutes, below every job's timeout. A runner keeps such processes alive until the job ends. `release-smoke.yml` takes the helper and the smoke action from the workflow's own commit, not from `checkout_ref`, because a manual redeploy can smoke a commit older than both.
 
 ### Deploys run in merge order through await_turn, not a concurrency group
 
-**Where:** `.github/workflows/release.yml`, `await_turn`; `.github/workflows/redeploy.yml`, `await_turn`; `.github/workflows/deploy-production.yml`, `deploy`
+**Where:** `.github/workflows/release.yml`, `build_images`, "Wait for older merges to finish"; `.github/workflows/redeploy.yml`, `await_turn`; `.github/workflows/deploy-production.yml`, `deploy`
 
-Deploys run one at a time in merge order, while the jobs before them stay parallel. A `concurrency` group keeps only one pending run, so a third arrival cancels the second and drops the merge in the middle; that is how production once ended up on an arbitrary commit. `await_turn` in `release.yml` instead waits until no older run of `release.yml` on `main` is in flight: run ids rise monotonically per repository and a push creates its run when the merge lands, so a lower id is an earlier merge. Because a run counts as in flight for its whole lifetime, the wait is both the ordering and the mutual exclusion, with no lock that a cancelled job can leave behind; and because it is a job rather than a step in `deploy`, nothing holds the `production` group while it waits. A re-run keeps its original id, and the ancestry check in `deploy` stops it rolling production back. `redeploy.yml` waits for any in-flight `release.yml` runs on `main` and any older `redeploy.yml` runs before calling `deploy-production.yml`, which also holds the shared `production` concurrency group.
+Deploys run one at a time in merge order, while the jobs before them stay parallel. A `concurrency` group keeps only one pending run, so a third arrival cancels the second and drops the merge in the middle; that is how production once ended up on an arbitrary commit. The last step of `build_images` in `release.yml` instead waits until no older run of `release.yml` on `main` is in flight: run ids rise monotonically per repository and a push creates its run when the merge lands, so a lower id is an earlier merge. Because a run counts as in flight for its whole lifetime, the wait is both the ordering and the mutual exclusion, with no lock that a cancelled job can leave behind; and because it runs in `build_images` rather than in `deploy`, nothing holds the `production` group while it waits. It is the job's last step, after the smoke, so `promote` and `deploy` need only `build_images`, and a turn is never spent on a release that failed its smoke. A re-run keeps its original id, and the ancestry check in `deploy` stops it rolling production back. `redeploy.yml` waits for any in-flight `release.yml` runs on `main` and any older `redeploy.yml` runs before calling `deploy-production.yml`, which also holds the shared `production` concurrency group.
 
 ### Production does not roll backwards on a push
 

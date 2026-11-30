@@ -98,7 +98,7 @@ async function versionAt(instant: string): Promise<number[]> {
   );
   const output = join(directory, "output");
   const result = await runStep(
-    stepScript(releaseWorkflow, "build_metadata", "Compute version"),
+    stepScript(releaseWorkflow, "build_images", "Compute version"),
     {
       bin,
       cwd: directory,
@@ -129,10 +129,20 @@ test("a release version from now sorts above every version the two-digit year is
   expect(compareVersions(now, [26, 466, 2439, 70])).toBeGreaterThan(0);
 });
 
-test("a release reaches deploy only through await_turn after smoke", () => {
-  expect(ancestors(releaseWorkflow, "deploy")).toContain("release_smoke");
-  const bypassing = ancestors(releaseWorkflow, "deploy", "await_turn");
-  expect(bypassing).not.toContain("release_smoke");
+test("a release deploys and promotes only after its smoke and its turn", () => {
+  const names = (releaseWorkflow.jobs["build_images"]?.steps ?? []).map(
+    (step) => step.name,
+  );
+  const smoke = names.indexOf("Smoke the images under test");
+  const check = names.indexOf(
+    "Require the published images to be the smoked ones",
+  );
+  const turn = names.indexOf("Wait for older merges to finish");
+  expect(smoke).toBeGreaterThan(-1);
+  expect(check).toBeGreaterThan(smoke);
+  expect(turn).toBe(names.length - 1);
+  expect(needsOf(releaseWorkflow, "deploy")).toEqual(["build_images"]);
+  expect(needsOf(releaseWorkflow, "promote")).toEqual(["build_images"]);
 });
 
 test("a manual redeploy reaches deploy only through await_turn after smoke", () => {

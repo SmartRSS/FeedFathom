@@ -20,12 +20,17 @@ env:
   IMAGE_PREFIX: ghcr.io/smartrss/feedfathom
 
 jobs:
-  build_metadata:
-    name: Compute shared release version
+  build_images:
+    name: Build, smoke and publish images
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
     outputs:
       version: ${{ steps.metadata.outputs.version }}
+    env:
+      FEEDFATHOM_TAG: ${{ github.sha }}
     steps:
       - name: Compute version
         id: metadata
@@ -41,15 +46,6 @@ jobs:
           SECOND_FIELD=$(( SECOND + 10 ))
           echo "version=$YEAR_FIELD.$DOY_FIELD.$MINUTE_OF_DAY_FIELD.$SECOND_FIELD" >> "$GITHUB_OUTPUT"
 
-  build_images:
-    name: Build and push multi-arch images
-    needs: build_metadata
-    runs-on: ubuntu-latest
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      packages: write
-    steps:
       - name: Checkout repository
         uses: actions/checkout@v7
         with:
@@ -65,27 +61,72 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build and push multi-arch images
-        uses: docker/bake-action@v7
-        timeout-minutes: 25
+      - name: Start building and publishing the images
         env:
-          FEEDFATHOM_BUILD: ${{ needs.build_metadata.outputs.version }}
-          FEEDFATHOM_TAG: ${{ github.sha }}
-          IMAGE_PREFIX: ${{ env.IMAGE_PREFIX }}
-          PLATFORMS: linux/amd64,linux/arm64
-        with:
-          files: deploy/docker-bake.hcl
-          push: true
-          provenance: false
+          FEEDFATHOM_BUILD: ${{ steps.metadata.outputs.version }}
+        run: |
+          bin/ci-background.sh start infrastructure docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
+          bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --set '*.platform=linux/amd64' --load --provenance=false
+          bin/ci-background.sh start publish docker buildx bake -f deploy/docker-bake.hcl --push --provenance=false
+
+      - name: Set up Bun project
+        uses: ./.github/actions/bun-project
+
+      - name: Wait for the images under test
+        run: bin/ci-background.sh wait infrastructure images
+
+      - name: Smoke the images under test
+        uses: ./.github/actions/smoke-images
+
+      - name: Wait for the published images
+        run: bin/ci-background.sh wait publish
+
+      - name: Require the published images to be the smoked ones
+        run: |
+          set -euo pipefail
+          for target in feedfathom-server feedfathom-worker feedfathom-migrator; do
+            image="${IMAGE_PREFIX}/${target}:${FEEDFATHOM_TAG}"
+            published=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' \
+              | jq -c '.["linux/amd64"] | {layers: .rootfs.diff_ids, env: .config.Env, cmd: .config.Cmd}')
+            smoked=$(docker image inspect "$image" --format '{{json .}}' \
+              | jq -c '{layers: .RootFS.Layers, env: .Config.Env, cmd: .Config.Cmd}')
+            if [[ "$published" != "$smoked" ]]; then
+              printf '::error::%s was published with different contents than were smoked\n' "$target"
+              printf 'published: %s\nsmoked: %s\n' "$published" "$smoked"
+              exit 1
+            fi
+          done
+
+      - name: Wait for older merges to finish
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          deadline=$((SECONDS + 4800))
+          while ((SECONDS < deadline)); do
+            older=$(gh api \
+              "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?branch=main&per_page=100" \
+              --jq "[.workflow_runs[]
+                     | select(.status != \"completed\")
+                     | select(.id < ${GITHUB_RUN_ID})] | length")
+            if ((older == 0)); then
+              printf '%s\n' 'Nothing older in flight; taking the turn.'
+              exit 0
+            fi
+            printf '%s older run(s) in flight; waiting.\n' "$older"
+            sleep 20
+          done
+          echo "::error::Timed out waiting for older runs to finish."
+          exit 1
 
   build_extension:
     name: Build and sign browser extension
-    needs: build_metadata
+    needs: build_images
     runs-on: ubuntu-latest
     timeout-minutes: 15
     outputs:
       build_date: ${{ steps.metadata.outputs.build_date }}
-      extension_version: ${{ needs.build_metadata.outputs.version }}
+      extension_version: ${{ needs.build_images.outputs.version }}
       changed: ${{ steps.content.outputs.changed }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -108,7 +149,7 @@ jobs:
         env:
           FIREFOX_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.json
           CHROMIUM_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.xml
-          EXTENSION_VERSION: ${{ needs.build_metadata.outputs.version }}
+          EXTENSION_VERSION: ${{ needs.build_images.outputs.version }}
         run: bun run build-extension
 
       - name: Detect whether the extension actually changed
@@ -230,48 +271,9 @@ jobs:
           path: dist-extension
           retention-days: 30
 
-  release_smoke:
-    name: Smoke exact published images
-    needs: build_images
-    uses: ./.github/workflows/release-smoke.yml
-    permissions:
-      contents: read
-      packages: read
-    with:
-      checkout_ref: ${{ github.sha }}
-      feedfathom_tag: ${{ github.sha }}
-
-  await_turn:
-    name: Wait for older merges to finish
-    needs: release_smoke
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    steps:
-      - name: Wait until no older run of this workflow is in flight
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          set -euo pipefail
-          deadline=$((SECONDS + 4800))
-          while ((SECONDS < deadline)); do
-            older=$(gh api \
-              "repos/${GITHUB_REPOSITORY}/actions/workflows/release.yml/runs?branch=main&per_page=100" \
-              --jq "[.workflow_runs[]
-                     | select(.status != \"completed\")
-                     | select(.id < ${GITHUB_RUN_ID})] | length")
-            if ((older == 0)); then
-              printf '%s\n' 'Nothing older in flight; taking the turn.'
-              exit 0
-            fi
-            printf '%s older run(s) in flight; waiting.\n' "$older"
-            sleep 20
-          done
-          echo "::error::Timed out waiting for older runs to finish."
-          exit 1
-
   promote:
     name: Promote verified manifests to latest
-    needs: await_turn
+    needs: build_images
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -365,7 +367,7 @@ jobs:
 
   deploy:
     name: Deploy to production
-    needs: await_turn
+    needs: build_images
     uses: ./.github/workflows/deploy-production.yml
     with:
       deploy_tag: ${{ github.sha }}
@@ -376,7 +378,7 @@ jobs:
     name: Publish docs site with signed extension
     needs:
       - build_extension
-      - await_turn
+      - build_images
     if: needs.build_extension.outputs.changed == 'true'
     uses: ./.github/workflows/pages.yml
     permissions:
