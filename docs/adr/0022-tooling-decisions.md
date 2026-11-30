@@ -163,7 +163,13 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 **Where:** `Dockerfile`, `installer`, `builder-base`, `release`; `deploy/docker-bake.hcl`; `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`
 
-`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker/bake-action` job on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs. Each target keeps its own GHA cache scope so the three targets do not evict each other's layers.
+`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker/bake-action` job on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs.
+
+### Image builds use no GitHub Actions layer cache
+
+**Where:** `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`, `Build the exact app images under test`
+
+A build with nothing cached does about three seconds of work: the production install and four bundles. Saving the layer cache cost twelve to fourteen seconds per image on every release, and loading it needed the docker-container driver, whose setup took eleven seconds on every pull request. Without it a pull request's smoke build takes about eighteen seconds instead of about thirty, and the cache no longer fills the repository's Actions quota. The pull request build uses Docker's built-in builder; the release keeps `setup-buildx-action`, because a multi-platform push needs the container driver.
 
 ### Each image build stage copies only the sources it bundles
 
@@ -171,7 +177,7 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 A file outside a stage's inputs cannot invalidate that stage's cache. The server reads the SPA from `spa/` at runtime rather than bundling it, so `builder-spa` builds it from `src/spa` and `src/shared` alone, and the server image takes it as its own layer: an SPA edit rebuilds neither the worker nor the migrator, and a backend edit does not rerun Vite. `builder-base` copies `src/shared`, `src/platform`, `src/features` and the entry files, leaving out `src/extension`, which no image ships. The build stages start from `installer` instead of copying `node_modules` after the sources, so a source edit no longer recopies the dependency tree. The migrator image takes `drizzle/` from the context; only the journal is a build input (ADR 0014).
 
-`installer` runs `bun install --production`, which halves `node_modules` (410 MB to 200 MB) and so the install time and the cache every build stage downloads and unpacks. That is why `vite` and `@solidjs/vite-plugin` sit in `dependencies` though nothing loads them at runtime: in this repository `dependencies` means what the image build needs, and the bundles carry everything the runtime does.
+`installer` runs `bun install --production`, which halves `node_modules` (410 MB to 200 MB) and the install time. That is why `vite` and `@solidjs/vite-plugin` sit in `dependencies` though nothing loads them at runtime: in this repository `dependencies` means what the image build needs, and the bundles carry everything the runtime does.
 
 ### The image prefix is a literal
 
