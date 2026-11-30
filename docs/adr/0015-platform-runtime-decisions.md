@@ -17,6 +17,12 @@ names the file and symbol it governs; read it before changing that code.
 
 Once `maxRetries` runs out, Bun closes the client for good and every later command fails with "Connection has failed", even after Redis returns. With Bun's backoff capped at about 2 s, 100 retries outlast only a three-minute outage, after which login and every outbound fetch fail until a restart that the healthchecks never trigger. `maxRetries` is therefore the largest u32 Bun accepts, which retries forever. A connect attempt that times out closes the client regardless, and a partition drops packets so reconnects end that way, so `onclose` reconnects after one second; that reconnect is what lets the per-attempt `connectionTimeout` stay short.
 
+### Redis timeouts are configuration with fixed defaults
+
+**Where:** `src/platform/config.ts`, `REDIS_CONNECT_TIMEOUT_MS` and `REDIS_QUIT_TIMEOUT_MS`; `src/platform/runtime.ts`, `connectionTimeout` and `close()`
+
+The connect timeout (10 s) and the QUIT bound (5 s) are read from configuration so that `runtime-integration.test.ts` can run the real runtime with 500 ms values and prove both timeout paths in about two seconds instead of sixteen. Deployments leave them unset; `compose.yml` does not pass them through.
+
 ### SUBSCRIBE runs on its own connection that never gives up on a command
 
 **Where:** `src/platform/runtime.ts`, `createSubscriber()`
@@ -37,7 +43,7 @@ BullMQ requires `maxRetriesPerRequest: null` on its connection, so it is given a
 
 ### QUIT is bounded at shutdown
 
-**Where:** `src/platform/runtime.ts`, `redisQuitTimeout`, `close()`
+**Where:** `src/platform/runtime.ts`, `close()`, bounded by `REDIS_QUIT_TIMEOUT_MS`
 
 QUIT waits for Redis to answer. When an outage drops packets that answer never comes, and the open socket would hold shutdown until the orchestrator killed the process. After five seconds the connection is dropped instead; anything still queued on it could not have reached Redis anyway.
 

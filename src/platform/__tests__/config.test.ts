@@ -22,6 +22,8 @@ describe("loadConfig", () => {
       GATHER_JOBS_INTERVAL: 20,
       LOCK_DURATION: 60,
       MAIL_ENABLED: false,
+      REDIS_CONNECT_TIMEOUT_MS: 10_000,
+      REDIS_QUIT_TIMEOUT_MS: 5000,
       REDIS_URL: "redis://redis:6379",
       SLOW_REQUEST_MS: 500,
       USER_DORMANT_AFTER_DAYS: 365,

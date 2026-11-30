@@ -1,14 +1,9 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { ArticlesDataService } from "#features/feeds/article-data-service.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 test("the Today view spans every subscription and only the last 24 hours", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -17,10 +12,7 @@ test("the Today view spans every subscription and only the last 24 hours", async
   const articlesDataService = new ArticlesDataService(connection);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [reader] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)

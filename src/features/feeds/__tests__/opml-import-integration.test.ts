@@ -1,15 +1,10 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { OpmlImportService } from "#features/feeds/opml-import-service.ts";
 import { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
-import { migrateDatabase } from "../../../migrator.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 test("repeat OPML imports restore missing subscriptions and preserve existing state", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -47,10 +42,7 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
   ];
   const hash = "a".repeat(64);
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
     const [user] = await client<
       { id: number }[]
     >`INSERT INTO users (email, name, password) VALUES ('import@example.test', 'import', 'x') RETURNING id`;
@@ -121,10 +113,7 @@ test("importing a different tree merges same-named folders and leaves existing s
     new SourcesDataService(connection),
   );
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
     const [user] = await client<
       { id: number }[]
     >`INSERT INTO users (email, name, password) VALUES ('import@example.test', 'import', 'x') RETURNING id`;
