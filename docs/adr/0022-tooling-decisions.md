@@ -169,7 +169,7 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 **Where:** `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`, "Start fetching the images under test"
 
-A build with nothing cached does about three seconds of work: the production install and four bundles. Saving the layer cache cost twelve to fourteen seconds per image on every release, and loading it needed the docker-container driver, whose setup took eleven seconds on every pull request. Without it a pull request's smoke build takes about eighteen seconds instead of about thirty, and the cache no longer fills the repository's Actions quota. The pull request build uses Docker's built-in builder; the release keeps `setup-buildx-action`, because a multi-platform push needs the container driver.
+A build with nothing cached does about three seconds of work: the production install and four bundles. Saving the layer cache cost twelve to fourteen seconds per image on every release, and loading it needed the docker-container driver, whose setup took eleven seconds on every pull request. Without it a pull request's smoke build takes about eighteen seconds instead of about thirty, and the cache no longer fills the repository's Actions quota. Both builds use Docker's built-in builder. The runner's Docker keeps images in the containerd store, so that builder can push both platforms itself, and starting a separate container builder cost the release seven to nine seconds plus two to three seconds of cleanup.
 
 ### Each image build stage copies only the sources it bundles
 
