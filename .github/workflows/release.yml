@@ -80,13 +80,6 @@ jobs:
           files: deploy/docker-bake.hcl
           push: true
           provenance: false
-          set: |
-            feedfathom-server.cache-from=type=gha,scope=feedfathom-server
-            feedfathom-server.cache-to=type=gha,mode=max,scope=feedfathom-server
-            feedfathom-worker.cache-from=type=gha,scope=feedfathom-worker
-            feedfathom-worker.cache-to=type=gha,mode=max,scope=feedfathom-worker
-            feedfathom-migrator.cache-from=type=gha,scope=feedfathom-migrator
-            feedfathom-migrator.cache-to=type=gha,mode=max,scope=feedfathom-migrator
 
   build_extension:
     name: Build and sign browser extension
