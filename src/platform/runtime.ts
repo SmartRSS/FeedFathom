@@ -14,7 +14,7 @@ import {
 
 const redis = new RedisClient(config.REDIS_URL, {
   autoReconnect: true,
-  connectionTimeout: 10_000,
+  connectionTimeout: config.REDIS_CONNECT_TIMEOUT_MS,
   enableAutoPipelining: false,
   enableOfflineQueue: true,
   idleTimeout: 0,
@@ -70,7 +70,6 @@ const httpClient = new HttpClient(redis, {
   version: config.FEEDFATHOM_BUILD,
 });
 const userEventPublisher = new UserEventPublisher(redis);
-const redisQuitTimeout = 5_000;
 let closePromise: Promise<void> | undefined;
 const close = () => {
   closing = true;
@@ -80,7 +79,9 @@ const close = () => {
     closeWorkerRequestEvents(),
     Promise.race([
       bullmqRedis.quit(),
-      new Promise((resolve) => setTimeout(resolve, redisQuitTimeout).unref()),
+      new Promise((resolve) =>
+        setTimeout(resolve, config.REDIS_QUIT_TIMEOUT_MS).unref(),
+      ),
     ]).finally(() => bullmqRedis.disconnect()),
     redis.close(),
     drizzleConnection.$client.close(),

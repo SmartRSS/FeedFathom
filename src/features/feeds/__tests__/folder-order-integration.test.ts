@@ -1,16 +1,11 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { FoldersDataService } from "#features/feeds/folder-data-service.ts";
 import { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
-import { migrateDatabase } from "../../../migrator.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 test("folders come back by name, including after a rename", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -19,10 +14,7 @@ test("folders come back by name, including after a rename", async () => {
   const foldersDataService = new FoldersDataService(drizzleConnection);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)
@@ -56,10 +48,7 @@ test("a subscription goes only into the root or one of the user's own folders", 
   );
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [owner, other] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)

@@ -1,15 +1,10 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import { UsersDataService } from "#features/auth/user-data-service.ts";
 import { digestToken } from "#features/auth/account-tokens.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 const TOKEN_HASH = "token-hash";
 
@@ -20,10 +15,7 @@ const usersDataService = new UsersDataService(
 );
 
 async function setUp() {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
 
   const [user] = await client<{ id: number }[]>`
     INSERT INTO users (email, name, password, status, password_reset_token_hash, password_reset_token_expires_at)
