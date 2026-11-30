@@ -55,6 +55,9 @@ jobs:
           FEEDFATHOM_BUILD: ${{ inputs.feedfathom_tag }}
           PLATFORMS: linux/amd64
         run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            pipeline/bin/ci-background.sh start chrome google-chrome --headless --dump-dom about:blank
+          fi
           pipeline/bin/ci-background.sh start infrastructure docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
           if [[ "$BUILD_LOCALLY" == true ]]; then
             pipeline/bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --load --provenance=false

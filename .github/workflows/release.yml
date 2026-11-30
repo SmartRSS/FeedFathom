@@ -65,6 +65,9 @@ jobs:
         env:
           FEEDFATHOM_BUILD: ${{ steps.metadata.outputs.version }}
         run: |
+          if command -v google-chrome >/dev/null 2>&1; then
+            bin/ci-background.sh start chrome google-chrome --headless --dump-dom about:blank
+          fi
           bin/ci-background.sh start infrastructure docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
           bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --set '*.platform=linux/amd64' --load --provenance=false
           bin/ci-background.sh start publish docker buildx bake -f deploy/docker-bake.hcl --push --provenance=false

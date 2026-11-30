@@ -147,13 +147,19 @@ SIGTERM starts BullMQ's graceful close, which waits out the active job, and a st
 
 **Where:** `deploy/stack.yml`, `update_config.monitor` of `server` and `worker`
 
-Swarm does not count a task with a healthcheck as running until it reports healthy, the updater waits for that with no time limit, and a task that fails first counts as an update failure whatever `monitor` is (moby `daemon/cluster/executor/container/controller.go`, swarmkit `manager/orchestrator/update/updater.go`). So `monitor` does not have to cover the healthcheck's `start_period`: it bounds how long after going healthy a crash still triggers the rollback. Swarm waits it once after the last batch, and `docker stack deploy --detach=false` waits it again after the service converges, so every deploy pays it twice, and it is ten seconds.
+Swarm does not count a task with a healthcheck as running until it reports healthy, the updater waits for that with no time limit, and a task that fails first counts as an update failure whatever `monitor` is (moby `daemon/cluster/executor/container/controller.go`, swarmkit `manager/orchestrator/update/updater.go`). So `monitor` does not have to cover the healthcheck's `start_period`: it bounds how long after going healthy a crash still triggers the rollback. Swarm waits it once after the last batch before it marks the update `completed`, and `deploy/deploy.sh` waits for that state rather than adding a wait of its own, so a deploy pays it once, and it is ten seconds.
 
 ### A rollout batch waits only for its tasks' health
 
-**Where:** `compose.yml`, `x-app-healthcheck.start_interval`; `deploy/stack.yml`, `update_config.delay` and `parallelism` of `server` and `worker`
+**Where:** `compose.yml`, `x-app-healthcheck.start_interval`, `redis.healthcheck.start_interval`; `deploy/stack.yml`, `update_config.delay` and `parallelism` of `server` and `worker`
 
-Every deploy rolls the server two tasks at a time and the worker five at a time, so the wait per batch is multiplied. The server reserves no resources, so its larger batch needs no headroom on the node. During `start_period` the healthcheck probes every second rather than every five, so a task reports healthy about as soon as it is, and `delay` is one second because health already gates each batch. Before this the timers, not the services, set the length of the rollout.
+Every deploy rolls the server two tasks at a time and the worker five at a time, so the wait per batch is multiplied. The server reserves no resources, so its larger batch needs no headroom on the node. During `start_period` the healthcheck probes every second rather than every five, so a task reports healthy about as soon as it is, and `delay` is one second because health already gates each batch. Before this the timers, not the services, set the length of the rollout. Redis probes every second during its start period for the same reason: `up --wait` in the image smoke otherwise waited for its first probe at five seconds, after the app was already healthy.
+
+### The deploy script waits on every service at once
+
+**Where:** `deploy/deploy.sh`, `wait_for_rollout`, `rollout_state`, `service_converged`
+
+`docker stack deploy --detach=false` waits on the stack's services one after another, in random order (docker CLI `waitOnServices`). Each wait starts its own `monitor` clock when it first sees the service converged, so a service that converged while the CLI waited on another one is watched for the full window again, and each service the deploy left alone costs the default five seconds. The same rollout took 26 to 42 seconds depending on the order. The script now deploys with `--detach=true` and polls every service in one loop. A service is done when as many tasks as it has replicas run its spec's image, and any update that started after the deploy began (by the manager's clock, which the script reads on the manager) reports `completed`. Swarm reports `completed` only after its own monitor window, so the failure window is unchanged. An update that this deploy started and that reaches `paused` or a `rollback_` state fails the deploy at once; an update state left by an earlier deploy is ignored. In a single-node rehearsal with one updated and one untouched service, the poll took 12 to 13 seconds where the CLI took 14 to 18. Once the CLI also returned while Swarm still reported `updating`, and the next deploy failed with "update out of sequence"; the poll does not return before `completed`.
 
 ### Worker reservations leave room for a start-first batch
 
