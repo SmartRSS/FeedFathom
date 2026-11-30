@@ -179,11 +179,11 @@ A file outside a stage's inputs cannot invalidate that stage's cache. The server
 
 `compose.yml` and `deploy/compose.smoke.yml` hardcode `ghcr.io/smartrss/feedfathom`, so deriving the prefix per job from the repository name bought no portability.
 
-### Quality runs in parallel with builds on main
+### Main does not re-run quality
 
-**Where:** `.github/workflows/release.yml`, `quality`, `build_images`, `await_turn`
+**Where:** `.github/workflows/release.yml`, `await_turn`; the `main` ruleset
 
-`main` enforces strict required status checks on PRs, so builds start immediately on push while `quality` runs alongside them as a sanity check. `await_turn` waits for both `quality` and `release_smoke`, so nothing promotes or deploys unless both pass.
+The `main` ruleset requires a pull request and strict, up-to-date status checks, with no bypass actors, so every merge commit on `main` has the tree its pull request tested, and quality already passed on it. Re-running quality on `main` could only catch a flake or runner drift, and a flake then blocked deploying code that had already passed. `await_turn` waits for `release_smoke`, which still checks the exact published images.
 
 ### Deploys run in merge order through await_turn, not a concurrency group
 
@@ -213,7 +213,7 @@ An `if:` that names no status function is an implicit `success()`, which is fals
 
 **Where:** `.github/workflows/release.yml`, `build_extension`, "Detect whether the extension actually changed"
 
-The hash covers the built files of both variants, not the source paths that feed them: the bundle pulls in `src/shared/scanners/**` as well as `src/extension/**`, so a `paths:` filter would miss changes that arrive through shared code, and code that tree-shaking drops correctly does not count. Each manifest's `version` is excluded, because it is stamped fresh on every run. The last published hash travels as an asset of the release that published it, so no Actions cache is needed. The lookup reads every page of non-draft, non-prerelease releases so a match older than one page of 100 releases is still found and never triggers a redundant AMO signing.
+The hash covers the built files of both variants, not the source paths that feed them: the bundle pulls in `src/shared/scanners/**` as well as `src/extension/**`, so a `paths:` filter would miss changes that arrive through shared code, and code that tree-shaking drops correctly does not count. Each manifest's `version` is excluded, because it is stamped fresh on every run. The last published hash travels as an asset of the release that published it, so no Actions cache is needed. The lookup pages through non-draft, non-prerelease releases until it finds a match, so one older than a page of 100 releases is still found and never triggers a redundant AMO signing, while the common case costs one request.
 
 ### Release notes start at the last stable release
 
@@ -225,4 +225,4 @@ Notes are generated from the last non-draft, non-prerelease release so historica
 
 **Where:** `.github/workflows/pages.yml`; `.github/workflows/release.yml`, `pages`
 
-`pages.yml` runs on `push` to `main` touching `docs/**` so docs edits go live quickly without triggering Docker builds or Swarm rollouts, and `release.yml` calls `pages.yml` after `await_turn` whenever `build_extension` produced a newly signed extension. A run that built no extension copies the XPI, ZIP and CRX from the newest stable release that has them, and reads the version and build date from that XPI's own manifest and release so every install link and update manifest agrees with the copied bytes. That lookup reads every page of releases so an unchanged extension older than one page of 100 releases never breaks a docs deploy.
+`pages.yml` runs on `push` to `main` touching `docs/**` so docs edits go live quickly without triggering Docker builds or Swarm rollouts, and `release.yml` calls `pages.yml` after `await_turn` whenever `build_extension` produced a newly signed extension. A run that built no extension copies the XPI, ZIP and CRX from the newest stable release that has them, and reads the version and build date from that XPI's own manifest and release so every install link and update manifest agrees with the copied bytes. That lookup pages through releases until it finds one, so an unchanged extension older than one page of 100 releases never breaks a docs deploy.

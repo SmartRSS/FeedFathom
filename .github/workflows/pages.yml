@@ -66,11 +66,19 @@ jobs:
         run: |
           set -euo pipefail
           if [ ! -f dist-extension/feedfathom_ff.xpi ]; then
-            TAG=$(gh api --paginate --slurp "repos/${GITHUB_REPOSITORY}/releases?per_page=100" \
-              | jq -r '[.[][]
+            TAG=""
+            PAGE=1
+            while [ -z "$TAG" ]; do
+              RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${PAGE}")
+              if [ "$(jq length <<< "$RELEASES")" -eq 0 ]; then
+                break
+              fi
+              TAG=$(jq -r '[.[]
                      | select((.draft or .prerelease) | not)
                      | select([.assets[].name] | map(endswith(".xpi")) | any)]
-                    | first | .tag_name // empty')
+                    | first | .tag_name // empty' <<< "$RELEASES")
+              PAGE=$((PAGE + 1))
+            done
             if [ -z "$TAG" ]; then
               printf '%s\n' 'No stable release carries a signed extension to republish' >&2
               exit 1

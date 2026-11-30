@@ -129,11 +129,9 @@ test("a release version from now sorts above every version the two-digit year is
   expect(compareVersions(now, [26, 466, 2439, 70])).toBeGreaterThan(0);
 });
 
-test("a release reaches deploy only through await_turn after quality and smoke", () => {
-  expect(ancestors(releaseWorkflow, "deploy")).toContain("quality");
+test("a release reaches deploy only through await_turn after smoke", () => {
   expect(ancestors(releaseWorkflow, "deploy")).toContain("release_smoke");
   const bypassing = ancestors(releaseWorkflow, "deploy", "await_turn");
-  expect(bypassing).not.toContain("quality");
   expect(bypassing).not.toContain("release_smoke");
 });
 
@@ -152,22 +150,19 @@ set -euo pipefail
 command=$1
 shift
 if [[ "$command" == api ]]; then
-  paginate=false slurp=false filter=""
+  page=1 filter="" pattern='[?&]page=([0-9]+)'
   while (($#)); do
     case "$1" in
-      --paginate) paginate=true ;;
-      --slurp) slurp=true ;;
       --jq) filter=$2; shift ;;
+      *) if [[ "$1" =~ $pattern ]]; then page=\${BASH_REMATCH[1]}; fi ;;
     esac
     shift
   done
-  if [[ "$slurp" == true ]]; then
-    [[ "$paginate" == true && -z "$filter" ]]
-    jq -s . "$FAKE_GH"/page-*.json
-  elif [[ "$paginate" == true ]]; then
-    for page in "$FAKE_GH"/page-*.json; do jq -r "$filter" "$page"; done
+  printf '%s\\n' "$page" >> "$FAKE_GH/pages"
+  if [[ -f "$FAKE_GH/page-$page.json" ]]; then
+    jq -r "\${filter:-.}" "$FAKE_GH/page-$page.json"
   else
-    jq -r "\${filter:-.}" "$FAKE_GH"/page-1.json
+    printf '[]\\n'
   fi
 elif [[ "$command $1" == "release download" ]]; then
   printf '%s\\n' "$2" >> "$FAKE_GH/downloads"
@@ -218,6 +213,7 @@ async function releaseFixture() {
   );
   await Bun.write(join(gh, "page-1.json"), JSON.stringify(newestPage));
   await Bun.write(join(gh, "page-2.json"), JSON.stringify(olderPage));
+  await Bun.write(join(gh, "page-3.json"), JSON.stringify(olderPage));
   const env = {
     FAKE_GH: gh,
     GITHUB_ENV: join(directory, "env"),
@@ -242,6 +238,9 @@ test("the content-hash lookup finds a previous stable release past the first pag
   expect(result.stderr).toBe("");
   expect(result.exitCode).toBe(0);
   expect(result.stdout).toContain("Comparing against v-with-xpi");
+  expect(await readFile(join(fixture.env.FAKE_GH, "pages"), "utf8")).toBe(
+    "1\n2\n",
+  );
 });
 
 test("the docs deploy republishes an extension from past the first page", async () => {
@@ -253,6 +252,9 @@ test("the docs deploy republishes an extension from past the first page", async 
   expect(result.stderr).toBe("");
   expect(result.exitCode).toBe(0);
   expect(result.stdout).toContain("Republishing the extension from v-with-xpi");
+  expect(await readFile(join(fixture.env.FAKE_GH, "pages"), "utf8")).toBe(
+    "1\n2\n",
+  );
 });
 
 test("the deploy job hands production its port as FEEDFATHOM_PORT", async () => {
