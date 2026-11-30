@@ -95,6 +95,18 @@ const configSchema = Type.Object(
     USER_EXPIRY_DAYS: integerString("USER_EXPIRY_DAYS", "730", 0, 36_500),
     DATABASE_URL: databaseUrl,
     REDIS_URL: redisUrl,
+    REDIS_CONNECT_TIMEOUT_MS: integerString(
+      "REDIS_CONNECT_TIMEOUT_MS",
+      "10000",
+      100,
+      600_000,
+    ),
+    REDIS_QUIT_TIMEOUT_MS: integerString(
+      "REDIS_QUIT_TIMEOUT_MS",
+      "5000",
+      100,
+      600_000,
+    ),
     GATHER_JOBS_INTERVAL: integerString(
       "GATHER_JOBS_INTERVAL",
       "20",

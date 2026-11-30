@@ -1,15 +1,10 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { articlePageSize } from "#shared/contracts/limits.ts";
 import { ArticlesDataService } from "#features/feeds/article-data-service.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 test("a removal survives its article row being pruned and re-listed", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -30,10 +25,7 @@ test("a removal survives its article row being pruned and re-listed", async () =
       .toSorted((left, right) => left - right);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)
@@ -78,10 +70,7 @@ test("paging is capped and a cursor straddling equal timestamps loses no row", a
   const total = articlePageSize + 50;
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)

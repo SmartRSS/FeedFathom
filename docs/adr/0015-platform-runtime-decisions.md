@@ -17,6 +17,12 @@ names the file and symbol it governs; read it before changing that code.
 
 Once `maxRetries` runs out, Bun closes the client for good and every later command fails with "Connection has failed", even after Redis returns. With Bun's backoff capped at about 2 s, 100 retries outlast only a three-minute outage, after which login and every outbound fetch fail until a restart that the healthchecks never trigger. `maxRetries` is therefore the largest u32 Bun accepts, which retries forever. A connect attempt that times out closes the client regardless, and a partition drops packets so reconnects end that way, so `onclose` reconnects after one second; that reconnect is what lets the per-attempt `connectionTimeout` stay short.
 
+### Redis timeouts are configuration with fixed defaults
+
+**Where:** `src/platform/config.ts`, `REDIS_CONNECT_TIMEOUT_MS` and `REDIS_QUIT_TIMEOUT_MS`; `src/platform/runtime.ts`, `connectionTimeout` and `close()`
+
+The connect timeout (10 s) and the QUIT bound (5 s) are read from configuration so that `runtime-integration.test.ts` can run the real runtime with 500 ms values and prove both timeout paths in about two seconds instead of sixteen. Deployments leave them unset; `compose.yml` does not pass them through.
+
 ### SUBSCRIBE runs on its own connection that never gives up on a command
 
 **Where:** `src/platform/runtime.ts`, `createSubscriber()`
@@ -37,7 +43,7 @@ BullMQ requires `maxRetriesPerRequest: null` on its connection, so it is given a
 
 ### QUIT is bounded at shutdown
 
-**Where:** `src/platform/runtime.ts`, `redisQuitTimeout`, `close()`
+**Where:** `src/platform/runtime.ts`, `close()`, bounded by `REDIS_QUIT_TIMEOUT_MS`
 
 QUIT waits for Redis to answer. When an outage drops packets that answer never comes, and the open socket would hold shutdown until the orchestrator killed the process. After five seconds the connection is dropped instead; anything still queued on it could not have reached Redis anyway.
 
@@ -101,6 +107,18 @@ No server, worker or migrator bundle loads a native addon (bullmq's msgpackr fal
 
 `docker stack deploy` reads `compose.yml` with Docker's legacy Compose loader, which allows no top-level `name` (each Compose overlay names its project instead), no nested `${}` default and only short-form `depends_on`; `docs/running.md` lists the three. A nested default is not rejected but silently mangled into a malformed value, so `DATABASE_URL`'s default is flat and does not follow `POSTGRES_USER`, `POSTGRES_PASSWORD` or `POSTGRES_DB`. Short form orders starts, not readiness, so the migrator retries its first connection and the server and worker wait for the migrations journal (ADR 0014). The migrator is deliberately not a dependency of the server or worker: short form could not wait for it to finish, and `up --wait` would report its clean exit(0) as a failure.
 
+### Redis is pinned to its major version
+
+**Where:** `compose.yml`, `redis.image`; `.github/workflows/quality.yml`, `unit.services.redis`
+
+An untagged `redis` followed `latest`, so a new major release would have reached production on an unrelated deploy, and CI tested a different line than production ran. The tag is `redis:8`, the major production was already on, and CI's service uses the same major. A newer major is a deliberate bump: Redis cannot load data a newer release wrote, so it never goes back down.
+
+### The application containers run with a read-only root filesystem
+
+**Where:** `compose.yml`, `read_only` of `migrator`, `server` and `worker`
+
+The images hold only bundles and SQL, and nothing writes outside `/tmp`, which the server and worker mount as tmpfs. A read-only root keeps an injected script from changing the code that runs after it.
+
 ### The PostgreSQL healthcheck runs a real query
 
 **Where:** `compose.yml`, `postgres.healthcheck`
@@ -129,13 +147,13 @@ SIGTERM starts BullMQ's graceful close, which waits out the active job, and a st
 
 **Where:** `deploy/stack.yml`, `update_config.monitor` of `server` and `worker`
 
-Swarm does not count a task with a healthcheck as running until it reports healthy, the updater waits for that with no time limit, and a task that fails first counts as an update failure whatever `monitor` is (moby `daemon/cluster/executor/container/controller.go`, swarmkit `manager/orchestrator/update/updater.go`). So `monitor` does not have to cover the healthcheck's `start_period`: it bounds how long after going healthy a crash still triggers the rollback. Swarm waits it once after the last batch, and `docker stack deploy --detach=false` waits it again after the service converges, so every deploy pays it and it is kept short.
+Swarm does not count a task with a healthcheck as running until it reports healthy, the updater waits for that with no time limit, and a task that fails first counts as an update failure whatever `monitor` is (moby `daemon/cluster/executor/container/controller.go`, swarmkit `manager/orchestrator/update/updater.go`). So `monitor` does not have to cover the healthcheck's `start_period`: it bounds how long after going healthy a crash still triggers the rollback. Swarm waits it once after the last batch, and `docker stack deploy --detach=false` waits it again after the service converges, so every deploy pays it twice, and it is ten seconds.
 
 ### A rollout batch waits only for its tasks' health
 
-**Where:** `compose.yml`, `x-app-healthcheck.start_interval`; `deploy/stack.yml`, `update_config.delay` of `server` and `worker`
+**Where:** `compose.yml`, `x-app-healthcheck.start_interval`; `deploy/stack.yml`, `update_config.delay` and `parallelism` of `server` and `worker`
 
-Every deploy rolls the server one task at a time and the worker five at a time, so the wait per batch is multiplied. During `start_period` the healthcheck probes every second rather than every five, so a task reports healthy about as soon as it is, and `delay` is one second because health already gates each batch. Before this the timers, not the services, set the length of the rollout.
+Every deploy rolls the server two tasks at a time and the worker five at a time, so the wait per batch is multiplied. The server reserves no resources, so its larger batch needs no headroom on the node. During `start_period` the healthcheck probes every second rather than every five, so a task reports healthy about as soon as it is, and `delay` is one second because health already gates each batch. Before this the timers, not the services, set the length of the rollout.
 
 ### Worker reservations leave room for a start-first batch
 

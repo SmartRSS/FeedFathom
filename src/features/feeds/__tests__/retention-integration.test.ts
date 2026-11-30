@@ -1,12 +1,11 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { RetentionService } from "#features/feeds/retention.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 type Connection = ReturnType<typeof createDrizzleConnection>;
 const yearLong = {
@@ -23,10 +22,6 @@ const prune = (drizzleConnection: Connection, config = yearLong) =>
     ),
     config,
   ).prune();
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
 
 test("only prunes articles the feed has really stopped listing", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -54,10 +49,7 @@ test("only prunes articles the feed has really stopped listing", async () => {
   };
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)
@@ -124,10 +116,7 @@ test("recounts the unread totals of the sources it pruned", async () => {
   const drizzleConnection = createDrizzleConnection(databaseUrl);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password)
@@ -169,10 +158,7 @@ test("drops orphaned sources, expired users and sessions, but never every source
     );
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
     const [kept, orphan] = await client<{ id: number }[]>`
       INSERT INTO sources (url, home_url, created_at) VALUES
         ('https://kept.test/feed', 'https://kept.test', NOW() - INTERVAL '2 days'),
@@ -224,10 +210,7 @@ test("prunes articles last seen before a source's earliest subscription", async 
   const drizzleConnection = createDrizzleConnection(databaseUrl);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [early, late] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password) VALUES

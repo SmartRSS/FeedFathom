@@ -28,6 +28,8 @@ const proxied = new URL(upstream);
 proxied.hostname = "127.0.0.1";
 proxied.port = String(address.port);
 process.env["REDIS_URL"] = proxied.href;
+process.env["REDIS_CONNECT_TIMEOUT_MS"] = "500";
+process.env["REDIS_QUIT_TIMEOUT_MS"] = "500";
 process.env["DATABASE_URL"] ??= "postgresql://localhost/feedfathom_test";
 
 const { bullmqRedis, close, redis } = await import("#platform/runtime.ts");
@@ -40,7 +42,7 @@ afterAll(() => {
 const pong = async (attemptsLeft = 40): Promise<string> =>
   await redis.ping().catch(async (error: unknown) => {
     if (attemptsLeft === 0) throw error;
-    await Bun.sleep(500);
+    await Bun.sleep(100);
     return await pong(attemptsLeft - 1);
   });
 
@@ -62,7 +64,7 @@ test("the Bun client reconnects after a connect attempt times out", async () => 
   muted = false;
 
   expect(await pong()).toBe("PONG");
-}, 30_000);
+}, 10_000);
 
 test("close() gives up on a Redis that stopped answering", async () => {
   await bullmqRedis.ping();
@@ -74,5 +76,5 @@ test("close() gives up on a Redis that stopped answering", async () => {
 
   const started = performance.now();
   await close();
-  expect(performance.now() - started).toBeLessThan(10_000);
-}, 20_000);
+  expect(performance.now() - started).toBeLessThan(2_000);
+}, 10_000);

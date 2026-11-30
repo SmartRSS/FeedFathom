@@ -18,7 +18,7 @@ x-app-healthcheck: &app-healthcheck
 
 services:
   redis:
-    image: redis
+    image: redis:8
     restart: always
     command: ["redis-server", "--appendonly", "yes"]
     healthcheck:
@@ -55,6 +55,7 @@ services:
     init: true
     image: ghcr.io/smartrss/feedfathom/feedfathom-migrator:${FEEDFATHOM_TAG:-latest}
     environment: *database-env
+    read_only: true
     depends_on:
       - postgres
     networks:
@@ -89,6 +90,7 @@ services:
     depends_on:
       - redis
       - postgres
+    read_only: true
     tmpfs:
       - /tmp
     networks:
@@ -114,6 +116,7 @@ services:
     depends_on:
       - redis
       - postgres
+    read_only: true
     tmpfs:
       - /tmp
     networks:

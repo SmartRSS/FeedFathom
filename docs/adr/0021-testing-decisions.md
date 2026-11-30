@@ -61,6 +61,12 @@ PostgreSQL evaluates an index expression's function with a `search_path` of `pg_
 
 For the tie on `created_at`, the subscription with the lower id is inserted after the other, so it is stored and scanned second. That is what proves the tie is broken by id and not by scan order; reordering the rows would make the test pass for the wrong reason.
 
+### Integration tests empty the tables instead of rebuilding the schema
+
+**Where:** `src/__tests__/reset-disposable-database.ts`, `resetDisposableDatabase()`
+
+Dropping both schemas and migrating from scratch costs about 180 ms, and most integration tests did it before every test. The first reset in a `bun test` process drops both schemas and migrates, because the database may hold anything a previous run left. Every later reset truncates every public table with `RESTART IDENTITY CASCADE`, which leaves the same empty tables and restarted sequences a fresh migration would: no migration inserts rows, and no test outside the migration suite changes the schema. Bun shares the module registry across test files, so the truncate statement built after the first migration serves the whole run; that holds only because the migration suite ends on a real migration of the current schema. The migration suite keeps its own full rebuilds, because the migrations are what it tests.
+
 ### Integration tests migrate with a short connect deadline
 
 **Where:** `src/features/feeds/__tests__/source-scheduling-integration.test.ts`, `migrateDatabase(..., { deadline: 5_000 })`
@@ -71,7 +77,7 @@ The production migrator retries the connection for two minutes, which is right f
 
 **Where:** `src/features/auth/__tests__/password-reset-integration.test.ts`, the file-level `createDrizzleConnection()`; `src/features/auth/__tests__/registration-integration.test.ts`, `max: 8`
 
-The password reset tests share one pool for the file: every setup re-migrates, and a pool per test adds connections that stay open until the process exits. The registration race test uses a pool as wide as the race so the registrations really run on separate connections and meet at the table lock instead of queueing client-side.
+The password reset tests share one pool for the file: every setup resets the database, and a pool per test adds connections that stay open until the process exits. The registration race test uses a pool as wide as the race so the registrations really run on separate connections and meet at the table lock instead of queueing client-side.
 
 ### The authenticate plan test prices out sequential scans
 
@@ -101,7 +107,7 @@ The worker publishes through Bun's Redis client and the server subscribes throug
 
 **Where:** `src/platform/__tests__/runtime-integration.test.ts`, the muting proxy
 
-A TCP proxy stands between the runtime and Redis. While muted it forwards nothing and holds new connections open without answering, which models a partition or a vanished host (dropped packets) rather than a refused connection, the case that exercises connect timeouts. The test relies on the Bun client opening the first proxied connection, before the runtime opens any other.
+A TCP proxy stands between the runtime and Redis. While muted it forwards nothing and holds new connections open without answering, which models a partition or a vanished host (dropped packets) rather than a refused connection, the case that exercises connect timeouts. The test relies on the Bun client opening the first proxied connection, before the runtime opens any other. It sets `REDIS_CONNECT_TIMEOUT_MS` and `REDIS_QUIT_TIMEOUT_MS` to 500 ms before importing the runtime, so the connect timeout and the bounded QUIT both fire for real without the production waits.
 
 ## Outbound HTTP tests
 
@@ -228,6 +234,12 @@ A server already on the port may be another checkout's, serving other code, so t
 **Where:** `tests/browser/spa.spec.ts`, `navigatePastHeldArticles()`
 
 A controlling service worker forwards the page's request with its signal, but Chromium does not abort `FetchEvent.request.signal` when the page cancels, so the worker's network fetch runs on. Only the page's own fetches are counted when checking that abandoned article bodies are cancelled.
+
+### The controlled sign-in test accepts the cached tree's 504 but does not need it
+
+**Where:** `tests/browser/spa.spec.ts`, "signing in on a page the worker controls leaves the account change to the worker"
+
+After the sign-in the dashboard asks the worker for the cached tree, and the new account scope answers 504 when that request runs before the fresh tree is cached. Which one comes first depends on timing: on a slow runner the fresh tree wins and no 504 is logged. The test drops that one console error, whether it appeared or not, and still fails on any other.
 
 ### Aborted requests reject route.fallback()
 
