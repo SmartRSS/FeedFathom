@@ -121,6 +121,12 @@ A `${{ }}` expression is pasted into a script before the shell parses it, so dyn
 
 Pull requests run `ci.yml` on any target branch (so ad-hoc integration branches get full checks without triggering releases), with `pr_smoke` running in parallel with `quality`. Merges to `main` trigger `release.yml` (skipping `.dockerignore`-excluded docs and editor files) and auto-release; docs edits under `docs/**` trigger `pages.yml` directly. Manual rollbacks live in `redeploy.yml`, sharing `deploy-production.yml` with `release.yml` so the two paths never share a skipped-ancestor diamond or drift on production environment variables.
 
+### Actions are pinned to commit SHAs and Dependabot bumps them
+
+**Where:** every `uses:` of another repository in `.github/workflows/` and `.github/actions/`; `.github/dependabot.yml`
+
+A version tag is a pointer its owner can move, and several of these actions handle secrets: `webfactory/ssh-agent` loads the deploy SSH key, `docker/login-action` the registry credentials, and every action runs with the job's token. Each one is pinned to the full commit SHA of a release, with that release's exact version as a trailing comment, which Dependabot reads and rewrites when it bumps the pin (#1259). Renovate stays disabled (see below), so Dependabot covers only the `github-actions` ecosystem. Its `directories` list the composite actions as well as the root, because the root entry scans only `.github/workflows/`, and all bumps arrive as one weekly grouped pull request.
+
 ### Required checks are pinned by job name, and pr_gate always reports
 
 **Where:** `.github/workflows/quality.yml`, the three job names; `.github/workflows/ci.yml`, `pr_gate`
