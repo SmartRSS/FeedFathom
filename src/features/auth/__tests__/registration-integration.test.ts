@@ -1,27 +1,15 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import { UsersDataService } from "#features/auth/user-data-service.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 const databaseUrl = requireDisposableDatabaseUrl();
 const client = new SQL(databaseUrl);
 const service = new UsersDataService(
   createDrizzleConnection(databaseUrl, { max: 8 }),
 );
-
-async function resetDatabase() {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
-}
 
 const account = (index: number) => ({
   email: `reader${index}@example.test`,
@@ -30,7 +18,7 @@ const account = (index: number) => ({
 });
 
 test("disabled registration admits exactly one bootstrap account", async () => {
-  await resetDatabase();
+  await resetDisposableDatabase();
   expect(await service.getUserCount()).toBe(0);
 
   const outcomes = await Promise.all(
@@ -47,7 +35,7 @@ test("disabled registration admits exactly one bootstrap account", async () => {
 });
 
 test("enabled registration admits everyone and one administrator", async () => {
-  await resetDatabase();
+  await resetDisposableDatabase();
 
   const outcomes = await Promise.all(
     Array.from({ length: 8 }, (_, index) =>
@@ -64,7 +52,7 @@ test("enabled registration admits everyone and one administrator", async () => {
 });
 
 test("withdrawing an activation token leaves a newer one alone and the account recoverable", async () => {
-  await resetDatabase();
+  await resetDisposableDatabase();
   await service.createUser(
     {
       ...account(0),
@@ -93,7 +81,7 @@ test("withdrawing an activation token leaves a newer one alone and the account r
 test.each([false, true])(
   "same-address registrations create one untouched account, populated=%s",
   async (populated) => {
-    await resetDatabase();
+    await resetDisposableDatabase();
     if (populated) await service.createUser(account(99), true);
 
     const outcomes = await Promise.all(
@@ -124,7 +112,7 @@ test.each([false, true])(
 );
 
 async function pendingAccount(expiresAt: Date) {
-  await resetDatabase();
+  await resetDisposableDatabase();
   await service.createUser(
     {
       ...account(0),
