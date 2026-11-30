@@ -97,6 +97,8 @@ jobs:
           install -d -m 700 ~/.ssh
           install -m 600 /dev/null ~/.ssh/known_hosts
           printf '%s\n' "$SSH_KNOWN_HOSTS" > ~/.ssh/known_hosts
+          printf '%s\n' 'Host *' '  ControlMaster auto' '  ControlPath ~/.ssh/control-%C' '  ControlPersist 120s' >> ~/.ssh/config
+          chmod 600 ~/.ssh/config
 
       - name: Refuse to roll production backwards
         id: ancestry
@@ -182,8 +184,10 @@ jobs:
         with:
           ref: ${{ inputs.deploy_tag }}
 
-      - name: Set up Bun project
-        uses: ./.github/actions/bun-project
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
 
       - name: Build the Worker bundle
         run: bun run build-cloudflare-email-worker
