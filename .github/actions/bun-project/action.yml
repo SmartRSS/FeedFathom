@@ -14,14 +14,6 @@ runs:
       with:
         bun-version-file: package.json
 
-    - name: Cache Bun global cache
-      uses: actions/cache@v6
-      with:
-        path: ~/.bun/install/cache
-        key: ${{ runner.os }}-bun-${{ hashFiles('**/bun.lock') }}
-        restore-keys: |
-          ${{ runner.os }}-bun-
-
     - name: Install dependencies
       shell: bash
       run: bun install --frozen-lockfile

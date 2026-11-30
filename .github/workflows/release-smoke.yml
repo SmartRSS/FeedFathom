@@ -32,18 +32,14 @@ jobs:
         with:
           ref: ${{ inputs.checkout_ref }}
 
-      - name: Set up Bun project
-        uses: ./.github/actions/bun-project
-
-      - name: Select smoke browser
-        id: browser
-        run: |
-          if command -v google-chrome >/dev/null 2>&1; then
-            echo "channel=chrome" >> "$GITHUB_OUTPUT"
-          else
-            bunx playwright install chromium
-            echo "channel=" >> "$GITHUB_OUTPUT"
-          fi
+      - name: Checkout smoke tooling
+        uses: actions/checkout@v7
+        with:
+          path: pipeline
+          sparse-checkout: |
+            bin/ci-background.sh
+            .github/actions/smoke-images
+          sparse-checkout-cone-mode: false
 
       - name: Log in to GitHub Container Registry
         if: ${{ !inputs.build_locally }}
@@ -53,45 +49,27 @@ jobs:
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
 
-      - name: Build the exact app images under test
-        if: inputs.build_locally
-        uses: docker/bake-action@v7
+      - name: Start fetching the images under test
         env:
+          BUILD_LOCALLY: ${{ inputs.build_locally }}
           FEEDFATHOM_BUILD: ${{ inputs.feedfathom_tag }}
-          FEEDFATHOM_TAG: ${{ inputs.feedfathom_tag }}
           PLATFORMS: linux/amd64
-        with:
-          files: deploy/docker-bake.hcl
-          load: true
-          provenance: false
-
-      - name: Pull smoke infrastructure images
-        if: inputs.build_locally
-        run: docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
-
-      - name: Pull exact release images
-        if: ${{ !inputs.build_locally }}
-        run: docker compose -f compose.yml -f deploy/compose.smoke.yml pull migrator server worker redis postgres
-
-      - name: Start the images under test without rebuilding or pulling
         run: |
-          docker compose -f compose.yml -f deploy/compose.smoke.yml up -d --no-build --pull never
-          docker compose -f compose.yml -f deploy/compose.smoke.yml up -d --wait --wait-timeout 300 --no-build --pull never server worker
+          if command -v google-chrome >/dev/null 2>&1; then
+            pipeline/bin/ci-background.sh start chrome google-chrome --headless --dump-dom about:blank
+          fi
+          pipeline/bin/ci-background.sh start infrastructure docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
+          if [[ "$BUILD_LOCALLY" == true ]]; then
+            pipeline/bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --load --provenance=false
+          else
+            pipeline/bin/ci-background.sh start images docker compose -f compose.yml -f deploy/compose.smoke.yml pull migrator server worker
+          fi
 
-      - name: Run production browser smoke test
-        env:
-          PLAYWRIGHT_BASE_URL: http://127.0.0.1:3456
-          PLAYWRIGHT_CHANNEL: ${{ steps.browser.outputs.channel }}
-        run: bun run test:smoke
+      - name: Set up Bun project
+        uses: ./.github/actions/bun-project
 
-      - name: Print logs on failure
-        if: failure()
-        run: |
-          printf '%s\n' 'Verification failed. Printing logs for all services:'
-          docker compose -f compose.yml -f deploy/compose.smoke.yml logs migrator worker server
-          printf '%s\n' 'Current container status:'
-          docker compose -f compose.yml -f deploy/compose.smoke.yml ps
+      - name: Wait for the images under test
+        run: pipeline/bin/ci-background.sh wait infrastructure images
 
-      - name: Cleanup
-        if: always()
-        run: docker compose -f compose.yml -f deploy/compose.smoke.yml down
+      - name: Smoke the images under test
+        uses: ./pipeline/.github/actions/smoke-images

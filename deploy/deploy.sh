@@ -92,6 +92,57 @@ wait_for_migration() {
   return 1
 }
 
+rollout_state() {
+  local service=$1 state started
+  read -r state started < <(docker service inspect --format '{{with .UpdateStatus}}{{.State}} {{with .StartedAt}}{{.Unix}}{{end}}{{end}}' "$service")
+  if [[ -n "$state" && "${started:-0}" -ge "$ROLLOUT_STARTED" ]]; then
+    printf '%s\n' "$state"
+  fi
+}
+
+service_converged() {
+  local service=$1 image replicas running=0
+  local -a tasks
+  image=$(docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' "$service")
+  replicas=$(docker service inspect --format '{{.Spec.Mode.Replicated.Replicas}}' "$service")
+  mapfile -t tasks < <(docker service ps --no-trunc --filter desired-state=running --format '{{.ID}}' "$service")
+  if ((${#tasks[@]} > 0)); then
+    running=$(docker inspect --format '{{.Spec.ContainerSpec.Image}} {{.Status.State}}' "${tasks[@]}" | grep -cxF "$image running" || true)
+  fi
+  ((running == replicas))
+}
+
+wait_for_rollout() {
+  local deadline=$((SECONDS + 600))
+  local service state pending
+  local -a services
+  mapfile -t services < <(docker stack services --format '{{.Name}}' "$STACK_NAME")
+  while ((SECONDS < deadline)); do
+    pending=false
+    for service in "${services[@]}"; do
+      state=$(rollout_state "$service")
+      case "$state" in
+        paused|rollback_*)
+          printf '%s update stopped in state %s\n' "$service" "$state" >&2
+          return 1
+          ;;
+        updating) pending=true ;;
+        *)
+          if ! service_converged "$service"; then
+            pending=true
+          fi
+          ;;
+      esac
+    done
+    if [[ "$pending" == false ]]; then
+      return 0
+    fi
+    sleep 1
+  done
+  printf '%s\n' 'Rollout timed out' >&2
+  return 1
+}
+
 docker stack config -c compose.yml -c stack.yml >/dev/null
 docker pull "$MIGRATOR_IMAGE"
 MIGRATOR_REPOSITORY="${MIGRATOR_IMAGE%:*}"
@@ -113,7 +164,9 @@ docker service create \
 MIGRATION_CREATED=true
 wait_for_migration
 
-timeout -k 15s 600s docker stack deploy --quiet --detach=false --with-registry-auth --prune -c compose.yml -c stack.yml "$STACK_NAME"
+ROLLOUT_STARTED=$(date +%s)
+timeout -k 15s 600s docker stack deploy --quiet --detach=true --with-registry-auth --prune -c compose.yml -c stack.yml "$STACK_NAME"
+wait_for_rollout
 
 for specification in \
   "${STACK_NAME}_server|$SERVER_IMAGE" \
