@@ -167,9 +167,11 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 ### Each image build stage copies only the sources it bundles
 
-**Where:** `Dockerfile`, `installer`, `builder-spa`, `builder-base`; `package.json`, `build-server-bundle`; `.dockerignore`, `**/__tests__`
+**Where:** `Dockerfile`, `installer`, `builder-spa`, `builder-base`; `package.json`, `build-server-bundle`, `dependencies`; `.dockerignore`, `**/__tests__`
 
 A file outside a stage's inputs cannot invalidate that stage's cache. The server reads the SPA from `spa/` at runtime rather than bundling it, so `builder-spa` builds it from `src/spa` and `src/shared` alone, and the server image takes it as its own layer: an SPA edit rebuilds neither the worker nor the migrator, and a backend edit does not rerun Vite. `builder-base` copies `src/shared`, `src/platform`, `src/features` and the entry files, leaving out `src/extension`, which no image ships. The build stages start from `installer` instead of copying `node_modules` after the sources, so a source edit no longer recopies the dependency tree. The migrator image takes `drizzle/` from the context; only the journal is a build input (ADR 0014).
+
+`installer` runs `bun install --production`, which halves `node_modules` (410 MB to 200 MB) and so the install time and the cache every build stage downloads and unpacks. That is why `vite` and `@solidjs/vite-plugin` sit in `dependencies` though nothing loads them at runtime: in this repository `dependencies` means what the image build needs, and the bundles carry everything the runtime does.
 
 ### The image prefix is a literal
 
