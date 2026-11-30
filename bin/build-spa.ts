@@ -17,9 +17,11 @@ const hash = new Bun.CryptoHasher("sha256")
   .slice(0, 12);
 const swFilename = serviceWorkerFile(hash);
 
-await $`vite build --config src/spa/vite.config.ts`.env({
-  ...process.env,
-  VITE_SW_FILENAME: `/${swFilename}`,
-});
+await $`vite build --config src/spa/vite.config.ts ${process.argv.slice(2)}`.env(
+  {
+    ...process.env,
+    VITE_SW_FILENAME: `/${swFilename}`,
+  },
+);
 
 await Bun.write(`build/spa/${swFilename}`, swSource);

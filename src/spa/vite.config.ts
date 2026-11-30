@@ -5,11 +5,11 @@ import { treePreloadPaths } from "./routes.ts";
 const apiPort = process.env["FEEDFATHOM_DEV_API_PORT"] ?? "3001";
 const spaPort = Number(process.env["FEEDFATHOM_DEV_SPA_PORT"] ?? "3456");
 
-export default defineConfig({
+export default defineConfig(({ mode }) => ({
   root: "src/spa",
   cacheDir: "../../.cache/vite",
   plugins: [
-    solid(),
+    solid({ dev: mode === "development" }),
     {
       name: "tree-preload-paths",
       transformIndexHtml: (html) =>
@@ -26,4 +26,4 @@ export default defineConfig({
     strictPort: true,
     proxy: { "^/api/": `http://127.0.0.1:${apiPort}` },
   },
-});
+}));
