@@ -165,6 +165,12 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 `installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker/bake-action` job on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs. Each target keeps its own GHA cache scope so the three targets do not evict each other's layers.
 
+### Each image build stage copies only the sources it bundles
+
+**Where:** `Dockerfile`, `installer`, `builder-spa`, `builder-base`; `package.json`, `build-server-bundle`; `.dockerignore`, `**/__tests__`
+
+A file outside a stage's inputs cannot invalidate that stage's cache. The server reads the SPA from `spa/` at runtime rather than bundling it, so `builder-spa` builds it from `src/spa` and `src/shared` alone, and the server image takes it as its own layer: an SPA edit rebuilds neither the worker nor the migrator, and a backend edit does not rerun Vite. `builder-base` copies `src/shared`, `src/platform`, `src/features` and the entry files, leaving out `src/extension`, which no image ships. The build stages start from `installer` instead of copying `node_modules` after the sources, so a source edit no longer recopies the dependency tree. The migrator image takes `drizzle/` from the context; only the journal is a build input (ADR 0014).
+
 ### The image prefix is a literal
 
 **Where:** `deploy/docker-bake.hcl`; `.github/workflows/release.yml`, `redeploy.yml`, `deploy-production.yml`, `env.IMAGE_PREFIX`

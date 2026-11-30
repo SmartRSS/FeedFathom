@@ -83,7 +83,7 @@ The address host is wherever inbound mail is routed, a separate deployment decis
 
 ### Build stages run on glibc
 
-**Where:** `Dockerfile`, `installer`, `builder-base`
+**Where:** `Dockerfile`, `installer`, `builder-spa`, `builder-base`
 
 The SPA's compiler, `@solidjs/compiler`, ships no musl binary, and its WASI fallback does not load under Bun, so the build stages use the slim Debian image rather than Alpine. Only the build output reaches the release images.
 
