@@ -175,11 +175,17 @@ The tests bundle `sw.ts` with `Bun.build` as an IIFE, the way `bin/build-spa.ts`
 
 ## Playwright browser suite
 
+### The suite runs against a development-mode build
+
+**Where:** `tests/browser/playwright.config.ts`, `webServer`; `src/spa/vite.config.ts`, `solid({ dev })`; `bin/build-spa.ts`
+
+The web server builds the SPA with `--mode development` and serves it with `vite preview`. A bundle loads in one request per chunk where the dev server loads the whole module graph again in every fresh browser context, which cut a local run from about 24 s to about 18 s. The development mode keeps Solid's dev runtime and compiler output, whose diagnostics throw or log errors the suite fails on; a production bundle passes the same tests silently, and those diagnostics once caught a Solid upgrade that broke most of the suite. The run also exercises the hashed service worker and the built shell it caches, as production does. A test cannot import a source module over HTTP, so it reaches internal behaviour through the UI.
+
 ### The SPA browser suite blocks service workers
 
 **Where:** `tests/browser/spa.spec.ts`, `test.use({ serviceWorkers: "block" })`
 
-Once the real service worker activates, its own `fetch()` calls run outside the page's network stack, bypass `page.route()` mocks and hit Vite's dev proxy, which has no backend. A slow test lets the worker finish installing mid-run and fail with ECONNREFUSED, so the suite blocks it and every request stays on the mocked path; a page under this setting is as uncontrolled as one after a hard reload.
+Once the real service worker activates, its own `fetch()` calls run outside the page's network stack, bypass `page.route()` mocks and hit Vite's proxy, which has no backend. A slow test lets the worker finish installing mid-run and fail with ECONNREFUSED, so the suite blocks it and every request stays on the mocked path; a page under this setting is as uncontrolled as one after a hard reload.
 
 ### Routes that must also catch worker fetches are installed on the context
 
@@ -215,7 +221,7 @@ A server already on the port may be another checkout's, serving other code, so t
 
 **Where:** `tests/browser/spa.spec.ts`, `removeOffline()` and the offline listing test
 
-`context.setOffline` cuts the network only for the page; routes still answer the service worker, so the tests stand in for the network with a route that aborts `/api/**` and wins over the fixture's. The dev server serves no built shell, so a reload offline is impossible and the list is first requested once already offline.
+`context.setOffline` cuts the network only for the page; routes still answer the service worker, so the tests stand in for the network with a route that aborts `/api/**` and wins over the fixture's.
 
 ### Chromium does not abort a service worker's forwarded request
 
