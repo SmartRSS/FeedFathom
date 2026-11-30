@@ -1,18 +1,13 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
 import { sql } from "drizzle-orm";
-import { fileURLToPath } from "node:url";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import {
   authenticateStatement,
   UsersDataService,
 } from "#features/auth/user-data-service.ts";
-import { migrateDatabase } from "../../../migrator.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
-
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
 test("expired sessions stop resolving and revocation stays scoped", async () => {
   const databaseUrl = requireDisposableDatabaseUrl();
@@ -21,10 +16,7 @@ test("expired sessions stop resolving and revocation stays scoped", async () => 
   const usersDataService = new UsersDataService(drizzleConnection);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password, status)
@@ -149,10 +141,7 @@ test("authenticate stamps an active session at most once per guard window", asyn
   const usersDataService = new UsersDataService(drizzleConnection);
 
   try {
-    await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-    await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-    await client`CREATE SCHEMA "public"`;
-    await migrateDatabase(databaseUrl, migrationsFolder);
+    await resetDisposableDatabase();
 
     const [user] = await client<{ id: number }[]>`
       INSERT INTO users (email, name, password, status, last_seen_at)

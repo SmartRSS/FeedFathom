@@ -1,14 +1,10 @@
 import { afterAll, beforeAll, expect, test } from "bun:test";
 import { SQL } from "bun";
-import { fileURLToPath } from "node:url";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import { SourcesDataService } from "#features/feeds/source-data-service.ts";
-import { migrateDatabase } from "../../../migrator.ts";
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
 const databaseUrl = requireDisposableDatabaseUrl();
 const client = new SQL(databaseUrl);
 const drizzleConnection = createDrizzleConnection(databaseUrl);
@@ -22,10 +18,7 @@ const rows = [
 ] as const;
 
 beforeAll(async () => {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
   const [user] = await client<{ id: number }[]>`
     INSERT INTO users (email, name, password)
     VALUES ('admin@example.test', 'admin', 'x') RETURNING id`;

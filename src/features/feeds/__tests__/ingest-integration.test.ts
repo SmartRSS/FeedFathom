@@ -1,7 +1,6 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { Readable } from "node:stream";
-import { fileURLToPath } from "node:url";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
@@ -20,11 +19,8 @@ import {
   createReaderRoutes,
   type ReaderRouteServices,
 } from "#features/reader/routes.ts";
-import { migrateDatabase } from "../../../migrator.ts";
+import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
-const migrationsFolder = fileURLToPath(
-  new URL("../../../../drizzle", import.meta.url),
-);
 const feedUrl = "https://1.1.1.1/feed";
 
 const databaseUrl = requireDisposableDatabaseUrl();
@@ -62,10 +58,7 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  await client`DROP SCHEMA IF EXISTS "drizzle" CASCADE`;
-  await client`DROP SCHEMA IF EXISTS "public" CASCADE`;
-  await client`CREATE SCHEMA "public"`;
-  await migrateDatabase(databaseUrl, migrationsFolder);
+  await resetDisposableDatabase();
 });
 
 async function subscribed(url: string, kind: "email" | "feed" = "feed") {
