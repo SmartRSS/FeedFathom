@@ -11,7 +11,7 @@ FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim AS installer
 WORKDIR /app
 COPY package.json bun.lock /app/
 COPY vendor/ /app/vendor/
-RUN bun install --frozen-lockfile
+RUN bun install --frozen-lockfile --production
 COPY tsconfig.json /app/
 
 FROM installer AS builder-spa
