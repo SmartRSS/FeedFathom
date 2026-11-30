@@ -1,0 +1,62 @@
+name: Probe default builder
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  probe:
+    name: Release build steps on the default builder
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    services:
+      registry:
+        image: registry:2
+        ports:
+          - 5000:5000
+    env:
+      IMAGE_PREFIX: localhost:5000/feedfathom
+      FEEDFATHOM_TAG: ${{ github.sha }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+        with:
+          bun-version-file: package.json
+
+      - name: Describe the builder
+        run: |
+          docker version --format '{{.Server.Version}}'
+          docker info --format '{{json .DriverStatus}}'
+          docker buildx ls
+          docker buildx inspect
+
+      - name: Extract the release steps
+        run: |
+          for step in "Start building and publishing the images" "Require the published images to be the smoked ones"; do
+            STEP="$step" bun -e '
+              const workflow = Bun.YAML.parse(await Bun.file(".github/workflows/release.yml").text());
+              const found = workflow.jobs.build_images.steps.find((s) => s.name === process.env.STEP);
+              process.stdout.write(found.run);
+            ' > "$RUNNER_TEMP/${step%% *}.sh"
+          done
+          ls "$RUNNER_TEMP"
+
+      - name: Run the release build steps
+        env:
+          FEEDFATHOM_BUILD: 126.434.1999.20
+        run: |
+          start=$SECONDS
+          bash -e "$RUNNER_TEMP/Start.sh"
+          bin/ci-background.sh wait infrastructure images
+          echo "images loaded after $((SECONDS - start))s"
+          bin/ci-background.sh wait publish
+          echo "published after $((SECONDS - start))s"
+          bash -e "$RUNNER_TEMP/Require.sh"
+          echo "published images match the smoked ones after $((SECONDS - start))s"
+          docker buildx imagetools inspect "${IMAGE_PREFIX}/feedfathom-server:${FEEDFATHOM_TAG}"
+          docker image ls
