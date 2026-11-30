@@ -87,10 +87,14 @@ jobs:
       - name: Run integration tests
         run: bun run test:integration
 
-  browser:
-    name: Browser tests
+  browser_shard:
+    name: Browser tests shard ${{ matrix.shard }}/2
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2]
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
@@ -101,4 +105,16 @@ jobs:
           playwright: "true"
 
       - name: Run browser tests
-        run: bun run test:browser
+        run: bun run test:browser --shard=${{ matrix.shard }}/2
+
+  browser:
+    name: Browser tests
+    needs: browser_shard
+    if: ${{ !cancelled() }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require every browser test shard to pass
+        env:
+          RESULT: ${{ needs.browser_shard.result }}
+        run: test "$RESULT" = success

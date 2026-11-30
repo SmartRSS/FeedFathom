@@ -44,7 +44,7 @@ services:
       restart_policy: *restart-policy
       update_config: &server-rollout
         parallelism: 1
-        delay: 5s
+        delay: 1s
         order: start-first
         monitor: 20s
         failure_action: rollback
@@ -65,7 +65,7 @@ services:
           memory: "${WORKER_MEM_RESERVATION:-500M}"
       update_config: &worker-rollout
         parallelism: 5
-        delay: 3s
+        delay: 1s
         order: start-first
         monitor: 20s
         failure_action: rollback

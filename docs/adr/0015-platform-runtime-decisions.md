@@ -131,6 +131,12 @@ SIGTERM starts BullMQ's graceful close, which waits out the active job, and a st
 
 Swarm does not count a task with a healthcheck as running until it reports healthy, the updater waits for that with no time limit, and a task that fails first counts as an update failure whatever `monitor` is (moby `daemon/cluster/executor/container/controller.go`, swarmkit `manager/orchestrator/update/updater.go`). So `monitor` does not have to cover the healthcheck's `start_period`: it bounds how long after going healthy a crash still triggers the rollback. Swarm waits it once after the last batch, and `docker stack deploy --detach=false` waits it again after the service converges, so every deploy pays it and it is kept short.
 
+### A rollout batch waits only for its tasks' health
+
+**Where:** `compose.yml`, `x-app-healthcheck.start_interval`; `deploy/stack.yml`, `update_config.delay` of `server` and `worker`
+
+Every deploy rolls the server one task at a time and the worker five at a time, so the wait per batch is multiplied. During `start_period` the healthcheck probes every second rather than every five, so a task reports healthy about as soon as it is, and `delay` is one second because health already gates each batch. Before this the timers, not the services, set the length of the rollout.
+
 ### Worker reservations leave room for a start-first batch
 
 **Where:** `deploy/stack.yml`, `worker.deploy.resources.reservations`, `update_config.parallelism`
@@ -138,6 +144,12 @@ Swarm does not count a task with a healthcheck as running until it reports healt
 A start-first rollout runs each new task beside the one it replaces, so the node needs `parallelism` extra reservations of CPU beyond `WORKER_REPLICAS * WORKER_CPU_RESERVATION`. Without that headroom the new tasks cannot schedule until old ones stop, and old ones do not stop until the new ones are healthy, which deadlocks the rollout. Keep headroom when raising `WORKER_REPLICAS` or `parallelism` on a small node.
 
 ## Deploy script
+
+### The deploy reuses one SSH connection
+
+**Where:** `.github/workflows/deploy-production.yml`, `Configure trusted SSH hosts`; `deploy/deploy.sh`
+
+The ancestry check, the file transfer and the deploy script each open SSH to the same manager, and each handshake cost about two seconds on the deploy's critical path. The runner's `~/.ssh/config` sets `ControlMaster`, so they share the first connection.
 
 ### The deploy requires FEEDFATHOM_PORT
 

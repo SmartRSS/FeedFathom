@@ -141,9 +141,9 @@ CI reads the Bun version from `packageManager`, so local runs and CI cannot drif
 
 ### Unit tests run in full and browser tests run in parallel
 
-**Where:** `.github/workflows/quality.yml`, `unit`, `browser`; `tests/browser/playwright.config.ts`
+**Where:** `.github/workflows/quality.yml`, `unit`, `browser_shard`, `browser`; `tests/browser/playwright.config.ts`
 
-Full unit tests finish in under ten seconds, so running them in full on every pull request avoids a shallow-vs-deep checkout dance and keeps PR coverage identical to `main`. Playwright's `--only-changed` sees only what a spec imports statically, not the app code loaded over HTTP, so the browser job runs every spec with `fullyParallel: true` (and four workers in CI) so `spa.spec.ts` does not serialize on a single core.
+Full unit tests finish in under ten seconds, so running them in full on every pull request avoids a shallow-vs-deep checkout dance and keeps PR coverage identical to `main`. Playwright's `--only-changed` sees only what a spec imports statically, not the app code loaded over HTTP, so the browser job runs every spec with `fullyParallel: true` (and four workers in CI) so `spa.spec.ts` does not serialize on a single core. Even so it was the longest pull request check, so `browser_shard` splits the tests across two runners. The `browser` job only joins them, which keeps the required check `quality / Browser tests` under its pinned name; it runs on `!cancelled()` and passes only when every shard did, because a skipped required check counts as passing.
 
 ### The lint job builds all targets, checks the deploy script, and caches TLA+
 
@@ -207,7 +207,7 @@ An `if:` that names no status function is an implicit `success()`, which is fals
 
 **Where:** `.github/workflows/deploy-production.yml`, `deploy_email_worker`
 
-`docs/running.md` records why the Worker deploys after `deploy` and how its content hash works. The job also stands down when `deploy` did: a deploy that found production already on a newer commit reports success with `skipped`, and uploading this run's Worker then would put an older relay in front of a newer server. The hash rides on the script as a `content:` tag, so Cloudflare itself records what is deployed, and unlike a runner cache that record cannot go stale or differ between branches. The Worker answers no HTTP request, because its bundle exports only an `email` handler, so the final settings call, which checks the tag and the exact binding names, is the check that the right artifact landed.
+`docs/running.md` records why the Worker deploys after `deploy` and how its content hash works. The job also stands down when `deploy` did: a deploy that found production already on a newer commit reports success with `skipped`, and uploading this run's Worker then would put an older relay in front of a newer server. The hash rides on the script as a `content:` tag, so Cloudflare itself records what is deployed, and unlike a runner cache that record cannot go stale or differ between branches. The Worker answers no HTTP request, because its bundle exports only an `email` handler, so the final settings call, which checks the tag and the exact binding names, is the check that the right artifact landed. The job sets up Bun without installing dependencies: the Worker imports no npm package, so `bun build` needs only the sources.
 
 ### The extension is re-signed only when its shipped bytes change
 
