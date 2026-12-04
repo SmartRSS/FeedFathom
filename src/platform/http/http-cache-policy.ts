@@ -1,34 +1,25 @@
-import { type Static, Type } from "typebox";
-import Schema from "typebox/schema";
-import { webUrlPolicy } from "#shared/validation/typebox-policy.ts";
+import { type } from "arktype";
+import { webUrl } from "#shared/validation/arktype-policy.ts";
 import type { NativeHttpResponse } from "#platform/http/http-native-transport.ts";
 
-const exact = { additionalProperties: false } as const;
+export const cachedMeta = type({
+  "+": "reject",
+  expiresAt: "number",
+  headers: type(["string", "string"]).array(),
+  status: "200",
+  url: webUrl,
+});
 
-const cachedMetaSchema = Type.Object(
-  {
-    expiresAt: Type.Number(),
-    headers: Type.Array(Type.Tuple([Type.String(), Type.String()])),
-    status: Type.Literal(200),
-    url: Type.Intersect([Type.String(), webUrlPolicy]),
-  },
-  exact,
-);
-export const cachedMetaCheck = Schema.Compile(cachedMetaSchema);
+export const cachedResponse = type({
+  "+": "reject",
+  body: "string",
+  expiresAt: "number",
+  headers: type(["string", "string"]).array(),
+  status: "200",
+  url: webUrl,
+});
 
-const cachedResponseSchema = Type.Object(
-  {
-    body: Type.String(),
-    expiresAt: Type.Number(),
-    headers: Type.Array(Type.Tuple([Type.String(), Type.String()])),
-    status: Type.Literal(200),
-    url: Type.Intersect([Type.String(), webUrlPolicy]),
-  },
-  exact,
-);
-export const cachedResponseCheck = Schema.Compile(cachedResponseSchema);
-
-export type CachedResponse = Static<typeof cachedMetaSchema> & {
+export type CachedResponse = typeof cachedMeta.infer & {
   body: Buffer;
 };
 

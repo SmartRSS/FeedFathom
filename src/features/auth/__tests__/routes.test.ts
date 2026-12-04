@@ -1,7 +1,6 @@
 import type { UsersDataService } from "#features/auth/user-data-service.ts";
 import { digestToken } from "#features/auth/account-tokens.ts";
 import { expect, spyOn, test } from "bun:test";
-import { Value } from "typebox/value";
 import { sessionResponse } from "#shared/contracts/responses.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import type { AuthThrottle } from "#features/auth/auth-throttle.ts";
@@ -66,7 +65,7 @@ test.each([undefined, "mail.example.com"])(
     const response = await get(app, "/api/session", { auth: true });
     const body: unknown = await response.json();
 
-    expect(Value.Check(sessionResponse, body)).toBe(true);
+    expect(sessionResponse.allows(body)).toBe(true);
     expect(body).toEqual({
       ...(mailDomain ? { mailDomain } : {}),
       user: sessionUser,

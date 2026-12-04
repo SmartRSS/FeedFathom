@@ -1,6 +1,5 @@
 import { Elysia } from "elysia";
-import { Type } from "typebox";
-import Schema from "typebox/schema";
+import { type } from "arktype";
 import { isDisposableEmail } from "disposable-email-domains-js";
 import type { AppConfig } from "#platform/config.ts";
 import type * as runtime from "#platform/runtime.ts";
@@ -41,9 +40,7 @@ export type AuthRouteServices = Pick<
 > &
   Pick<typeof runtime, "fetcher" | "password"> & { config: AppConfig };
 
-const turnstileResponseCheck = Schema.Compile(
-  Type.Object({ success: Type.Boolean() }, { additionalProperties: true }),
-);
+const turnstileResponse = type({ success: "boolean" });
 
 async function validateCaptcha(
   token: string | undefined,
@@ -61,9 +58,7 @@ async function validateCaptcha(
       },
     );
     const result: unknown = await response.json();
-    return (
-      response.ok && turnstileResponseCheck.Check(result) && result.success
-    );
+    return response.ok && turnstileResponse.allows(result) && result.success;
   } catch (error) {
     console.error("Turnstile verification failed:", error);
     return false;

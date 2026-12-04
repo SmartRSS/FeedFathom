@@ -21,6 +21,7 @@ COPY src/spa/ /app/src/spa/
 RUN bun run build-spa
 
 FROM installer AS builder-base
+COPY bin/build-bundle.ts /app/bin/
 COPY drizzle/meta/_journal.json /app/drizzle/meta/_journal.json
 COPY src/shared/ /app/src/shared/
 COPY src/platform/ /app/src/platform/

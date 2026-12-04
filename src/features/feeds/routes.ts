@@ -1,7 +1,7 @@
 import type * as feeds from "#features/feeds/services.ts";
 import type { AppConfig } from "#platform/config.ts";
-import { Elysia, t } from "elysia";
-import { Type } from "typebox";
+import { type } from "arktype";
+import { Elysia } from "elysia";
 import {
   findQuery,
   newsletterAddressRequest,
@@ -343,7 +343,7 @@ const signedInRoutes = (services: FeedRouteServices) =>
     )
     .post(
       "/api/options/opml",
-      { body: Type.Object({ [opmlUploadField]: t.File() }) },
+      { body: type({ [opmlUploadField]: type.instanceOf(File) }) },
       async ({ body, user }) => {
         if (body.opml.size > maximumOpmlBytes)
           return jsonError("File is too large", 413);

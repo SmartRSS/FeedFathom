@@ -42,10 +42,7 @@ const sourceSortColumns = {
   lastSuccess: sources.lastSuccess,
   recentFailures: sources.recentFailures,
   url: sources.url,
-} satisfies Record<
-  Exclude<SourceSort, "subscriberCount">,
-  unknown
->;
+} satisfies Record<Exclude<SourceSort, "subscriberCount">, unknown>;
 
 export const hasSqlState = (
   error: unknown,
@@ -214,10 +211,7 @@ export class SourcesDataService {
       .limit(gatherBatchLimit);
   }
 
-  public async listAllSources(
-    sortBy: SourceSort,
-    order: "asc" | "desc",
-  ) {
+  public async listAllSources(sortBy: SourceSort, order: "asc" | "desc") {
     const subscriberCounts = this.drizzleConnection
       .select({
         count: sql<number>`COUNT(*)::int`.as("count"),

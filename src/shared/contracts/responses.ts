@@ -47,7 +47,6 @@ export const registrationResponse = type({
 });
 
 const tree = scope({
-  jsonDate,
   failing: {
     "+": "delete",
     lastSuccess: "jsonDate | null",
@@ -60,6 +59,8 @@ const tree = scope({
     type: "'folder'",
     uid: "string",
   },
+  jsonDate,
+  response: { "+": "delete", tree: "treeNode[]" },
   source: {
     "+": "delete",
     "failing?": "failing | null",
@@ -74,7 +75,6 @@ const tree = scope({
     xmlUrl: "string",
   },
   treeNode: "folder | source",
-  response: { "+": "delete", tree: "treeNode[]" },
 }).export();
 export const treeResponse = tree.response;
 

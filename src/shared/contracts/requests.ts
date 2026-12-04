@@ -1,5 +1,8 @@
 import { type } from "arktype";
-import { maxRelayPayloadChars } from "#shared/contracts/mail-relay.ts";
+import {
+  base64Pattern,
+  maxRelayPayloadChars,
+} from "#shared/contracts/mail-relay.ts";
 import { maxEmailAddressLength } from "#shared/validation/address-shape.ts";
 import {
   jsonDate,
@@ -121,7 +124,7 @@ export const incomingMailRequest = type({
   from: normalizedMailEnvelopeValue,
   raw: type("string")
     .atMostLength(maxRelayPayloadChars)
-    .matching(/^[A-Za-z0-9+/]+={0,2}$/),
+    .matching(base64Pattern),
   to: normalizedMailRecipient,
 });
 
@@ -133,7 +136,10 @@ export const passwordRequest = type({
 }).narrow(
   (value, ctx) =>
     value.password1 === value.password2 ||
-    ctx.reject({ message: "Passwords must match", relativePath: ["password2"] }),
+    ctx.reject({
+      message: "Passwords must match",
+      relativePath: ["password2"],
+    }),
 );
 export const sessionParams = type({ "+": "delete", id: idQueryTransform });
 export const passwordResetRequest = type({
@@ -148,7 +154,10 @@ export const passwordResetConfirmRequest = type({
 }).narrow(
   (value, ctx) =>
     value.password1 === value.password2 ||
-    ctx.reject({ message: "Passwords must match", relativePath: ["password2"] }),
+    ctx.reject({
+      message: "Passwords must match",
+      relativePath: ["password2"],
+    }),
 );
 export const websubVerificationQuery = type({
   "+": "delete",
@@ -157,9 +166,11 @@ export const websubVerificationQuery = type({
   "hub.mode": "string",
   "hub.topic": "string",
 });
-export const sourceSortSchema = type.declare<SourceSort>().type(
-  "'createdAt' | 'recentFailures' | 'lastAttempt' | 'lastSuccess' | 'subscriberCount' | 'url'",
-);
+export const sourceSortSchema = type
+  .declare<SourceSort>()
+  .type(
+    "'createdAt' | 'recentFailures' | 'lastAttempt' | 'lastSuccess' | 'subscriberCount' | 'url'",
+  );
 export const adminQuery = type({
   "+": "delete",
   "order?": "'asc' | 'desc'",

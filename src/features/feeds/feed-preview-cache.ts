@@ -1,6 +1,5 @@
-import { type Static, Type } from "typebox";
-import Schema from "typebox/schema";
-import { enclosureSchema } from "#shared/contracts/responses-typebox.ts";
+import { type } from "arktype";
+import { enclosureSchema } from "#shared/contracts/responses.ts";
 import {
   type FeedMapperInput,
   type FeedPreview,
@@ -20,44 +19,36 @@ type PreviewCacheRedis = {
 
 const ttlMs = 10 * 60_000;
 
-const exact = { additionalProperties: false } as const;
-const previewArticleWireSchema = Type.Object(
-  {
-    author: Type.String(),
-    content: Type.String(),
-    contentBaseUrl: Type.Optional(Type.String()),
-    enclosures: Type.Optional(Type.Array(enclosureSchema)),
-    expiresAt: Type.Optional(Type.Number()),
-    guid: Type.String(),
-    publishedAt: Type.Number(),
-    title: Type.String(),
-    updatedAt: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
-    url: Type.String(),
-  },
-  exact,
-);
-const previewWireSchema = Type.Object(
-  {
-    articles: Type.Array(previewArticleWireSchema),
-    description: Type.Optional(Type.String()),
-    feed: Type.Optional(parsedFeedWireSchema),
-    feedUrl: Type.String(),
-    finalUrl: Type.Optional(Type.String()),
-    freshUntil: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
-    link: Type.Optional(Type.String()),
-    title: Type.String(),
-    truncated: Type.Optional(Type.Boolean()),
-  },
-  exact,
-);
-const previewWireCheck = Schema.Compile(previewWireSchema);
+const previewArticleWireSchema = type({
+  author: "string",
+  content: "string",
+  "contentBaseUrl?": "string",
+  "enclosures?": enclosureSchema.array(),
+  "expiresAt?": "number",
+  guid: "string",
+  publishedAt: "number",
+  title: "string",
+  "updatedAt?": "number | null",
+  url: "string",
+});
+const previewWireSchema = type({
+  articles: previewArticleWireSchema.array(),
+  "description?": "string",
+  "feed?": parsedFeedWireSchema,
+  feedUrl: "string",
+  "finalUrl?": "string",
+  "freshUntil?": "number | null",
+  "link?": "string",
+  title: "string",
+  "truncated?": "boolean",
+}).onDeepUndeclaredKey("reject");
+
+type ParsedFeedWire = typeof parsedFeedWireSchema.infer;
 
 const dateOrNull = (time: null | number) =>
   time === null ? null : new Date(time);
 
-const decodeFeed = (
-  value: Static<typeof parsedFeedWireSchema>,
-): FeedMapperInput => ({
+const decodeFeed = (value: ParsedFeedWire): FeedMapperInput => ({
   ...value,
   items: value.items.map((item) => ({
     ...item,
@@ -66,9 +57,7 @@ const decodeFeed = (
   })),
 });
 
-const encodeFeed = (
-  feed: FeedMapperInput,
-): Static<typeof parsedFeedWireSchema> => ({
+const encodeFeed = (feed: FeedMapperInput): ParsedFeedWire => ({
   description: feed.description,
   items: feed.items.map((item) => ({
     authors: item.authors.map((author) => ({ name: author.name })),
@@ -101,7 +90,7 @@ const decodePreview = (
   value: unknown,
   expectedUrl: string,
 ): FeedPreview | undefined => {
-  if (!previewWireCheck.Check(value)) return undefined;
+  if (!previewWireSchema.allows(value)) return undefined;
   if (value.feedUrl !== expectedUrl) return undefined;
 
   return {

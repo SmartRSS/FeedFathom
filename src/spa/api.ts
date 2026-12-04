@@ -130,7 +130,8 @@ export async function api<T extends type.Any, R extends type.Any = never>(
     throw invalidResponse(path, "malformed error payload", response.status);
   }
 
-  const out: T["infer"] | type.errors = schema(payload);
+  const validate: (data: unknown) => T["infer"] | type.errors = schema;
+  const out = validate(payload);
   if (out instanceof type.errors) {
     const issue: ArkError | undefined = out.issues[0];
     throw invalidResponse(
@@ -143,9 +144,7 @@ export async function api<T extends type.Any, R extends type.Any = never>(
   return out;
 }
 
-export async function requestSession(): Promise<
-  typeof sessionResponse.infer
-> {
+export async function requestSession(): Promise<typeof sessionResponse.infer> {
   const session = await api(sessionPath, sessionResponse);
   signedInAccount = session.user ? String(session.user.id) : undefined;
   return session;

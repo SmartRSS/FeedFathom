@@ -1,6 +1,5 @@
 import { createHash } from "node:crypto";
 import { Elysia, NotFound, ValidationError } from "elysia";
-import { DecodeError } from "typebox/value";
 import {
   type AuthRouteServices,
   createAuthRoutes,
@@ -178,10 +177,6 @@ export async function createServerApp(
         rejected: true,
       };
       return Response.json(rejection, { status: mailRelayRejectionStatus });
-    }
-    if (error instanceof DecodeError) {
-      console.error(`Decode error on ${path}:`, JSON.stringify(error.cause));
-      return jsonError(invalidRequestMessage, 400);
     }
     if (error instanceof HttpDeadlineError) {
       console.error(`Deadline exceeded on ${path}`);

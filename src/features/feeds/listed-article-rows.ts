@@ -14,5 +14,4 @@ const listedArticleRows = type({
 
 export const isListedArticleRows = (
   rows: unknown,
-): rows is typeof listedArticleRows.infer =>
-  listedArticleRows.allows(rows);
+): rows is typeof listedArticleRows.infer => listedArticleRows.allows(rows);

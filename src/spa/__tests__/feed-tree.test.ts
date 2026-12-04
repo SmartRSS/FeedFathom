@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Value } from "typebox/value";
 import { articlesRequest } from "#shared/contracts/requests.ts";
 import type { TreeNode } from "#shared/contracts/responses.ts";
 import {
@@ -69,7 +68,7 @@ describe("articleScope", () => {
       Array.from({ length: 501 }, (_, index) => source(String(index + 1))),
     );
     expect(articleScope(big)).toEqual({ folder: 3, sources: [] });
-    expect(Value.Check(articlesRequest, articleScope(big))).toBe(true);
+    expect(articlesRequest.allows(articleScope(big))).toBe(true);
   });
   test("sends a source as its own id", () => {
     expect(articleScope(source("7"))).toEqual({ sources: [7] });
@@ -77,7 +76,7 @@ describe("articleScope", () => {
   test("asks for Today by view, never as an id", () => {
     const [today] = withTodayNode([source("1")], true);
     expect(articleScope(today!)).toEqual({ sources: [], view: "today" });
-    expect(Value.Check(articlesRequest, articleScope(today!))).toBe(true);
+    expect(articlesRequest.allows(articleScope(today!))).toBe(true);
   });
 });
 

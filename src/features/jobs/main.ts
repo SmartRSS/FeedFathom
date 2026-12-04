@@ -1,7 +1,6 @@
 import type { AppConfig } from "#platform/config.ts";
 import type * as feeds from "#features/feeds/services.ts";
-import { Type } from "typebox";
-import Schema from "typebox/schema";
+import { type } from "arktype";
 import { DelayedError, type Job, type JobsOptions } from "bullmq";
 import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import type { WorkerJobHandlers } from "#platform/worker-jobs.ts";
@@ -10,10 +9,8 @@ import {
   type WorkerReply,
   type WorkerRequestHandlers,
 } from "#platform/worker-requests.ts";
-import {
-  faviconGatherIntervalMs,
-  refreshFaviconJobData,
-} from "#features/feeds/favicon-refresher.ts";
+import { faviconGatherIntervalMs } from "#features/feeds/favicon-refresher.ts";
+import { refreshFaviconJobData } from "#features/feeds/favicon-job-data.ts";
 import {
   finishedJobRetention,
   JobDeferral,
@@ -25,12 +22,9 @@ import {
 } from "#features/feeds/source-enqueue.ts";
 import { webSubRenewalIntervalMs } from "#features/feeds/websub-subscriber.ts";
 
-const emptyJobDataCheck = Schema.Compile(
-  Type.Object({}, { additionalProperties: false }),
+const emptyJobData = type({ "+": "reject" }).narrow(
+  (data, ctx) => !Array.isArray(data) || ctx.mustBe("an object"),
 );
-const discoverWebSubJobCheck = Schema.Compile(discoverWebSubJobData);
-const parseSourceJobCheck = Schema.Compile(parseSourceJobData);
-const refreshFaviconJobCheck = Schema.Compile(refreshFaviconJobData);
 const jobNames = new Map<string, JobName>(
   Object.values(JobName).map((name) => [name, name]),
 );
@@ -166,13 +160,13 @@ export class MainWorker {
     if (name !== undefined) {
       switch (name) {
         case JobName.Cleanup: {
-          if (!emptyJobDataCheck.Check(job.data)) break;
+          if (!emptyJobData.allows(job.data)) break;
           await retentionService.prune();
           return;
         }
 
         case JobName.DiscoverWebSub: {
-          if (!discoverWebSubJobCheck.Check(job.data)) break;
+          if (!discoverWebSubJobData.allows(job.data)) break;
           const source = await sourcesDataService.findSourceById(job.data.id);
           if (!source || source.kind === "email") return;
           await feedParser.discoverAndSubscribeWebSub(
@@ -184,7 +178,7 @@ export class MainWorker {
         }
 
         case JobName.GatherFaviconJobs: {
-          if (!emptyJobDataCheck.Check(job.data)) break;
+          if (!emptyJobData.allows(job.data)) break;
           await faviconRefresher.enqueueRefreshes(
             await sourcesDataService.getSourcesDueFaviconRefresh(),
           );
@@ -192,13 +186,13 @@ export class MainWorker {
         }
 
         case JobName.GatherJobs: {
-          if (!emptyJobDataCheck.Check(job.data)) break;
+          if (!emptyJobData.allows(job.data)) break;
           await this.enqueueDueSources();
           return;
         }
 
         case JobName.ParseSource: {
-          if (!parseSourceJobCheck.Check(job.data)) break;
+          if (!parseSourceJobData.allows(job.data)) break;
           await sourceEnqueuer.runParse(job.data, async (request) => {
             const source = await sourcesDataService.findSourceById(request.id);
             if (!source) {
@@ -211,13 +205,13 @@ export class MainWorker {
         }
 
         case JobName.RefreshFavicon: {
-          if (!refreshFaviconJobCheck.Check(job.data)) break;
+          if (!refreshFaviconJobData.allows(job.data)) break;
           await faviconRefresher.refreshFavicon(job.data);
           return;
         }
 
         case JobName.WebSubRenewal: {
-          if (!emptyJobDataCheck.Check(job.data)) break;
+          if (!emptyJobData.allows(job.data)) break;
           await webSubSubscriber.renewDue();
           return;
         }
@@ -230,7 +224,7 @@ export class MainWorker {
     job: Pick<MainWorkerJob, "data" | "name">,
   ) {
     if (jobNames.get(job.name) !== JobName.ParseSource) return;
-    if (!parseSourceJobCheck.Check(job.data)) return;
+    if (!parseSourceJobData.allows(job.data)) return;
     try {
       await this.services.sourceEnqueuer.requeuePendingRefresh(job.data.id);
     } catch (error) {

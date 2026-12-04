@@ -1,6 +1,5 @@
-import { type Static, type TObjectOptions, type TSchema, Type } from "typebox";
+import { type } from "arktype";
 import type { Enclosure } from "#shared/contracts/responses.ts";
-import { dateType } from "#shared/validation/typebox-policy.ts";
 import { safeHttpUrl } from "#shared/util/safe-url.ts";
 import {
   capAlertSchema,
@@ -9,60 +8,46 @@ import {
 } from "#features/feeds/cap-entry.ts";
 import { stripHtmlTags } from "#features/feeds/plain-text.ts";
 
-const nullableString = Type.Union([Type.String(), Type.Null()]);
+const feedItemFields = {
+  authors: type({ name: "string | null" }).array(),
+  "cap?": capAlertSchema,
+  content: "string | null",
+  description: "string | null",
+  id: "string | null",
+  "language?": "string",
+  "media?": type({
+    image: "string | null",
+    mimeType: "string | null",
+    title: "string | null",
+    type: "string | null",
+    url: "string",
+  }).array(),
+  title: "string | null",
+  url: "string | null",
+} as const;
 
-const parsedFeedSchemaWith = <Time extends TSchema>(
-  time: Time,
-  options: TObjectOptions,
-) =>
-  Type.Object(
-    {
-      description: nullableString,
-      items: Type.Array(
-        Type.Object(
-          {
-            authors: Type.Array(Type.Object({ name: nullableString }, options)),
-            cap: Type.Optional(capAlertSchema),
-            content: nullableString,
-            description: nullableString,
-            id: nullableString,
-            language: Type.Optional(Type.String()),
-            media: Type.Optional(
-              Type.Array(
-                Type.Object(
-                  {
-                    image: nullableString,
-                    mimeType: nullableString,
-                    title: nullableString,
-                    type: nullableString,
-                    url: Type.String(),
-                  },
-                  options,
-                ),
-              ),
-            ),
-            published: Type.Union([time, Type.Null()]),
-            title: nullableString,
-            updated: Type.Union([time, Type.Null()]),
-            url: nullableString,
-          },
-          options,
-        ),
-      ),
-      title: nullableString,
-      url: nullableString,
-    },
-    options,
-  );
-
-export const parsedFeedSchema = parsedFeedSchemaWith(dateType, {
-  additionalProperties: true,
+export const parsedFeedSchema = type({
+  description: "string | null",
+  items: type({
+    ...feedItemFields,
+    published: "Date | null",
+    updated: "Date | null",
+  }).array(),
+  title: "string | null",
+  url: "string | null",
 });
-export const parsedFeedWireSchema = parsedFeedSchemaWith(Type.Number(), {
-  additionalProperties: false,
-});
+export const parsedFeedWireSchema = type({
+  description: "string | null",
+  items: type({
+    ...feedItemFields,
+    published: "number | null",
+    updated: "number | null",
+  }).array(),
+  title: "string | null",
+  url: "string | null",
+}).onDeepUndeclaredKey("reject");
 
-export type FeedMapperInput = Static<typeof parsedFeedSchema>;
+export type FeedMapperInput = typeof parsedFeedSchema.infer;
 export type FeedMapperItem = FeedMapperInput["items"][number];
 export type FeedItemMedia = NonNullable<FeedMapperItem["media"]>[number];
 

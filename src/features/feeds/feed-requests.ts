@@ -3,8 +3,7 @@ import type { ArticleImporter } from "#features/feeds/article-import.ts";
 import type { FeedParser } from "#features/feeds/feed-parser.ts";
 import type { FeedPreviewCache } from "#features/feeds/feed-preview-cache.ts";
 import type { OpmlNode } from "#features/feeds/opml-types.ts";
-import { Type } from "typebox";
-import Schema from "typebox/schema";
+import { scope, type } from "arktype";
 import { isNoAnswerError } from "#platform/http/http-deferred-error.ts";
 import {
   checked,
@@ -14,11 +13,11 @@ import {
 import {
   foundFeedsResponse,
   previewResponse,
-} from "#shared/contracts/responses-typebox.ts";
+} from "#shared/contracts/responses.ts";
 import type { FeedData } from "#shared/scanners/feed-data-type.ts";
 import { openRssSuggestion } from "#shared/scanners/scanner.ts";
 import { decodeHtml } from "#shared/util/decode-body.ts";
-import { plainTextPolicy } from "#shared/validation/typebox-policy.ts";
+import { plainText } from "#shared/validation/arktype-policy.ts";
 import { extractArticle } from "#features/feeds/extract-article.ts";
 import {
   type FeedPreview,
@@ -40,104 +39,66 @@ enum FeedRequestName {
   Sanitize = "SANITIZE_ARTICLE",
 }
 
-const exact = { additionalProperties: false } as const;
+const positiveId = type("number.integer >= 1");
 
-const previewRequestCheck = Schema.Compile(
-  Type.Object(
-    { feedUrl: Type.String(), userId: Type.Integer({ minimum: 1 }) },
-    exact,
-  ),
-);
-const previewReplyCheck = Schema.Compile(
-  Type.Union([
-    Type.Object({ failure: Type.String() }, exact),
-    Type.Object({ preview: previewResponse }, exact),
-  ]),
-);
+const previewRequest = type({
+  "+": "reject",
+  feedUrl: "string",
+  userId: positiveId,
+});
+const previewReply = type({ "+": "reject", failure: "string" }, "|", {
+  "+": "reject",
+  preview: previewResponse,
+}).onDeepUndeclaredKey("reject");
 
-const previewSnapshotReplyCheck = Schema.Compile(
-  Type.Object(
-    {
-      link: Type.Optional(Type.String()),
-      snapshot: Type.Optional(Type.String()),
-    },
-    exact,
-  ),
-);
+const previewSnapshotReply = type({
+  "+": "reject",
+  "link?": "string",
+  "snapshot?": "string",
+});
 
-const findRequestCheck = Schema.Compile(
-  Type.Object({ link: Type.String() }, exact),
-);
-const findReplyCheck = Schema.Compile(
-  Type.Union([
-    Type.Object({ feeds: foundFeedsResponse }, exact),
-    Type.Object({ invalid: Type.Literal(true) }, exact),
-  ]),
-);
+const findRequest = type({ "+": "reject", link: "string" });
+const findReply = type({ "+": "reject", feeds: foundFeedsResponse }, "|", {
+  "+": "reject",
+  invalid: "true",
+}).onDeepUndeclaredKey("reject");
 
-const importSnapshotRequestCheck = Schema.Compile(
-  Type.Object(
-    {
-      feedUrl: Type.String(),
-      snapshot: Type.String(),
-      sourceId: Type.Integer({ minimum: 1 }),
-    },
-    exact,
-  ),
-);
-const importSnapshotReplyCheck = Schema.Compile(
-  Type.Union([
-    Type.Object({ imported: Type.Literal(true) }, exact),
-    Type.Object({ invalid: Type.Literal(true) }, exact),
-  ]),
-);
+const importSnapshotRequest = type({
+  "+": "reject",
+  feedUrl: "string",
+  snapshot: "string",
+  sourceId: positiveId,
+});
+const importSnapshotReply = type({ "+": "reject", imported: "true" }, "|", {
+  "+": "reject",
+  invalid: "true",
+});
 
-const sanitizeRequestCheck = Schema.Compile(
-  Type.Object({ content: Type.String() }, exact),
-);
-const sanitizeReplyCheck = Schema.Compile(
-  Type.Object({ content: Type.String() }, exact),
-);
+const sanitizeRequest = type({ "+": "reject", content: "string" });
+const sanitizeReply = type({ "+": "reject", content: "string" });
 
-const opmlRequestCheck = Schema.Compile(
-  Type.Object({ opml: Type.String() }, exact),
-);
-const opmlNode = Type.Cyclic(
-  {
-    opmlNode: Type.Union([
-      Type.Object(
-        {
-          children: Type.Array(Type.Ref("opmlNode")),
-          name: Type.String(),
-          type: Type.Literal("folder"),
-        },
-        exact,
-      ),
-      Type.Object(
-        {
-          homeUrl: Type.String(),
-          name: Type.String(),
-          type: Type.Literal("source"),
-          xmlUrl: Type.String(),
-        },
-        exact,
-      ),
-    ]),
+const opmlRequest = type({ "+": "reject", opml: "string" });
+const opmlTree = scope({
+  folder: {
+    "+": "reject",
+    children: "node[]",
+    name: "string",
+    type: "'folder'",
   },
-  "opmlNode",
-);
-const opmlReplyCheck = Schema.Compile(
-  Type.Union([
-    Type.Object(
-      { contentHash: Type.String(), tree: Type.Array(opmlNode) },
-      exact,
-    ),
-    Type.Object(
-      { invalid: Type.Union([Type.Literal("file"), Type.Literal("opml")]) },
-      exact,
-    ),
-  ]),
-);
+  node: "folder | source",
+  reply: [
+    { "+": "reject", contentHash: "string", tree: "node[]" },
+    "|",
+    { "+": "reject", invalid: "'file' | 'opml'" },
+  ],
+  source: {
+    "+": "reject",
+    homeUrl: "string",
+    name: "string",
+    type: "'source'",
+    xmlUrl: "string",
+  },
+}).export();
 
 const isImportableSnapshot = (preview: FeedPreview) =>
   !preview.truncated || preview.feed !== undefined;
@@ -159,20 +120,19 @@ function completePreview({
 }
 
 const sanitize = async (data: unknown) => {
-  const { content } = checked(sanitizeRequestCheck, data, "sanitize request");
+  const { content } = checked(sanitizeRequest, data, "sanitize request");
   return { content: extractArticle(content) };
 };
 
-const plainTextPolicyCheck = Schema.Compile(plainTextPolicy);
 const fatalUtf8Decoder = new TextDecoder("utf-8", { fatal: true });
 
 const parseOpmlUpload = async (data: unknown) => {
-  const { opml } = checked(opmlRequestCheck, data, "OPML request");
+  const { opml } = checked(opmlRequest, data, "OPML request");
   const bytes = Buffer.from(opml, "base64");
   let tree: OpmlNode[];
   try {
     const content = fatalUtf8Decoder.decode(bytes);
-    if (!plainTextPolicyCheck.Check(content)) return { invalid: "file" };
+    if (!plainText.allows(content)) return { invalid: "file" };
     tree = parseOpml(content);
   } catch {
     return { invalid: "opml" };
@@ -219,7 +179,7 @@ export class FeedRequests {
 
   async preview(userId: number, feedUrl: string, signal?: AbortSignal) {
     return checked(
-      previewReplyCheck,
+      previewReply,
       await this.workerRequests.request(
         FeedRequestName.Preview,
         { feedUrl, userId },
@@ -231,7 +191,7 @@ export class FeedRequests {
 
   async previewSnapshot(userId: number, feedUrl: string) {
     return checked(
-      previewSnapshotReplyCheck,
+      previewSnapshotReply,
       await this.workerRequests.request(FeedRequestName.PreviewSnapshot, {
         feedUrl,
         userId,
@@ -242,7 +202,7 @@ export class FeedRequests {
 
   async find(link: string, signal?: AbortSignal) {
     return checked(
-      findReplyCheck,
+      findReply,
       await this.workerRequests.request(FeedRequestName.Find, { link }, signal),
       "find reply",
     );
@@ -250,7 +210,7 @@ export class FeedRequests {
 
   async importSnapshot(sourceId: number, feedUrl: string, snapshot: string) {
     return checked(
-      importSnapshotReplyCheck,
+      importSnapshotReply,
       await this.workerRequests.request(FeedRequestName.ImportSnapshot, {
         feedUrl,
         snapshot,
@@ -262,7 +222,7 @@ export class FeedRequests {
 
   async parseOpml(upload: Uint8Array) {
     return checked(
-      opmlReplyCheck,
+      opmlTree.reply,
       await this.workerRequests.request(FeedRequestName.ParseOpml, {
         opml: Buffer.from(upload).toString("base64"),
       }),
@@ -272,7 +232,7 @@ export class FeedRequests {
 
   async sanitize(content: string) {
     return checked(
-      sanitizeReplyCheck,
+      sanitizeReply,
       await this.workerRequests.request(FeedRequestName.Sanitize, { content }),
       "sanitize reply",
     ).content;
@@ -299,7 +259,7 @@ export function createFeedRequestHandlers({
 }: FeedRequestHandlerServices): [string, WorkerRequestHandler][] {
   const preview = async (data: unknown, signal?: AbortSignal) => {
     const { feedUrl, userId } = checked(
-      previewRequestCheck,
+      previewRequest,
       data,
       "preview request",
     );
@@ -327,7 +287,7 @@ export function createFeedRequestHandlers({
 
   const previewSnapshot = async (data: unknown) => {
     const { feedUrl, userId } = checked(
-      previewRequestCheck,
+      previewRequest,
       data,
       "preview snapshot request",
     );
@@ -342,7 +302,7 @@ export function createFeedRequestHandlers({
   };
 
   const find = async (data: unknown, signal?: AbortSignal) => {
-    const { link } = checked(findRequestCheck, data, "find request");
+    const { link } = checked(findRequest, data, "find request");
     try {
       const response = await httpClient.get(link, { signal });
       const html = decodeHtml(
@@ -365,7 +325,7 @@ export function createFeedRequestHandlers({
 
   const importSnapshot = async (data: unknown) => {
     const { feedUrl, snapshot, sourceId } = checked(
-      importSnapshotRequestCheck,
+      importSnapshotRequest,
       data,
       "snapshot import request",
     );

@@ -87,11 +87,11 @@ A Drizzle table definition lists the id first and then the columns in the order 
 
 The tools that load these configs and the Cloudflare Workers runtime require a default export.
 
-### Tests may compile validators inline and use untyped values
+### Tests may use untyped values
 
-**Where:** `.oxlintrc.json`, the two overrides for `**/__tests__/**` and `tests/**`
+**Where:** `.oxlintrc.json`, the override for `**/__tests__/**` and `tests/**`
 
-`feedfathom/schema-compile-module-scope` guards against recompiling a validator on a hot path, and a compile inside a test body runs once per run, so the cost it prevents cannot occur there. The five `typescript/no-unsafe-*` rules are off because tests assert directly on untyped values, such as response bodies and `page.evaluate` results: the `expect` call is the check, so narrowing the value first would only repeat it.
+The five `typescript/no-unsafe-*` rules are off because tests assert directly on untyped values, such as response bodies and `page.evaluate` results: the `expect` call is the check, so narrowing the value first would only repeat it.
 
 ## Dev and packaging scripts
 

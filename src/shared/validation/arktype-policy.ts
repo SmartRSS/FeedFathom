@@ -11,6 +11,15 @@ type SubscriptionTarget =
 
 const nonblankString = type("string").matching(/\S/);
 
+export const webUrl = type("string").narrow(
+  (value, ctx) => isWebUrl(value) || ctx.mustBe("a web URL"),
+);
+
+const nonPrintablePattern = /[\u0000-\u0008\v\f\u000E-\u001F\u007F-\u009F]/u;
+export const plainText = type("string").narrow(
+  (value, ctx) => !nonPrintablePattern.test(value) || ctx.mustBe("plain text"),
+);
+
 export const jsonDate = type("string").narrow((value, ctx) => {
   const date = new Date(value);
   return (
@@ -30,8 +39,7 @@ export const normalizedWebUrl = nonblankString
 export const normalizedEmailAddress = nonblankString
   .narrow(
     (value, ctx) =>
-      (isEmailAddress(value) &&
-        value.trim().length <= maxEmailAddressLength) ||
+      (isEmailAddress(value) && value.trim().length <= maxEmailAddressLength) ||
       ctx.mustBe("an email address"),
   )
   .pipe((value) => value.trim());

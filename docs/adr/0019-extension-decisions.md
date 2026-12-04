@@ -21,7 +21,7 @@ The sender must be the top frame of the configured instance and carry exactly `f
 
 **Where:** `src/extension/messages.ts`, `isFeedDataList()` and the message guards; `src/extension/settings.ts`, `readFoundFeeds()`
 
-These shapes never leave the extension, so they need no shared schema. typebox for them put about 100 KB into every entry point, including the options page, which only reads settings. The guards use `hasExactKeys()`, so they accept exactly what the schemas accepted. `FeedData` is a plain type that the server and the scanners share.
+These shapes never leave the extension, so they need no shared schema. The project's previous schema library put about 100 KB for them into every entry point, including the options page, which only reads settings. The guards use `hasExactKeys()`, so they accept exactly what the schemas accepted. `FeedData` is a plain type that the server and the scanners share.
 
 ### Messages to a dead extension context are dropped
 

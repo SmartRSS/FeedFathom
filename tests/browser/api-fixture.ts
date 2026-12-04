@@ -464,7 +464,8 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/articles") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { articleIdList, read } = readArticlesRequest.in.assert(request.postDataJSON(),
+      const { articleIdList, read } = readArticlesRequest.in.assert(
+        request.postDataJSON(),
       );
       state.readMarks.push(articleIdList);
       for (const id of articleIdList) {
@@ -476,7 +477,8 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/articles") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removedArticleIdList } = removeArticlesRequest.in.assert(request.postDataJSON(),
+      const { removedArticleIdList } = removeArticlesRequest.in.assert(
+        request.postDataJSON(),
       );
       state.removedArticleIds.push(...removedArticleIdList);
       return respond(route, removedArticlesResponse, removedArticleIdList);
@@ -528,7 +530,8 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/source") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removeSourceId } = removeSourceRequest.in.assert(request.postDataJSON(),
+      const { removeSourceId } = removeSourceRequest.in.assert(
+        request.postDataJSON(),
       );
       state.removedSourceIds.push(removeSourceId);
       return respond(route, removedIdResponse, removeSourceId);
@@ -536,8 +539,8 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/source") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { sourceFolder, sourceId, sourceName } = updateSourceRequest.in.assert(request.postDataJSON(),
-      );
+      const { sourceFolder, sourceId, sourceName } =
+        updateSourceRequest.in.assert(request.postDataJSON());
       expect(sourceId).toBe(3);
       state.updatedSource = { name: sourceName, parentId: sourceFolder };
       return respond(route, updatedSourceResponse, { sourceId });
@@ -545,7 +548,8 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/folders") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { folderId, folderName } = updateFolderRequest.in.assert(request.postDataJSON(),
+      const { folderId, folderName } = updateFolderRequest.in.assert(
+        request.postDataJSON(),
       );
       expect(folderId).toBe(7);
       state.updatedFolder = { name: folderName };
@@ -554,7 +558,8 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/folders") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removeFolderId } = removeFolderRequest.in.assert(request.postDataJSON(),
+      const { removeFolderId } = removeFolderRequest.in.assert(
+        request.postDataJSON(),
       );
       state.removedFolderIds.push(removeFolderId);
       return respond(route, removedIdResponse, removeFolderId);
@@ -647,7 +652,8 @@ export async function installApiFixture(
     if (method === "POST" && url.pathname === "/api/newsletter-address") {
       if (state.failReservations)
         return refuse(route, 500, "Internal server error");
-      const { address } = newsletterAddressRequest.in.assert(request.postDataJSON(),
+      const { address } = newsletterAddressRequest.in.assert(
+        request.postDataJSON(),
       );
       state.reservedAddresses.push(address);
       return respond(route, successResponse, { success: true });
@@ -694,7 +700,8 @@ export async function installApiFixture(
       if (method === "POST")
         return respond(route, successResponse, { success: true });
       if (method === "DELETE") {
-        const { removeSourceId } = removeSourceRequest.in.assert(request.postDataJSON(),
+        const { removeSourceId } = removeSourceRequest.in.assert(
+          request.postDataJSON(),
         );
         return respond(route, removedIdResponse, removeSourceId);
       }

@@ -1,20 +1,18 @@
-import { type Static, Type } from "typebox";
+import { type } from "arktype";
 
-export const capAlertSchema = Type.Object(
-  {
-    areaDesc: Type.String(),
-    certainty: Type.String(),
-    event: Type.String(),
-    expires: Type.String(),
-    msgType: Type.String(),
-    onset: Type.String(),
-    severity: Type.String(),
-    status: Type.String(),
-    urgency: Type.String(),
-  },
-  { additionalProperties: false },
-);
-export type CapAlert = Static<typeof capAlertSchema>;
+export const capAlertSchema = type({
+  "+": "reject",
+  areaDesc: "string",
+  certainty: "string",
+  event: "string",
+  expires: "string",
+  msgType: "string",
+  onset: "string",
+  severity: "string",
+  status: "string",
+  urgency: "string",
+});
+export type CapAlert = typeof capAlertSchema.infer;
 
 const capNamespaces = new Set([
   "urn:oasis:names:tc:emergency:cap:1.1",

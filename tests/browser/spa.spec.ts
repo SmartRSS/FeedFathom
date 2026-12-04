@@ -574,8 +574,7 @@ test("a late response to a cleared search leaves the list empty", async ({
   await installApiFixture(page);
   const { released: searchReleased, release: releaseSearch } = deferred();
   await page.route("**/api/articles", async (route) => {
-    const { query } = articlesRequest.in.assert(route.request().postDataJSON(),
-    );
+    const { query } = articlesRequest.in.assert(route.request().postDataJSON());
     if (!query) return route.fallback();
     await searchReleased;
     return route.fallback();
@@ -2837,8 +2836,7 @@ test.describe("touch devices", () => {
       const count = 120;
       await page.route("**/api/articles", async (route) => {
         if (route.request().method() !== "POST") return await route.fallback();
-        const body = articlesRequest.in.assert(route.request().postDataJSON(),
-        );
+        const body = articlesRequest.in.assert(route.request().postDataJSON());
         await respond(
           route,
           articlesResponse,

@@ -59,4 +59,3 @@ export const invalidResponse = (
     `Invalid response from /api${path}${status === undefined ? "" : ` (${status})`}: ${message}`,
     status,
   );
-

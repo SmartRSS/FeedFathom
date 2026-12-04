@@ -84,7 +84,7 @@ type OfflineRow = Pick<
 
 // oxlint-disable-next-line typescript/no-unnecessary-type-parameters -- the cast
 function uncheckedJson<T>(text: string): T {
-  // oxlint-disable-next-line typescript/no-unsafe-return -- contract types, read unchecked to keep typebox out of the worker
+  // oxlint-disable-next-line typescript/no-unsafe-return -- contract types, read unchecked to keep arktype out of the worker
   return JSON.parse(text);
 }
 

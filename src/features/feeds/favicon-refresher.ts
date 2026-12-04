@@ -1,5 +1,3 @@
-import { type Static, Type } from "typebox";
-import { webUrlPolicy } from "#shared/validation/typebox-policy.ts";
 import { type HttpClient } from "#platform/http/http-client.ts";
 import {
   HttpDeferredError,
@@ -7,6 +5,7 @@ import {
 } from "#platform/http/http-deferred-error.ts";
 import { defaultIntervals } from "#platform/http/http-rate-limiter.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
+import type { RefreshFaviconJob } from "#features/feeds/favicon-job-data.ts";
 import {
   imageDimensions,
   isBetterFavicon,
@@ -26,15 +25,6 @@ export const faviconDeferralHorizonMs = 2 * 60 * 60_000;
 
 export const faviconRefreshBackstopMs =
   faviconGatherIntervalMs - 4 * 60 * 60_000;
-
-export const refreshFaviconJobData = Type.Object({
-  deferredSince: Type.Optional(Type.Integer({ minimum: 0 })),
-  firstRunAt: Type.Optional(Type.Integer({ minimum: 0 })),
-  hasFavicon: Type.Optional(Type.Boolean()),
-  homeUrl: Type.Intersect([Type.String({ minLength: 1 }), webUrlPolicy]),
-  id: Type.Integer({ minimum: 1 }),
-});
-type RefreshFaviconJob = Static<typeof refreshFaviconJobData>;
 
 export type FaviconRefreshQueue = {
   addBulk(
