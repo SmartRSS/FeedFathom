@@ -24,7 +24,7 @@ type DialogRequest = {
 
 function Shortcuts() {
   return (
-    <dl class="app-dialog-shortcuts">
+    <dl class="shortcuts">
       <For each={shortcutHelp}>
         {([groups, description]) => (
           <div>
@@ -163,8 +163,8 @@ export function DialogHost() {
           class={[
             "app-dialog",
             {
-              "app-dialog-message": current().kind !== "prompt",
-              "app-dialog-wide": current().kind === "help",
+              message: current().kind !== "prompt",
+              wide: current().kind === "help",
             },
           ]}
           aria-describedby={
@@ -191,12 +191,12 @@ export function DialogHost() {
               else cancel();
             }}
           >
-            <h2 class="app-dialog-title" id="app-dialog-title">
+            <h2 class="title" id="app-dialog-title">
               {current().title}
             </h2>
             <button
               aria-label="Close"
-              class="app-dialog-close"
+              class="close"
               tabindex={-1}
               type="button"
               onClick={cancel}
@@ -219,7 +219,7 @@ export function DialogHost() {
                 </label>
               </Match>
             </Switch>
-            <div class="app-dialog-actions">
+            <div class="actions">
               <Show when={current().kind !== "help"}>
                 <button type="button" onClick={cancel}>
                   Cancel
@@ -227,8 +227,8 @@ export function DialogHost() {
               </Show>
               <button
                 class={{
-                  "app-dialog-danger": current().danger,
                   "button-primary": !current().danger,
+                  danger: current().danger,
                 }}
                 ref={confirmRef}
                 type="submit"

@@ -548,7 +548,7 @@ export function Options() {
                   {(session) => (
                     <div class="session-row">
                       <span
-                        class="session-agent"
+                        class="agent"
                         title={
                           session.userAgent?.trim()
                             ? session.userAgent
@@ -557,7 +557,7 @@ export function Options() {
                       >
                         {describeUserAgent(session.userAgent)}
                       </span>
-                      <span class="session-date">
+                      <span class="date">
                         {session.current
                           ? "This session"
                           : `Active ${formatDate(session.lastUsedAt)} · expires ${formatDate(session.expiresAt)}`}

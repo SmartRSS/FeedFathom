@@ -106,12 +106,12 @@ export function ContextMenu(props: {
         {(item) => (
           <Show
             when={item.kind === "action" ? item : undefined}
-            fallback={<li role="separator" class="context-menu-separator" />}
+            fallback={<li role="separator" />}
           >
             {(action) => (
               <li role="none">
                 <button
-                  class={{ "context-menu-danger": action().danger }}
+                  class={{ danger: action().danger }}
                   disabled={action().disabled}
                   onClick={(event) => {
                     event.stopPropagation();
