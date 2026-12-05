@@ -30,8 +30,8 @@ jobs:
           GITHUB_TOKEN: ${{ github.token }}
         run: bun bin/check-required-checks.ts
 
-      - name: Check deploy script
-        run: shellcheck deploy/deploy.sh bin/ci-background.sh
+      - name: Check shell scripts
+        run: shellcheck deploy/deploy.sh bin/ci-background.sh bin/release-version.sh bin/previous-extension-hash.sh
 
       - name: Cache TLA+ tools
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

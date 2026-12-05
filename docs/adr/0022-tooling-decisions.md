@@ -161,9 +161,9 @@ Full unit tests finish in under ten seconds, so running them in full on every pu
 
 ### Release versions are date fields offset so none needs a leading zero
 
-**Where:** `.github/workflows/release.yml`, `build_images`, "Compute version"
+**Where:** `bin/release-version.sh`; `.github/workflows/release.yml`, `build_images`, `build_extension`
 
-The version is the year minus 1900, then the day of the year plus 100, the minute of the day plus 1000, and the second plus 10. A WebExtension manifest version forbids a leading zero in any field, and the same string is the release tag and the images' `FEEDFATHOM_BUILD`, so each offset lifts its field above the range that would need padding and keeps it fixed-width. `build_images` computes the version and `build_extension` reads it from that job's output, so separate `date` calls cannot disagree. The extension waits for the whole image job, which costs nothing on the way to production: only the GitHub release and the docs site wait on the extension. The year field needs its offset too: a two-digit year falls from 99 to 0 in 2100, and browsers compare versions field by field, so no later build would update an installed extension. Minus 1900 gives 126 in 2026, above the 26 that every version issued with the two-digit year carries.
+The version is the year minus 1900, then the day of the year plus 100, the minute of the day plus 1000, and the second plus 10. A WebExtension manifest version forbids a leading zero in any field, and the same string is the release tag and the images' `FEEDFATHOM_BUILD`, so each offset lifts its field above the range that would need padding and keeps it fixed-width. Both `build_images` and `build_extension` run `bin/release-version.sh`, which reads the workflow run's `run_started_at` timestamp from the GitHub API so the two jobs can run in parallel from the start of the workflow and still produce the exact same version string (while a re-run of a failed extension job gets the new attempt's timestamp so AMO does not reject a duplicate version). `create_release` and `pages` still wait on both the extension and image paths, so a failed image build never publishes an extension. The year field needs its offset too: a two-digit year falls from 99 to 0 in 2100, and browsers compare versions field by field, so no later build would update an installed extension. Minus 1900 gives 126 in 2026, above the 26 that every version issued with the two-digit year carries.
 
 ### Multi-arch images build natively on amd64 via docker buildx bake
 
@@ -205,9 +205,9 @@ One BuildKit daemon runs two bakes at once: one loads the `linux/amd64` images i
 
 ### Slow setup steps overlap through bin/ci-background.sh
 
-**Where:** `bin/ci-background.sh`; `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`; `.github/workflows/quality.yml`, `unit`
+**Where:** `bin/ci-background.sh`; `.github/workflows/release.yml`, `build_images`, `build_extension`; `.github/workflows/release-smoke.yml`; `.github/workflows/quality.yml`, `unit`
 
-A step's commands run one after another, so an image build, a registry pull or a test suite that does not need Bun starts in the background and runs while Bun sets up. `bin/ci-background.sh start` records each command's output and exit code under `$RUNNER_TEMP`, and `wait` prints each output in its own log group and fails with the first non-zero code it finds. The wait gives up after 15 minutes, below every job's timeout. A runner keeps such processes alive until the job ends. `release-smoke.yml` takes the helper and the smoke action from the workflow's own commit, not from `checkout_ref`, because a manual redeploy can smoke a commit older than both.
+A step's commands run one after another, so an image build, a registry pull, a GitHub API lookup, Firefox AMO signing, or a test suite that does not need Bun starts in the background and runs while Bun sets up, Chromium packs, or the integration suite runs. `bin/ci-background.sh start` records each command's output and exit code under `$RUNNER_TEMP`, and `wait` prints each output in its own log group and fails with the first non-zero code it finds. The wait gives up after 15 minutes by default (`CI_BACKGROUND_TIMEOUT` overrides it, e.g. 960s around `web-ext sign`'s 900s timeout), below every job's timeout. A runner keeps such processes alive until the job ends. `release-smoke.yml` takes the helper and the smoke action from the workflow's own commit, not from `checkout_ref`, because a manual redeploy can smoke a commit older than both.
 
 ### Deploys run in merge order through await_turn, not a concurrency group
 

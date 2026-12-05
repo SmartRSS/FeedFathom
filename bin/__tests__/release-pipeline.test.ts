@@ -86,15 +86,15 @@ async function runStep(
   return { exitCode, stderr, stdout };
 }
 
+const repoRoot = process.cwd();
+
 async function versionAt(instant: string): Promise<number[]> {
   const directory = await scratch();
   const bin = join(directory, "bin");
   await mkdir(bin);
-  const realDate = Bun.which("date");
-  if (realDate === null) throw new Error("date is not on PATH");
   await executable(
-    join(bin, "date"),
-    `#!/bin/sh\nexec ${realDate} -d "$FAKE_NOW" "$@"\n`,
+    join(bin, "release-version.sh"),
+    await readFile(join(repoRoot, "bin/release-version.sh"), "utf8"),
   );
   const output = join(directory, "output");
   const result = await runStep(
@@ -102,10 +102,11 @@ async function versionAt(instant: string): Promise<number[]> {
     {
       bin,
       cwd: directory,
-      env: { FAKE_NOW: instant, GITHUB_OUTPUT: output },
+      env: { GITHUB_OUTPUT: output, RELEASE_TIMESTAMP: instant },
     },
   );
   expect(result.stderr).toBe("");
+  expect(result.exitCode).toBe(0);
   const line = await readFile(output, "utf8");
   return line.trim().replace("version=", "").split(".").map(Number);
 }
@@ -143,6 +144,46 @@ test("a release deploys and promotes only after its smoke and its turn", () => {
   expect(turn).toBe(names.length - 1);
   expect(needsOf(releaseWorkflow, "deploy")).toEqual(["build_images"]);
   expect(needsOf(releaseWorkflow, "promote")).toEqual(["build_images"]);
+});
+
+test("build_extension starts in parallel with build_images and overlaps Firefox signing with Chromium packing", () => {
+  expect(needsOf(releaseWorkflow, "build_extension")).toEqual([]);
+  const names = (releaseWorkflow.jobs["build_extension"]?.steps ?? []).map(
+    (step) => step.name,
+  );
+  const startSign = names.indexOf("Start signing Firefox extension");
+  const packCrx = names.indexOf("Pack Chromium extension");
+  const waitSign = names.indexOf("Wait for and verify signed Firefox release");
+  expect(startSign).toBeGreaterThan(-1);
+  expect(packCrx).toBeGreaterThan(startSign);
+  expect(waitSign).toBeGreaterThan(packCrx);
+  expect(needsOf(releaseWorkflow, "create_release")).toContain(
+    "build_extension",
+  );
+  expect(needsOf(releaseWorkflow, "create_release")).toContain("promote");
+  expect(needsOf(releaseWorkflow, "pages")).toContain("build_extension");
+  expect(needsOf(releaseWorkflow, "pages")).toContain("build_images");
+});
+
+test("release-version.sh derives the version from the workflow run's run_started_at", async () => {
+  const directory = await scratch();
+  const bin = join(directory, "bin");
+  await mkdir(bin);
+  await executable(
+    join(bin, "gh"),
+    `#!/usr/bin/env bash\nprintf '2026-12-05T16:55:19Z\\n'\n`,
+  );
+  const result = await runStep(
+    `"${join(repoRoot, "bin/release-version.sh")}"`,
+    {
+      bin,
+      cwd: directory,
+      env: { GITHUB_REPOSITORY: "owner/repo", GITHUB_RUN_ID: "42" },
+    },
+  );
+  expect(result.stderr).toBe("");
+  expect(result.exitCode).toBe(0);
+  expect(result.stdout.trim()).toBe("126.439.2015.29");
 });
 
 test("a manual redeploy reaches deploy only through await_turn after smoke", () => {
@@ -235,19 +276,15 @@ async function releaseFixture() {
 
 test("the content-hash lookup finds a previous stable release past the first page", async () => {
   const fixture = await releaseFixture();
-  await Bun.write(join(fixture.cwd, "ext/build-ch/main.js"), "chromium");
-  await Bun.write(join(fixture.cwd, "ext/build-ff/main.js"), "firefox");
+  const hashFile = join(fixture.cwd, "previous-hash.txt");
   const result = await runStep(
-    stepScript(
-      releaseWorkflow,
-      "build_extension",
-      "Detect whether the extension actually changed",
-    ),
+    `"${join(repoRoot, "bin/previous-extension-hash.sh")}" "${hashFile}"`,
     fixture,
   );
   expect(result.stderr).toBe("");
   expect(result.exitCode).toBe(0);
   expect(result.stdout).toContain("Comparing against v-with-xpi");
+  expect(await readFile(hashFile, "utf8")).toBe("previous-hash");
   expect(await readFile(join(fixture.env.FAKE_GH, "pages"), "utf8")).toBe(
     "1\n2\n",
   );

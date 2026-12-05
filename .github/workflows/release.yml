@@ -32,24 +32,16 @@ jobs:
     env:
       FEEDFATHOM_TAG: ${{ github.sha }}
     steps:
-      - name: Compute version
-        id: metadata
-        run: |
-          YEAR_FIELD=$(( 10#$(date -u +%Y) - 1900 ))
-          DOY=$(( 10#$(date -u +%j) ))
-          HOUR=$(( 10#$(date -u +%H) ))
-          MINUTE=$(( 10#$(date -u +%M) ))
-          SECOND=$(( 10#$(date -u +%S) ))
-          MINUTE_OF_DAY=$(( HOUR * 60 + MINUTE ))
-          DOY_FIELD=$(( DOY + 100 ))
-          MINUTE_OF_DAY_FIELD=$(( MINUTE_OF_DAY + 1000 ))
-          SECOND_FIELD=$(( SECOND + 10 ))
-          echo "version=$YEAR_FIELD.$DOY_FIELD.$MINUTE_OF_DAY_FIELD.$SECOND_FIELD" >> "$GITHUB_OUTPUT"
-
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
+
+      - name: Compute version
+        id: metadata
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "version=$(bin/release-version.sh)" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
@@ -84,18 +76,29 @@ jobs:
       - name: Require the published images to be the smoked ones
         run: |
           set -euo pipefail
+          pids=()
           for target in feedfathom-server feedfathom-worker feedfathom-migrator; do
-            image="${IMAGE_PREFIX}/${target}:${FEEDFATHOM_TAG}"
-            published=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' \
-              | jq -c '.["linux/amd64"] | {layers: .rootfs.diff_ids, env: .config.Env, cmd: .config.Cmd}')
-            smoked=$(docker image inspect "$image" --format '{{json .}}' \
-              | jq -c '{layers: .RootFS.Layers, env: .Config.Env, cmd: .Config.Cmd}')
-            if [[ "$published" != "$smoked" ]]; then
-              printf '::error::%s was published with different contents than were smoked\n' "$target"
-              printf 'published: %s\nsmoked: %s\n' "$published" "$smoked"
-              exit 1
+            (
+              image="${IMAGE_PREFIX}/${target}:${FEEDFATHOM_TAG}"
+              published=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' \
+                | jq -c '.["linux/amd64"] | {layers: .rootfs.diff_ids, env: .config.Env, cmd: .config.Cmd}')
+              smoked=$(docker image inspect "$image" --format '{{json .}}' \
+                | jq -c '{layers: .RootFS.Layers, env: .Config.Env, cmd: .Config.Cmd}')
+              if [[ "$published" != "$smoked" ]]; then
+                printf '::error::%s was published with different contents than were smoked\n' "$target"
+                printf 'published: %s\nsmoked: %s\n' "$published" "$smoked"
+                exit 1
+              fi
+            ) &
+            pids+=("$!")
+          done
+          status=0
+          for pid in "${pids[@]}"; do
+            if ! wait "$pid"; then
+              status=1
             fi
           done
+          exit "$status"
 
       - name: Wait for older merges to finish
         env:
@@ -121,12 +124,11 @@ jobs:
 
   build_extension:
     name: Build and sign browser extension
-    needs: build_images
     runs-on: ubuntu-latest
-    timeout-minutes: 15
+    timeout-minutes: 20
     outputs:
       build_date: ${{ steps.metadata.outputs.build_date }}
-      extension_version: ${{ needs.build_images.outputs.version }}
+      extension_version: ${{ steps.metadata.outputs.version }}
       changed: ${{ steps.content.outputs.changed }}
     env:
       GH_TOKEN: ${{ github.token }}
@@ -137,19 +139,28 @@ jobs:
         with:
           ref: ${{ github.sha }}
 
+      - name: Start background lookups
+        run: |
+          bin/ci-background.sh start release-version bash -c 'bin/release-version.sh > "$RUNNER_TEMP/release-version.txt"'
+          bin/ci-background.sh start previous-hash bin/previous-extension-hash.sh "$RUNNER_TEMP/previous-hash.txt"
+
       - name: Set up Bun project
         uses: ./.github/actions/bun-project
 
-      - name: Set build date
+      - name: Resolve version and build date
         id: metadata
         run: |
-          echo "build_date=$(date -u '+%Y-%m-%d %H:%M UTC')" >> "$GITHUB_OUTPUT"
+          bin/ci-background.sh wait release-version
+          {
+            echo "version=$(< "$RUNNER_TEMP/release-version.txt")"
+            echo "build_date=$(date -u '+%Y-%m-%d %H:%M UTC')"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Build extension variants
         env:
           FIREFOX_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.json
           CHROMIUM_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.xml
-          EXTENSION_VERSION: ${{ needs.build_images.outputs.version }}
+          EXTENSION_VERSION: ${{ steps.metadata.outputs.version }}
         run: bun run build-extension
 
       - name: Detect whether the extension actually changed
@@ -178,25 +189,8 @@ jobs:
           ')
           printf 'Built extension content hash: %s\n' "$CONTENT_HASH"
 
-          PREVIOUS_TAG=""
-          PAGE=1
-          while [ -z "$PREVIOUS_TAG" ]; do
-            RELEASES=$(gh api "repos/${GITHUB_REPOSITORY}/releases?per_page=100&page=${PAGE}")
-            if [ "$(jq length <<< "$RELEASES")" -eq 0 ]; then
-              break
-            fi
-            PREVIOUS_TAG=$(jq -r '[.[]
-                   | select((.draft or .prerelease) | not)
-                   | select([.assets[].name] | index("extension-content-hash.txt"))]
-                  | first | .tag_name // empty' <<< "$RELEASES")
-            PAGE=$((PAGE + 1))
-          done
-          PREVIOUS_HASH=""
-          if [ -n "$PREVIOUS_TAG" ]; then
-            gh release download "$PREVIOUS_TAG" --pattern extension-content-hash.txt --output - > /tmp/previous-hash
-            PREVIOUS_HASH=$(tr -d '[:space:]' < /tmp/previous-hash)
-            printf 'Comparing against %s\n' "$PREVIOUS_TAG"
-          fi
+          bin/ci-background.sh wait previous-hash
+          PREVIOUS_HASH=$(< "$RUNNER_TEMP/previous-hash.txt")
 
           if [ -n "$PREVIOUS_HASH" ] && [ "$PREVIOUS_HASH" = "$CONTENT_HASH" ]; then
             printf '%s\n' 'Extension content is unchanged -- skipping signing, release assets, and the docs/update-manifest refresh.'
@@ -206,14 +200,14 @@ jobs:
           fi
           printf '%s' "$CONTENT_HASH" > /tmp/extension-content-hash.txt
 
-      - name: Sign Firefox extension
+      - name: Start signing Firefox extension
         if: steps.content.outputs.changed == 'true'
         env:
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
         run: |
           mkdir -p signed-extension dist-extension
-          bunx web-ext sign \
+          bin/ci-background.sh start sign-firefox bunx web-ext sign \
             --source-dir ext/build-ff \
             --artifacts-dir signed-extension \
             --channel unlisted \
@@ -222,16 +216,6 @@ jobs:
             --no-input \
             --timeout 900000 \
             --approval-timeout 900000
-
-          shopt -s nullglob
-          SIGNED_XPIS=(signed-extension/*.xpi)
-          if [ "${#SIGNED_XPIS[@]}" -ne 1 ]; then
-            echo "Expected one AMO-signed XPI, found ${#SIGNED_XPIS[@]}" >&2
-            exit 1
-          fi
-          cp "${SIGNED_XPIS[0]}" dist-extension/feedfathom_ff.xpi
-          cp ext/feedfathom_ch.zip dist-extension/feedfathom_ch.zip
-          cp ext/build-ff/manifest.json dist-extension/manifest.json
 
       - name: Pack Chromium extension
         if: steps.content.outputs.changed == 'true'
@@ -244,11 +228,24 @@ jobs:
           (umask 077 && printf '%s\n' "$CRX_PRIVATE_KEY" > "$KEY_FILE")
           bunx crx3@2.0.0 -p "$KEY_FILE" -o dist-extension/feedfathom_ch.crx < ext/feedfathom_ch.zip
           head -c 4 dist-extension/feedfathom_ch.crx | grep -q '^Cr24$'
-
-      - name: Verify signed Firefox release
-        if: steps.content.outputs.changed == 'true'
-        run: |
+          cp ext/feedfathom_ch.zip dist-extension/feedfathom_ch.zip
+          cp ext/build-ff/manifest.json dist-extension/manifest.json
           cp /tmp/extension-content-hash.txt dist-extension/extension-content-hash.txt
+
+      - name: Wait for and verify signed Firefox release
+        if: steps.content.outputs.changed == 'true'
+        env:
+          CI_BACKGROUND_TIMEOUT: "960"
+        run: |
+          set -euo pipefail
+          bin/ci-background.sh wait sign-firefox
+          shopt -s nullglob
+          SIGNED_XPIS=(signed-extension/*.xpi)
+          if [ "${#SIGNED_XPIS[@]}" -ne 1 ]; then
+            echo "Expected one AMO-signed XPI, found ${#SIGNED_XPIS[@]}" >&2
+            exit 1
+          fi
+          cp "${SIGNED_XPIS[0]}" dist-extension/feedfathom_ff.xpi
           unzip -Z1 dist-extension/feedfathom_ff.xpi | grep -q '^META-INF/'
           unzip -p dist-extension/feedfathom_ff.xpi manifest.json > /tmp/signed-manifest.json
           bun -e '
@@ -290,11 +287,20 @@ jobs:
       - name: Promote exact verified manifests
         run: |
           set -euo pipefail
+          pids=()
           for target in feedfathom-server feedfathom-worker feedfathom-migrator; do
             docker buildx imagetools create \
               --tag "${IMAGE_PREFIX}/${target}:latest" \
-              "${IMAGE_PREFIX}/${target}:${GITHUB_SHA}"
+              "${IMAGE_PREFIX}/${target}:${GITHUB_SHA}" &
+            pids+=("$!")
           done
+          status=0
+          for pid in "${pids[@]}"; do
+            if ! wait "$pid"; then
+              status=1
+            fi
+          done
+          exit "$status"
 
   create_release:
     name: Create GitHub release
