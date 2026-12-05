@@ -51,32 +51,34 @@ button:hover {
    a bold title over the muted URL. Titles on a site like purepc.pl share a
    long prefix and clip to the same few words, so the URL is what tells the
    three feeds apart. */
-.found-feeds {
-  display: grid;
-  max-height: 60vh;
-  margin-bottom: 0.75rem;
-  overflow: auto;
-  border: var(--border);
-  border-radius: var(--radius);
-}
-.found-feeds button {
-  display: grid;
-  gap: 0.2rem;
-  overflow: hidden;
-  text-align: left;
-  border: 0;
-  border-bottom: var(--border);
-  border-radius: 0;
-}
-.found-feeds button:last-child {
-  border-bottom: 0;
-}
-.found-feeds span {
-  overflow: hidden;
-  color: var(--muted);
-  font-size: 0.8rem;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@scope (.found-feeds) {
+  :scope {
+    display: grid;
+    max-height: 60vh;
+    margin-bottom: 0.75rem;
+    overflow: auto;
+    border: var(--border);
+    border-radius: var(--radius);
+  }
+  button {
+    display: grid;
+    gap: 0.2rem;
+    overflow: hidden;
+    text-align: left;
+    border: 0;
+    border-bottom: var(--border);
+    border-radius: 0;
+  }
+  button:last-child {
+    border-bottom: 0;
+  }
+  span {
+    overflow: hidden;
+    color: var(--muted);
+    font-size: 0.8rem;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 
 .empty-pane {

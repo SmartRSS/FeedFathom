@@ -12,11 +12,11 @@ export function ReaderHeader(props: {
     <header class="reader-header">
       <h1>{props.title}</h1>
       <p class="reader-meta">
-        <span class="reader-meta-items">
+        <span class="items">
           <span>
             <Show when={props.feed}>
               {(name) => (
-                <span class="reader-meta-feed" title={name()}>
+                <span class="feed" title={name()}>
                   {name()}
                 </span>
               )}

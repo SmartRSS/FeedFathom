@@ -715,38 +715,38 @@ main {
    than every form: a bare `form` selector reached the dialog, the options
    cards, feed discovery and article search too, each of which had to undo
    the card or, like the dialog, drew it inside its own box. */
-.account-form,
-.account-result {
-  display: grid;
-  gap: 1rem;
-  width: min(100%, 32rem);
-  margin: 8vh auto;
-  padding: var(--space-8);
-  border: var(--frame);
-  border-radius: var(--radius);
-}
-.account-result > * {
-  margin: 0;
-}
-/* The activate page puts its form inside the result card; one card is
-   enough. */
-.account-result .account-form {
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-/* An input is not stretched by the grid: it keeps its size="20" width, which
-   is wider than the form on a narrow phone. */
-.account-form input {
-  width: 100%;
-}
-/* Page titles: a step of the type scale, smaller in the single-pane
-   layer (below). Options and Admin carry theirs in a toolbar instead. */
-.account-form h1,
-.account-result h1 {
-  margin: 0;
-  font-size: var(--fs-2xl);
-  line-height: var(--lh-tight);
+@scope (.account-form, .account-result) {
+  :scope {
+    display: grid;
+    gap: 1rem;
+    width: min(100%, 32rem);
+    margin: 8vh auto;
+    padding: var(--space-8);
+    border: var(--frame);
+    border-radius: var(--radius);
+  }
+  :scope.account-result > * {
+    margin: 0;
+  }
+  /* The activate page puts its form inside the result card; one card is
+     enough. */
+  :scope.account-result .account-form {
+    margin: 0;
+    padding: 0;
+    border: 0;
+  }
+  /* An input is not stretched by the grid: it keeps its size="20" width, which
+     is wider than the form on a narrow phone. */
+  :scope.account-form input {
+    width: 100%;
+  }
+  /* Page titles: a step of the type scale, smaller in the single-pane
+     layer (below). Options and Admin carry theirs in a toolbar instead. */
+  h1 {
+    margin: 0;
+    font-size: var(--fs-2xl);
+    line-height: var(--lh-tight);
+  }
 }
 /* The page bar of Options and Admin: the panes' toolbar, edge to edge. */
 .page-toolbar {
@@ -764,36 +764,38 @@ main {
   /* One step from the page bar, as the side tabs keep when they stick. */
   margin: var(--space-4) auto;
 }
-.options-nav {
-  display: flex;
-  flex-wrap: wrap;
-  /* Room for the tabs' overlap (below), so the strip's own box holds
-     every tab whole. */
-  padding: var(--border-w) 0 0 var(--border-w);
-}
-/* Tabs keep their own width, each whole, and wrap where a row can't hold
-   them all: none is stretched alone across a row, and none is hidden. A
-   row that filled itself, or scrolled behind a fade, depended on the font
-   to leave no tab stranded or cut to a sliver. They are one control, so
-   they are drawn as one strip: square, and each drawn over the edge of
-   the tab before it and the row above it, so a single line runs between
-   two tabs. */
-.options-nav a {
-  flex: none;
-  white-space: nowrap;
-  justify-content: center;
-  margin: calc(-1 * var(--border-w)) 0 0 calc(-1 * var(--border-w));
-  padding: var(--space-2) var(--space-3);
-  border: var(--frame);
-  text-align: center;
-  text-decoration: none;
-}
-.options-nav a[aria-current="true"] {
-  color: var(--selected-fg);
-  background: var(--selected-bg);
-  /* Inset, not a real border, so the chip can't shift when it becomes the
-     current one -- same trick as .source.selected. */
-  box-shadow: inset 0 0 0 1px transparent;
+@scope (.options-nav) {
+  :scope {
+    display: flex;
+    flex-wrap: wrap;
+    /* Room for the tabs' overlap (below), so the strip's own box holds
+       every tab whole. */
+    padding: var(--border-w) 0 0 var(--border-w);
+  }
+  /* Tabs keep their own width, each whole, and wrap where a row can't hold
+     them all: none is stretched alone across a row, and none is hidden. A
+     row that filled itself, or scrolled behind a fade, depended on the font
+     to leave no tab stranded or cut to a sliver. They are one control, so
+     they are drawn as one strip: square, and each drawn over the edge of
+     the tab before it and the row above it, so a single line runs between
+     two tabs. */
+  a {
+    flex: none;
+    white-space: nowrap;
+    justify-content: center;
+    margin: calc(-1 * var(--border-w)) 0 0 calc(-1 * var(--border-w));
+    padding: var(--space-2) var(--space-3);
+    border: var(--frame);
+    text-align: center;
+    text-decoration: none;
+  }
+  a[aria-current="true"] {
+    color: var(--selected-fg);
+    background: var(--selected-bg);
+    /* Inset, not a real border, so the chip can't shift when it becomes the
+       current one -- same trick as .source.selected. */
+    box-shadow: inset 0 0 0 1px transparent;
+  }
 }
 /* Wide screens list the tabs down the side, as most settings pages do, so
    all six stay on show beside a column of the same width as before. The
@@ -876,14 +878,67 @@ html[data-route="options"] body {
   gap: var(--space-4);
 }
 /* A group of settings: a frame with a caption, as tight as a form. */
-.options-card {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-3);
-  margin: 0;
-  padding: var(--space-3) var(--space-4) var(--space-4);
-  border: var(--frame);
-  border-radius: var(--radius);
+@scope (.options-card) {
+  :scope {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-3);
+    margin: 0;
+    padding: var(--space-3) var(--space-4) var(--space-4);
+    border: var(--frame);
+    border-radius: var(--radius);
+  }
+  h2 {
+    margin: 0;
+    font-size: var(--fs-md);
+  }
+  /* The group's gap is the only space between its parts. */
+  p {
+    margin: 0;
+  }
+  /* A dropdown and a button are as wide as what they say, not as the group:
+     a stretched one reads as a text field or a banner. */
+  select {
+    justify-self: start;
+    min-width: 12rem;
+    max-width: 100%;
+  }
+  :scope > button,
+  a.card-action {
+    justify-self: start;
+  }
+  /* Its hint starts under the label's text, not under the box. */
+  .options-check + .options-hint {
+    margin-left: calc(1rem + var(--space-2));
+  }
+  .options-hint {
+    margin: 0;
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  /* The file input keeps the UA's rendering, but not its short box: it is
+     a target like the select above it. */
+  input[type="file"] {
+    min-height: var(--control-h);
+  }
+  /* Every other options group's action is a button; the OPML export is a
+     link because it downloads a file. ButtonFace/ButtonText are what the
+     UA paints a bare <button> with here -- no rule in this file overrides them
+     -- so borrowing them keeps the two matching under every theme, the same
+     way the System Color keywords elsewhere avoid a per-theme pass. */
+  a.card-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    min-height: var(--control-h);
+    padding: var(--space-1) var(--space-3);
+    background: var(--button-face);
+    color: var(--button-fg);
+    border: var(--button-border);
+    border-radius: var(--button-radius);
+    box-shadow: var(--button-shadow);
+    text-decoration: none;
+  }
 }
 /* The Keyboard tab, on a device with nothing but a touch screen. */
 @media (hover: none) and (pointer: coarse) {
@@ -897,25 +952,6 @@ html[data-route="options"] body {
   @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
     display: grid;
   }
-}
-.options-card h2 {
-  margin: 0;
-  font-size: var(--fs-md);
-}
-/* The group's gap is the only space between its parts. */
-.options-card p {
-  margin: 0;
-}
-/* A dropdown and a button are as wide as what they say, not as the group:
-   a stretched one reads as a text field or a banner. */
-.options-card select {
-  justify-self: start;
-  min-width: 12rem;
-  max-width: 100%;
-}
-.options-card > button,
-.options-card a.card-action {
-  justify-self: start;
 }
 /* An on/off setting: the box and its label on one line, the whole line the
    target, as tall as a row of the tree: a full target under a finger, and
@@ -937,66 +973,40 @@ html[data-route="options"] body {
 :root[data-theme="auto"] .options-check input {
   accent-color: var(--selected-bg);
 }
-/* Its hint starts under the label's text, not under the box. */
-.options-card .options-check + .options-hint {
-  margin-left: calc(1rem + var(--space-2));
-}
 /* A setting and the hint under it: one step apart, as a label is from its
    control, so the hint reads as part of the setting above, not the next. */
 .options-field {
   display: grid;
   gap: var(--space-1);
 }
-.options-card .options-hint,
 .options-scope {
   margin: 0;
   color: var(--muted);
   font-size: var(--fs-sm);
-}
-/* The file input keeps the UA's rendering, but not its short box: it is
-   a target like the select above it. */
-.options-card input[type="file"] {
-  min-height: var(--control-h);
 }
 /* One active session per row: the agent string truncates (raw headers,
    kept as the hover title, run long), and the date/current label wraps
    rather than widening the card -- a "signed in ... expires ..." pair of
    timestamps is wider than the column, and nowrap here is what pushed
    Account & security past the page's centered width. */
-.session-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.25rem 0.75rem;
-  align-items: baseline;
-}
-.session-row .session-agent {
-  flex: 1;
-  min-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.session-row .session-date {
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-/* Every other options group's action is a button; the OPML export is a
-   link because it downloads a file. ButtonFace/ButtonText are what the
-   UA paints a bare <button> with here -- no rule in this file overrides them
-   -- so borrowing them keeps the two matching under every theme, the same
-   way the System Color keywords elsewhere avoid a per-theme pass. */
-.options-card a.card-action {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: var(--control-h);
-  padding: var(--space-1) var(--space-3);
-  background: var(--button-face);
-  color: var(--button-fg);
-  border: var(--button-border);
-  border-radius: var(--button-radius);
-  box-shadow: var(--button-shadow);
-  text-decoration: none;
+@scope (.session-row) {
+  :scope {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.25rem 0.75rem;
+    align-items: baseline;
+  }
+  .agent {
+    flex: 1;
+    min-width: 12rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .date {
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
 }
 
 /* A column: the page bar, a message when there is one, and the table,
@@ -1032,62 +1042,64 @@ html[data-route="options"] body {
   outline: 2px solid var(--blue-60);
   outline-offset: 2px;
 }
-.admin-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-.admin-table th,
-.admin-table td {
-  padding: var(--space-2) var(--space-3);
-  text-align: left;
-  border-bottom: var(--border);
-}
-.admin-table :is(th, td):is(:nth-child(2), :nth-child(3)) {
-  text-align: right;
-  font-variant-numeric: tabular-nums;
-}
-.admin-table thead {
-  position: sticky;
-  top: 0;
-  background: var(--surface);
-}
-.admin-table th button {
-  box-shadow: none;
-  /* The smallest pointer target WCAG 2.5.8 allows; touch raises it. */
-  min-height: 1.5rem;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  font: inherit;
-  font-weight: 700;
-}
-/* A source URL can be hundreds of characters; it wraps anywhere inside a
-   readable width instead of widening the table past its scroller. */
-.admin-table td:first-child {
-  white-space: normal;
-}
-/* At least a 24px target under a mouse; touch raises it below. */
-.admin-table td:first-child a {
-  display: flex;
-  align-items: center;
-  min-height: max(1.5rem, 24px);
-  min-width: 12rem;
-  max-width: 20rem;
-  overflow-wrap: anywhere;
-}
-.admin-table-actions > div {
-  display: flex;
-  gap: var(--space-2);
-}
-/* Compact under a mouse, but with the text size and side padding every
-   other text button has. */
-.admin-table-actions button {
-  --control-h: 1.75rem;
+@scope (.admin-table) {
+  :scope {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  th,
+  td {
+    padding: var(--space-2) var(--space-3);
+    text-align: left;
+    border-bottom: var(--border);
+  }
+  :is(th, td):is(:nth-child(2), :nth-child(3)) {
+    text-align: right;
+    font-variant-numeric: tabular-nums;
+  }
+  thead {
+    position: sticky;
+    top: 0;
+    background: var(--surface);
+  }
+  th button {
+    box-shadow: none;
+    /* The smallest pointer target WCAG 2.5.8 allows; touch raises it. */
+    min-height: 1.5rem;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    font: inherit;
+    font-weight: 700;
+  }
+  /* A source URL can be hundreds of characters; it wraps anywhere inside a
+     readable width instead of widening the table past its scroller. */
+  td:first-child {
+    white-space: normal;
+  }
+  /* At least a 24px target under a mouse; touch raises it below. */
+  td:first-child a {
+    display: flex;
+    align-items: center;
+    min-height: max(1.5rem, 24px);
+    min-width: 12rem;
+    max-width: 20rem;
+    overflow-wrap: anywhere;
+  }
+  .admin-table-actions > div {
+    display: flex;
+    gap: var(--space-2);
+  }
+  /* Compact under a mouse, but with the text size and side padding every
+     other text button has. */
+  .admin-table-actions button {
+    --control-h: 1.75rem;
 
-  padding: 0 var(--space-3);
-  font-size: var(--fs-md);
+    padding: 0 var(--space-3);
+    font-size: var(--fs-md);
+  }
 }
 .websub-status {
   padding: 0.125rem var(--space-2);
@@ -1298,11 +1310,10 @@ a {
   background: color-mix(in srgb, var(--error) 12%, var(--white));
   color: var(--grey-90);
 }
-.dashboard-alert p,
-.app-alert p,
-.article-list-empty p,
-.tree-empty p {
-  margin: 0;
+@scope (.dashboard-alert, .app-alert, .article-list-empty, .tree-empty) to (.failure-details) {
+  p {
+    margin: 0;
+  }
 }
 .dashboard-alert {
   grid-column: 1 / -1;
@@ -1358,57 +1369,61 @@ a {
 }
 /* A failing feed that still has articles: one slim line above them in the
    warning tone, its actions beside it where they fit. */
-.feed-notice {
-  display: flex;
-  flex-wrap: wrap;
-  flex-shrink: 0;
-  gap: var(--space-1) var(--space-2);
-  align-items: center;
-  padding: var(--space-1) var(--space-2);
-  border-block: var(--border);
-  color: var(--status-warning-fg);
-  background: var(--status-warning-bg);
-  font-size: var(--fs-row-meta);
-  /* Inset like the rows the notice sits with. */
-  @media (pointer: coarse), (hover: none) {
-    padding: var(--space-2) var(--space-3);
+@scope (.feed-notice) to (.failure-details) {
+  :scope {
+    display: flex;
+    flex-wrap: wrap;
+    flex-shrink: 0;
+    gap: var(--space-1) var(--space-2);
+    align-items: center;
+    padding: var(--space-1) var(--space-2);
+    border-block: var(--border);
+    color: var(--status-warning-fg);
+    background: var(--status-warning-bg);
+    font-size: var(--fs-row-meta);
+    /* Inset like the rows the notice sits with. */
+    @media (pointer: coarse), (hover: none) {
+      padding: var(--space-2) var(--space-3);
+    }
   }
-}
-.feed-notice p {
-  flex: 1 1 14rem;
-  margin: 0;
-  /* A list pane too narrow for the sentence and the actions side by side
-     gives the actions their own row, rather than squeezing the sentence. */
-  @container (width < 32rem) {
-    flex-basis: 100%;
+  p {
+    flex: 1 1 14rem;
+    margin: 0;
+    /* A list pane too narrow for the sentence and the actions side by side
+       gives the actions their own row, rather than squeezing the sentence. */
+    @container (width < 32rem) {
+      flex-basis: 100%;
+    }
   }
-}
-.feed-notice-actions {
-  display: flex;
-  gap: var(--space-2);
-}
-/* The same two actions as the failing-feed empty state, in the same look:
-   body-size text, with Try again the primary one. */
-.feed-notice button {
-  font-size: var(--fs-md);
+  .feed-notice-actions {
+    display: flex;
+    gap: var(--space-2);
+  }
+  /* The same two actions as the failing-feed empty state, in the same look:
+     body-size text, with Try again the primary one. */
+  button {
+    font-size: var(--fs-md);
+  }
 }
 /* What went wrong underneath, for admins: collapsed, and on a line of its
    own once open. The summary is the target: 24px tall for a mouse, the
    touch floor on touch, with its one line centred by line-height so the
    disclosure triangle stays. */
-.failure-details {
-  font-size: var(--fs-row-meta);
-}
-.failure-details summary {
-  line-height: max(1.5rem, 24px);
-  cursor: pointer;
-  @media (pointer: coarse), (hover: none) {
-    line-height: var(--touch);
+@scope (.failure-details) {
+  :scope {
+    font-size: var(--fs-row-meta);
   }
-}
-.failure-details p {
-  margin: var(--space-1) 0 0;
-  overflow-wrap: anywhere;
+  summary {
+    line-height: max(1.5rem, 24px);
+    cursor: pointer;
+    @media (pointer: coarse), (hover: none) {
+      line-height: var(--touch);
+    }
+  }
+  p {
+    margin: var(--space-1) 0 0;
+    overflow-wrap: anywhere;
+  }
 }
 /* Closed, Details sits beside the notice's actions on their row; open, it
    takes a row of its own. */
@@ -1435,101 +1450,118 @@ a {
   border-right: 0;
 }
 
-.toolbar {
-  flex-shrink: 0;
-  min-height: var(--toolbar-h);
-  display: flex;
-  align-items: center;
-  gap: var(--space-1);
-  padding: var(--space-1) var(--space-2);
-  border-bottom: var(--frame);
-  background: var(--surface);
-}
-.toolbar > span {
-  flex: 1;
-}
-/* A line between two groups of buttons. Hidden where the bar has no room
-   for it (below). */
-.toolbar > .toolbar-separator {
-  flex: none;
-  width: 0;
-  height: 1.25rem;
-  margin-inline: var(--space-1);
-  border-left: var(--frame);
-}
-/* An icon button is flat until it is pointed at or pressed. Its border is
-   there all along, transparent, so the frame that appears moves nothing.
-   The page bar's back link is drawn as one. */
-.toolbar button,
-.toolbar-link {
-  display: flex;
-  flex-shrink: 0;
-  width: var(--toolbar-button);
-  height: var(--toolbar-button);
-  align-items: center;
-  justify-content: center;
-  border: 1px solid transparent;
-}
-.toolbar button {
-  box-shadow: none;
-  min-height: 0;
-  padding: 0;
-  background: transparent;
-}
-.toolbar-link {
-  color: inherit;
-  border-radius: var(--button-radius);
-}
-/* Pointed at or pressed, it is drawn as the theme draws a button under the
-   pointer. The auto theme's button fill is the bar's own, so there the
-   frame gets the page's fill, and a press a darker one. */
-@media (pointer: fine) and (hover: hover) {
-  .toolbar button:hover:not(:disabled),
-  .toolbar-link:hover {
+@scope (.toolbar) {
+  :scope {
+    flex-shrink: 0;
+    min-height: var(--toolbar-h);
+    display: flex;
+    align-items: center;
+    gap: var(--space-1);
+    padding: var(--space-1) var(--space-2);
+    border-bottom: var(--frame);
+    background: var(--surface);
+  }
+  :scope > span {
+    flex: 1;
+  }
+  /* A line between two groups of buttons. Hidden where the bar has no room
+     for it (below). */
+  :scope > .toolbar-separator {
+    flex: none;
+    width: 0;
+    height: 1.25rem;
+    margin-inline: var(--space-1);
+    border-left: var(--frame);
+  }
+  /* An icon button is flat until it is pointed at or pressed. Its border is
+     there all along, transparent, so the frame that appears moves nothing.
+     The page bar's back link is drawn as one. */
+  button,
+  .toolbar-link {
+    display: flex;
+    flex-shrink: 0;
+    width: var(--toolbar-button);
+    height: var(--toolbar-button);
+    align-items: center;
+    justify-content: center;
+    border: 1px solid transparent;
+  }
+  button {
+    box-shadow: none;
+    min-height: 0;
+    padding: 0;
+    background: transparent;
+  }
+  .toolbar-link {
+    color: inherit;
+    border-radius: var(--button-radius);
+  }
+  /* Pointed at or pressed, it is drawn as the theme draws a button under the
+     pointer. The auto theme's button fill is the bar's own, so there the
+     frame gets the page's fill, and a press a darker one. */
+  @media (pointer: fine) and (hover: hover) {
+    button:hover:not(:disabled),
+    .toolbar-link:hover {
+      background: var(--button-hover-bg);
+      border: var(--button-hover-border);
+      box-shadow: var(--button-hover-shadow);
+    }
+  }
+  button:active:not(:disabled),
+  .toolbar-link:active {
     background: var(--button-hover-bg);
     border: var(--button-hover-border);
     box-shadow: var(--button-hover-shadow);
   }
+  /* A button's name in words, shown where its pane's bar has the room
+     (below); elsewhere the icon stands alone with the name as its tooltip. */
+  .toolbar-label {
+    display: none;
+    font-size: var(--fs-sm);
+    white-space: nowrap;
+  }
+  /* A select cut to "Unreac" hides its own value; it keeps its width. */
+  select {
+    flex: none;
+    height: var(--toolbar-control-h);
+    min-height: 0;
+    padding: 0 var(--space-2);
+    font-size: var(--fs-md);
+  }
+  button.only-mobile {
+    display: none;
+  }
+  button img,
+  button .icon,
+  .toolbar-link .icon {
+    width: max(1.25rem, 20px);
+    height: max(1.25rem, 20px);
+  }
+  /* A toolbar's title is a name, shown whole: it wraps rather than ending
+     in an ellipsis that a touch screen can't expand. */
+  strong,
+  .toolbar-title {
+    margin: 0;
+    font-size: var(--fs-sm);
+    font-weight: 700;
+    overflow-wrap: anywhere;
+  }
+  .toolbar-title {
+    flex: 1;
+    padding-inline: var(--space-1);
+  }
+}
+@media (pointer: fine) and (hover: hover) {
   :root[data-theme="auto"] .toolbar button:hover:not(:disabled),
   :root[data-theme="auto"] .toolbar-link:hover {
     background: var(--white);
     border: var(--frame);
   }
 }
-.toolbar button:active:not(:disabled),
-.toolbar-link:active {
-  background: var(--button-hover-bg);
-  border: var(--button-hover-border);
-  box-shadow: var(--button-hover-shadow);
-}
 :root[data-theme="auto"] .toolbar button:active:not(:disabled),
 :root[data-theme="auto"] .toolbar-link:active {
   background: var(--grey-30);
   border: var(--frame);
-}
-/* A button's name in words, shown where its pane's bar has the room
-   (below); elsewhere the icon stands alone with the name as its tooltip. */
-.toolbar-label {
-  display: none;
-  font-size: var(--fs-sm);
-  white-space: nowrap;
-}
-/* A select cut to "Unreac" hides its own value; it keeps its width. */
-.toolbar select {
-  flex: none;
-  height: var(--toolbar-control-h);
-  min-height: 0;
-  padding: 0 var(--space-2);
-  font-size: var(--fs-md);
-}
-.toolbar button.only-mobile {
-  display: none;
-}
-.toolbar button img,
-.toolbar button .icon,
-.toolbar-link .icon {
-  width: max(1.25rem, 20px);
-  height: max(1.25rem, 20px);
 }
 
 .source,
@@ -1616,58 +1648,62 @@ a {
    Item buttons need an explicit background: the UA default (buttonface)
    is a mid grey that turns white-on-grey text unreadable in light mode.
    In forced-colors modes the system overrides all of it either way. */
-.context-menu {
-  position: fixed;
-  z-index: 300;
-  min-width: 12rem;
-  margin: 0;
-  /* No side padding: an item's highlight runs from edge to edge. */
-  padding: var(--space-half) 0;
-  list-style: none;
-  background: var(--white);
-  color: var(--grey-90);
-  border: var(--frame);
-  border-radius: var(--radius);
-  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 15%);
-  /* A menu reads at the size of the rows it was opened on. */
-  @media (pointer: fine) and (hover: hover) {
-    font-size: var(--fs-sm);
+@scope (.context-menu) {
+  :scope {
+    position: fixed;
+    z-index: 300;
+    min-width: 12rem;
+    margin: 0;
+    /* No side padding: an item's highlight runs from edge to edge. */
+    padding: var(--space-half) 0;
+    list-style: none;
+    background: var(--white);
+    color: var(--grey-90);
+    border: var(--frame);
+    border-radius: var(--radius);
+    box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 15%);
+    /* A menu reads at the size of the rows it was opened on. */
+    @media (pointer: fine) and (hover: hover) {
+      font-size: var(--fs-sm);
+    }
+  }
+  button {
+    box-shadow: none;
+    --control-h: 2rem;
+
+    width: 100%;
+    padding: var(--space-1) var(--space-3);
+    text-align: left;
+    color: inherit;
+    background: transparent;
+    border: 0;
+    border-radius: 0;
+  }
+  /* :focus, not :focus-visible: the menu focuses its first item
+     programmatically, and browsers skip :focus-visible after pointer
+     input -- the current item must read as current however the menu was
+     opened. Highlight is the same treatment selected tree rows get. */
+  button:hover:not(:disabled),
+  button:focus {
+    background: var(--selected-bg);
+    color: var(--selected-fg);
+  }
+  /* A destructive action's trigger, in a menu or beside harmless buttons,
+     has red text; the red fill is kept for the button that confirms it. */
+  button.danger:not(:hover, :focus) {
+    color: var(--error);
+  }
+  button:disabled {
+    color: var(--grey-40);
+  }
+  [role="separator"] {
+    height: 1px;
+    margin: var(--space-half) 0;
+    background: var(--grey-30);
   }
 }
-.context-menu button {
-  box-shadow: none;
-  --control-h: 2rem;
-
-  width: 100%;
-  padding: var(--space-1) var(--space-3);
-  text-align: left;
-  color: inherit;
-  background: transparent;
-  border: 0;
-  border-radius: 0;
-}
-/* :focus, not :focus-visible: the menu focuses its first item
-   programmatically, and browsers skip :focus-visible after pointer
-   input -- the current item must read as current however the menu was
-   opened. Highlight is the same treatment selected tree rows get. */
-.context-menu button:hover:not(:disabled),
-.context-menu button:focus {
-  background: var(--selected-bg);
-  color: var(--selected-fg);
-}
-/* A destructive action's trigger, in a menu or beside harmless buttons,
-   has red text; the red fill is kept for the button that confirms it. */
-.context-menu button.context-menu-danger:not(:hover, :focus),
 .button-danger-text:not(:disabled) {
   color: var(--error);
-}
-.context-menu button:disabled {
-  color: var(--grey-40);
-}
-.context-menu-separator {
-  height: 1px;
-  margin: var(--space-half) 0;
-  background: var(--grey-30);
 }
 /* In-app dialog replacements for prompt()/confirm() (#698), hosted once by
    DialogHost. Same token approach as the context menu: surface, text and
@@ -1678,106 +1714,108 @@ a {
    screen whatever its content measures. */
 /* One width for every form dialog, whatever its content, and a wider step
    for the shortcut sheet; both stay inside a phone's screen. */
-dialog.app-dialog {
-  --dialog-w: 24rem;
+@scope (.app-dialog) {
+  :scope {
+    --dialog-w: 24rem;
 
-  width: min(var(--dialog-w), 100vw - 2 * var(--space-4));
-  max-width: none;
-  padding: var(--space-4);
-  background: var(--white);
-  color: var(--grey-90);
-  border: var(--border);
-  border-radius: var(--radius);
-  box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 15%);
+    width: min(var(--dialog-w), 100vw - 2 * var(--space-4));
+    max-width: none;
+    padding: var(--space-4);
+    background: var(--white);
+    color: var(--grey-90);
+    border: var(--border);
+    border-radius: var(--radius);
+    box-shadow: 0 0.25rem 1rem rgb(0 0 0 / 15%);
+  }
+  :scope::backdrop {
+    background: rgb(0 0 0 / 40%);
+  }
+  :scope.wide {
+    --dialog-w: 32rem;
+  }
+  form {
+    display: flex;
+    flex-flow: column;
+    gap: var(--space-4);
+  }
+  label {
+    display: flex;
+    flex-flow: column;
+    gap: var(--space-2);
+  }
+  .actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: var(--space-2);
+  }
+  /* OK and Cancel are the same width, whatever their labels. */
+  .actions button {
+    min-width: 5rem;
+  }
+  p,
+  .shortcuts dd {
+    margin: 0;
+  }
+  /* The keyboard cheat sheet (#709) rides in the same DialogHost dialog: same
+     surface, border and text tokens as the form variant, so every theme and
+     the single-pane layout come along for free. The list scrolls rather than
+     growing the dialog past a phone screen. */
+  .title {
+    margin: 0;
+    font-size: var(--fs-lg);
+  }
+  /* Keys in one column, each description right beside its key. The row divs
+     step aside (display: contents) so dt and dd land in the shared grid. */
+  .shortcuts {
+    margin: 0;
+    display: grid;
+    grid-template-columns: max-content minmax(0, 1fr);
+    /* Both cells share the row height, so the rule under them runs straight
+       where a description wraps. */
+    align-items: stretch;
+    max-height: 60vh;
+    overflow-y: auto;
+  }
+  .shortcuts div {
+    display: contents;
+  }
+  /* Cells with their own padding and a rule under each row, like a table. */
+  .shortcuts :is(dt, dd) {
+    padding: var(--space-1) var(--space-2);
+    border-bottom: var(--border);
+  }
+  .shortcuts dt {
+    white-space: nowrap;
+  }
+  .shortcuts kbd {
+    font: inherit;
+    font-size: max(0.875em, 11px);
+    padding: 0 var(--space-1);
+    background: var(--surface);
+    border: var(--border);
+    border-radius: var(--radius);
+  }
+  /* Destructive confirms (delete source/folder, admin remove) get the same
+     error color [role="alert"] uses, so the risky button reads as risky --
+     --error is re-tokened under auto+dark (#ff6b6b). The named themes draw
+     it as their default button instead: the desktops they imitate had no
+     red buttons, and its label names the action. */
+  .actions .danger {
+    color: var(--danger-fg);
+    background: var(--danger-bg);
+    border: var(--danger-border);
+    box-shadow: var(--primary-shadow);
+  }
+  /* The caption's close box: only the windowed themes draw one (below). */
+  .close {
+    display: none;
+  }
 }
 /* A dialog's fill is the page's own, which under dark leaves almost nothing
    between them: its edge is a field's edge, 4.74:1 there. Auto only: the
    named themes draw their own dialog edges. */
 :root[data-theme="auto"] dialog.app-dialog {
   border: var(--control-border);
-}
-dialog.app-dialog::backdrop {
-  background: rgb(0 0 0 / 40%);
-}
-dialog.app-dialog.app-dialog-wide {
-  --dialog-w: 32rem;
-}
-dialog.app-dialog form {
-  display: flex;
-  flex-flow: column;
-  gap: var(--space-4);
-}
-dialog.app-dialog label {
-  display: flex;
-  flex-flow: column;
-  gap: var(--space-2);
-}
-dialog.app-dialog .app-dialog-actions {
-  display: flex;
-  justify-content: flex-end;
-  gap: var(--space-2);
-}
-/* OK and Cancel are the same width, whatever their labels. */
-dialog.app-dialog .app-dialog-actions button {
-  min-width: 5rem;
-}
-dialog.app-dialog p,
-dialog.app-dialog .app-dialog-shortcuts dd {
-  margin: 0;
-}
-/* The keyboard cheat sheet (#709) rides in the same DialogHost dialog: same
-   surface, border and text tokens as the form variant, so every theme and
-   the single-pane layout come along for free. The list scrolls rather than
-   growing the dialog past a phone screen. */
-dialog.app-dialog .app-dialog-title {
-  margin: 0;
-  font-size: var(--fs-lg);
-}
-/* Keys in one column, each description right beside its key. The row divs
-   step aside (display: contents) so dt and dd land in the shared grid. */
-dialog.app-dialog .app-dialog-shortcuts {
-  margin: 0;
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  /* Both cells share the row height, so the rule under them runs straight
-     where a description wraps. */
-  align-items: stretch;
-  max-height: 60vh;
-  overflow-y: auto;
-}
-dialog.app-dialog .app-dialog-shortcuts div {
-  display: contents;
-}
-/* Cells with their own padding and a rule under each row, like a table. */
-dialog.app-dialog .app-dialog-shortcuts :is(dt, dd) {
-  padding: var(--space-1) var(--space-2);
-  border-bottom: var(--border);
-}
-dialog.app-dialog .app-dialog-shortcuts dt {
-  white-space: nowrap;
-}
-dialog.app-dialog .app-dialog-shortcuts kbd {
-  font: inherit;
-  font-size: max(0.875em, 11px);
-  padding: 0 var(--space-1);
-  background: var(--surface);
-  border: var(--border);
-  border-radius: var(--radius);
-}
-/* Destructive confirms (delete source/folder, admin remove) get the same
-   error color [role="alert"] uses, so the risky button reads as risky --
-   --error is re-tokened under auto+dark (#ff6b6b). The named themes draw
-   it as their default button instead: the desktops they imitate had no
-   red buttons, and its label names the action. */
-dialog.app-dialog .app-dialog-actions .app-dialog-danger {
-  color: var(--danger-fg);
-  background: var(--danger-bg);
-  border: var(--danger-border);
-  box-shadow: var(--primary-shadow);
-}
-/* The caption's close box: only the windowed themes draw one (below). */
-dialog.app-dialog .app-dialog-close {
-  display: none;
 }
 
 /* The windowed themes (classic, millennial, aero) draw a dialog as a
@@ -1877,13 +1915,13 @@ dialog.app-dialog .app-dialog-close {
   }
   /* A message box is as wide as its message, up to a limit, so a short one
      stays on one line. */
-  dialog.app-dialog-message:not(.app-dialog-wide) {
+  dialog.app-dialog.message:not(.wide) {
     width: fit-content;
     min-width: min(20rem, 100vw - 2 * var(--space-4));
     max-width: min(36rem, 100vw - 2 * var(--space-4));
   }
   /* The title, and an account page's heading, move into the caption. */
-  dialog.app-dialog .app-dialog-title,
+  dialog.app-dialog .title,
   :is(.account-form, .account-result) > h1:first-child {
     position: absolute;
     inset: var(--caption-inset) var(--caption-inset) auto;
@@ -1902,7 +1940,7 @@ dialog.app-dialog .app-dialog-close {
   /* The close box is a mouse's: too small for a finger, which has Cancel
      and a tap outside the dialog. */
   @media (pointer: fine) and (hover: hover) {
-    dialog.app-dialog .app-dialog-close {
+    dialog.app-dialog .close {
       position: absolute;
       display: grid;
       place-items: center;
@@ -1950,7 +1988,7 @@ dialog.app-dialog .app-dialog-close {
      them lines up. Only under a mouse in comfortable density: a finger
      keeps its 44px target, and compact keeps its own smaller controls. */
   :is(
-      .app-dialog-actions,
+      .app-dialog .actions,
       .form-actions,
       .discovery-email-actions,
       .password-field,
@@ -1978,7 +2016,7 @@ dialog.app-dialog .app-dialog-close {
   dialog.app-dialog::backdrop {
   background: transparent;
 }
-:root[data-theme="classic"] dialog.app-dialog .app-dialog-close {
+:root[data-theme="classic"] dialog.app-dialog .close {
   top: calc(var(--caption-inset) + (var(--caption-h) - var(--close-h)) / 2);
   right: calc(var(--caption-inset) + 2px);
   color: transparent;
@@ -1989,7 +2027,7 @@ dialog.app-dialog .app-dialog-close {
   border-radius: 0;
   box-shadow: var(--button-shadow);
 }
-:root[data-theme="millennial"] dialog.app-dialog .app-dialog-close {
+:root[data-theme="millennial"] dialog.app-dialog .close {
   top: calc((var(--caption-h) - var(--close-h)) / 2);
   right: 5px;
   color: transparent;
@@ -2007,7 +2045,7 @@ dialog.app-dialog .app-dialog-close {
   border-radius: 3px;
   box-shadow: inset 0 -1px #ac3011;
 }
-:root[data-theme="aero"] dialog.app-dialog .app-dialog-close {
+:root[data-theme="aero"] dialog.app-dialog .close {
   top: 0;
   right: 6px;
   color: #fff;
@@ -2025,7 +2063,7 @@ dialog.app-dialog .app-dialog-close {
   box-shadow: inset 0 0 0 1px #fff6;
 }
 /* Aero sets a dialog's buttons on a grey strip under its white body. */
-:root[data-theme="aero"] dialog.app-dialog .app-dialog-actions {
+:root[data-theme="aero"] dialog.app-dialog .actions {
   margin: 0 calc(-1 * var(--space-3)) calc(-1 * var(--space-3));
   padding: var(--space-3);
   background: var(--surface);
@@ -2041,10 +2079,10 @@ dialog.app-dialog .app-dialog-close {
 :root[data-theme="modern"] dialog.app-dialog::backdrop {
   background: rgb(255 255 255 / 60%);
 }
-:root[data-theme="modern"] dialog.app-dialog .app-dialog-title {
+:root[data-theme="modern"] dialog.app-dialog .title {
   font-weight: 400;
 }
-:root[data-theme="modern"] dialog.app-dialog .app-dialog-actions {
+:root[data-theme="modern"] dialog.app-dialog .actions {
   display: grid;
   grid-auto-columns: 1fr;
   grid-auto-flow: column;
@@ -2055,7 +2093,7 @@ dialog.app-dialog .app-dialog-close {
 :root[data-theme="high-contrast"] dialog.app-dialog {
   box-shadow: none;
 }
-:root[data-theme="high-contrast"] dialog.app-dialog .app-dialog-title {
+:root[data-theme="high-contrast"] dialog.app-dialog .title {
   margin: calc(-1 * var(--space-4)) calc(-1 * var(--space-4)) 0;
   padding: var(--space-2) var(--space-4);
   border-bottom: var(--border);
@@ -2137,8 +2175,8 @@ dialog.app-dialog .app-dialog-close {
 
 /* A message box centres its buttons under the message. */
 :root:is([data-theme="classic"], [data-theme="millennial"])
-  dialog.app-dialog-message
-  .app-dialog-actions {
+  dialog.app-dialog.message
+  .actions {
   justify-content: center;
 }
 /* Pressed, the bevel turns inside out and the label moves a pixel down
@@ -2156,7 +2194,7 @@ dialog.app-dialog .app-dialog-close {
 :root[data-theme="classic"]
   :is(
     .button-primary,
-    .app-dialog-danger,
+    .app-dialog .danger,
     .tree-empty button,
     .dashboard-alert button,
     .update-banner button
@@ -2180,7 +2218,7 @@ dialog.app-dialog .app-dialog-close {
 /* Single-pane layout: SINGLE_PANE_QUERY in src/spa/panes.ts. A dialog's
    buttons share its row in equal parts, as a phone's own dialogs' do. */
 @media (max-width: 768px), (orientation: portrait) and (max-width: 1100px) {
-  :root:not([data-theme="auto"]) dialog.app-dialog .app-dialog-actions {
+  :root:not([data-theme="auto"]) dialog.app-dialog .actions {
     display: grid;
     grid-auto-columns: 1fr;
     grid-auto-flow: column;
@@ -2295,30 +2333,109 @@ img.skeleton-row {
     transform: none;
   }
 }
-.source {
-  /* Row icons keep a 14px floor, like the toolbar's 20px one, so a
-     scaled-down tree still shows recognisable glyphs. */
-  --chevron-size: max(0.8em, 14px);
-  --node-size: max(0.85em, 16px);
-  /* Where a folder's own icon starts, after its chevron. */
-  --folder-icon-x: calc(var(--space-1) + var(--chevron-size) + var(--icon-gap));
+@scope (.source) {
+  :scope {
+    /* Row icons keep a 14px floor, like the toolbar's 20px one, so a
+       scaled-down tree still shows recognisable glyphs. */
+    --chevron-size: max(0.8em, 14px);
+    --node-size: max(0.85em, 16px);
+    /* Where a folder's own icon starts, after its chevron. */
+    --folder-icon-x: calc(
+      var(--space-1) + var(--chevron-size) + var(--icon-gap)
+    );
 
-  display: flex;
-  align-items: center;
-  min-height: var(--row-h);
-  /* A row outside any folder lines its icon up with the folders' icons. */
-  padding: 0 var(--space-2) 0 var(--folder-icon-x);
-  gap: var(--icon-gap);
-  font-size: var(--fs-row);
-  line-height: var(--row-lh);
-}
-/* The name gives way first, with an ellipsis, so the unread count and the
-   snoozed badge always stay inside the row. */
-.source-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
+    display: flex;
+    align-items: center;
+    min-height: var(--row-h);
+    /* A row outside any folder lines its icon up with the folders' icons. */
+    padding: 0 var(--space-2) 0 var(--folder-icon-x);
+    gap: var(--icon-gap);
+    font-size: var(--fs-row);
+    line-height: var(--row-lh);
+  }
+  /* The name gives way first, with an ellipsis, so the unread count and the
+     snoozed badge always stay inside the row. */
+  .source-name {
+    flex: 1;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  /* The row an open context menu acts on, which need not be the selected
+     one: the thin dotted rectangle a cursor row has. */
+  :scope.context-target {
+    outline: 1px dotted var(--grey-90);
+    outline-offset: -1px;
+  }
+  :scope.selected.context-target {
+    outline-color: var(--selected-fg);
+  }
+  :scope.folder {
+    padding-left: var(--space-1);
+  }
+  /* The chevron and the folder's icon fold the folder together. The target
+     runs the row's full height, from its left edge to the start of the
+     name, by taking up the row's padding and the gap on either side. */
+  .folder-toggle {
+    display: flex;
+    align-items: center;
+    align-self: stretch;
+    gap: var(--icon-gap);
+    margin: 0 calc(-1 * var(--icon-gap)) 0 calc(-1 * var(--space-1));
+    padding: 0 var(--icon-gap) 0 var(--space-1);
+    cursor: pointer;
+  }
+  .chevron {
+    display: inline-block;
+    width: var(--chevron-size);
+    height: var(--chevron-size);
+    flex: none;
+  }
+  .node-icon {
+    width: var(--node-size);
+    height: var(--node-size);
+    flex: 0 0 auto;
+    object-fit: contain;
+  }
+  .chevron svg,
+  .node-icon svg {
+    display: block;
+    width: 100%;
+    height: 100%;
+  }
+  /* Upright, with figures of one width, so counts line up down the tree, and
+     at regular weight: weight sets a count apart from an unread row's bold
+     name. A snoozed source (#725) shows no unread badge by design, so the row
+     carries a literal "Snoozed" word instead: text, not colour alone, so the
+     distinction survives forced-colors mode like .source.unread does. */
+  .unread-count,
+  .snoozed-badge {
+    flex: none;
+    margin-left: auto;
+    color: var(--muted);
+    font-size: var(--fs-row-meta);
+  }
+  .unread-count {
+    font-weight: 400;
+    font-variant-numeric: tabular-nums;
+  }
+  /* The warning sits right after the name, in the error colour, and turns
+     to the row's own text colour when selected like the other row marks. */
+  .source-failing {
+    display: inline-flex;
+    flex: none;
+    color: var(--error);
+  }
+  .source-failing .icon {
+    width: max(1em, 14px);
+    height: max(1em, 14px);
+  }
+  :scope.unread {
+    font-weight: 700;
+  }
+  :scope.selected :is(.source-failing, .snoozed-badge, .unread-count) {
+    color: inherit;
+  }
 }
 /* The tree and list cursor ring shows only once the keyboard is in use
    (data-input, set in main.tsx): the app focuses rows on its own, and
@@ -2328,99 +2445,28 @@ img.skeleton-row {
   outline: 2px dotted var(--grey-90);
   outline-offset: -2px;
 }
-/* The row an open context menu acts on, which need not be the selected
-   one: the thin dotted rectangle a cursor row has. */
-.source.context-target {
-  outline: 1px dotted var(--grey-90);
-  outline-offset: -1px;
-}
-.source.selected.context-target {
-  outline-color: var(--selected-fg);
-}
-.source.folder {
-  padding-left: var(--space-1);
-}
 /* A feed inside a folder starts its icon under the folder's name, a whole
    icon further in than the folder's own: the indent is what says
    "inside". */
 .tree.nested .source {
   padding-left: calc(var(--folder-icon-x) + var(--node-size) + var(--icon-gap));
 }
-/* The chevron and the folder's icon fold the folder together. The target
-   runs the row's full height, from its left edge to the start of the
-   name, by taking up the row's padding and the gap on either side. */
-.folder-toggle {
-  display: flex;
-  align-items: center;
-  align-self: stretch;
-  gap: var(--icon-gap);
-  margin: 0 calc(-1 * var(--icon-gap)) 0 calc(-1 * var(--space-1));
-  padding: 0 var(--icon-gap) 0 var(--space-1);
-  cursor: pointer;
-}
-.chevron {
-  display: inline-block;
-  width: var(--chevron-size);
-  height: var(--chevron-size);
-  flex: none;
-}
-.node-icon {
-  width: var(--node-size);
-  height: var(--node-size);
-  flex: 0 0 auto;
-  object-fit: contain;
-}
 /* The folder chevron/node-icon (never a source row's real favicon --
-   that stays a plain <img>) are inlined as raw SVG markup (see
-   tree-item.tsx) rather than loaded as an external <img src>
-   specifically so their fill/stroke="currentColor" resolves against
-   this page's own text color -- automatically matching the row's text
-   (grey by default, var(--selected-fg) when selected) with no
-   per-theme "is this background light or dark" guess needed, exact
-   even for auto where the resolved system color isn't known in
-   advance. The inlined <svg> itself has no explicit width/height (only
-   a viewBox), so it needs to be told to fill its wrapper. */
-.chevron svg,
-.node-icon svg,
+   that stays a plain <img>) and toolbar icons are inlined as raw SVG markup
+   rather than loaded as an external <img src> specifically so their
+   fill/stroke="currentColor" resolves against this page's own text color --
+   automatically matching the surrounding text with no per-theme guess
+   needed. The inlined <svg> itself has no explicit width/height (only a
+   viewBox), so it needs to be told to fill its wrapper. */
 .icon svg {
   display: block;
   width: 100%;
   height: 100%;
 }
-/* Upright, with figures of one width, so counts line up down the tree, and
-   at regular weight: weight sets a count apart from an unread row's bold
-   name. A snoozed source (#725) shows no unread badge by design, so the row
-   carries a literal "Snoozed" word instead: text, not colour alone, so the
-   distinction survives forced-colors mode like .source.unread does. */
-.source .unread-count,
-.source .snoozed-badge {
-  flex: none;
-  margin-left: auto;
-  color: var(--muted);
-  font-size: var(--fs-row-meta);
-}
-.source .unread-count {
-  font-weight: 400;
-  font-variant-numeric: tabular-nums;
-}
 /* In the auto theme a count is the smallest text in its row, so it keeps
    the text colour rather than giving up size and contrast at once. */
 :root[data-theme="auto"] .source:not(.selected) .unread-count {
   color: var(--grey-90);
-}
-/* The warning sits right after the name, in the error colour, and turns
-   to the row's own text colour when selected like the other row marks. */
-.source-failing {
-  display: inline-flex;
-  flex: none;
-  color: var(--error);
-}
-.source-failing .icon {
-  width: max(1em, 14px);
-  height: max(1em, 14px);
-}
-.source.unread {
-  font-weight: 700;
 }
 .source.selected,
 .article.selected {
@@ -2429,36 +2475,6 @@ img.skeleton-row {
   /* An inset ring, not a real border, so a selection edge could never
      shift row height/layout; transparent, as no theme draws one. */
   box-shadow: inset 0 0 0 1px transparent;
-}
-/* Weight carries the distinction, colour only reinforces it. The two places
-   colour cannot reach are forced-colors mode, where the system palette
-   replaces everything set here including --muted, and a selected row, whose
-   own rule below has to put the title back to the selected text colour.
-   Weight survives both. Same rule .source.unread already uses in the tree. */
-.article:not(.read) .title {
-  font-weight: 700;
-}
-/* Only ever visible in the All and Read views: in Unread, by definition, no
-   row is read. Dimming the title rather than the whole row keeps the author
-   and date at the contrast they already have. */
-.article.read .title {
-  color: var(--muted);
-}
-/* Classic desktop list/tree controls render a selected item's text in
-   a single highlight-text color -- there's no separate "muted"
-   sub-color for secondary text within a selected row. --muted
-   (grey-50/near-black in most of these themes) measured well under
-   1.5:1 against every theme's selected background, e.g. smart 1.18:1,
-   classic 3.38:1, millennial 1.11:1, high-contrast 1.08:1 -- all fail.
-   So a read row's title drops back to the selected text color too, and
-   the feed's warning and snoozed mark turn to it like the other row
-   marks. */
-.source.selected .source-failing,
-.source.selected .snoozed-badge,
-.article.selected .details,
-.article.selected.read .title,
-.source.selected .unread-count {
-  color: inherit;
 }
 :root[data-input="keyboard"] .article.active {
   outline: 2px dotted var(--grey-90);
@@ -2474,31 +2490,86 @@ img.skeleton-row {
   outline-color: var(--selected-fg);
 }
 
-.article {
-  --title-h: calc(var(--fs-row) * var(--lh-tight));
-  --details-h: calc(var(--fs-row-meta) * var(--lh-tight));
-  --row-gap: var(--space-1);
+@scope (.article) {
+  :scope {
+    --title-h: calc(var(--fs-row) * var(--lh-tight));
+    --details-h: calc(var(--fs-row-meta) * var(--lh-tight));
+    --row-gap: var(--space-1);
 
-  display: flex;
-  flex-direction: column;
-  border-bottom: var(--border);
-  gap: var(--row-gap);
-  font-size: var(--fs-row);
-  line-height: var(--title-h);
-  text-decoration: none;
-  white-space: normal;
-  /* A page holds 200 rows and keeps appending, so off-screen rows skip
-     layout and paint (#990). The placeholder is exact, not a guess: both
-     lines have a fixed height (.article .title and .details, below) and
-     nowrap, so the content box is always the two lines and the gap, with
-     padding and border added around it as for any box. A wrong value would
-     shift a restored scrollTop, and the scrollHeight that paging reads, by
-     the error times every row above. */
-  content-visibility: auto;
-  contain-intrinsic-block-size: auto
-    calc(var(--title-h) + var(--row-gap) + var(--details-h));
-  @media (pointer: fine) and (hover: hover) {
-    --row-gap: var(--space-half);
+    display: flex;
+    flex-direction: column;
+    border-bottom: var(--border);
+    gap: var(--row-gap);
+    font-size: var(--fs-row);
+    line-height: var(--title-h);
+    text-decoration: none;
+    white-space: normal;
+    /* A page holds 200 rows and keeps appending, so off-screen rows skip
+       layout and paint (#990). The placeholder is exact, not a guess: both
+       lines have a fixed height (.article .title and .details, below) and
+       nowrap, so the content box is always the two lines and the gap, with
+       padding and border added around it as for any box. A wrong value would
+       shift a restored scrollTop, and the scrollHeight that paging reads, by
+       the error times every row above. */
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto
+      calc(var(--title-h) + var(--row-gap) + var(--details-h));
+    @media (pointer: fine) and (hover: hover) {
+      --row-gap: var(--space-half);
+    }
+  }
+  .title,
+  .details > span,
+  .details > time {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  /* A fixed line each, so a blank title or byline cannot collapse a row below
+     the placeholder size content-visibility reserves for it. */
+  .title {
+    height: var(--title-h);
+  }
+  /* Weight carries the distinction, colour only reinforces it. The two places
+     colour cannot reach are forced-colors mode, where the system palette
+     replaces everything set here including --muted, and a selected row, whose
+     own rule below has to put the title back to the selected text colour.
+     Weight survives both. Same rule .source.unread already uses in the tree. */
+  :scope:not(.read) .title {
+    font-weight: 700;
+  }
+  /* Only ever visible in the All and Read views: in Unread, by definition, no
+     row is read. Dimming the title rather than the whole row keeps the author
+     and date at the contrast they already have. */
+  :scope.read .title {
+    color: var(--muted);
+  }
+  .details {
+    display: flex;
+    justify-content: space-between;
+    gap: var(--space-2);
+    height: var(--details-h);
+    line-height: var(--details-h);
+    color: var(--grey-50);
+    font-size: var(--fs-row-meta);
+  }
+  .details > span {
+    flex: 1;
+  }
+  /* Figures of one width, so short dates line up down the list. */
+  .details > time {
+    font-variant-numeric: tabular-nums;
+  }
+  /* Classic desktop list/tree controls render a selected item's text in
+     a single highlight-text color -- there's no separate "muted"
+     sub-color for secondary text within a selected row. --muted
+     (grey-50/near-black in most of these themes) measured well under
+     1.5:1 against every theme's selected background, e.g. smart 1.18:1,
+     classic 3.38:1, millennial 1.11:1, high-contrast 1.08:1 -- all fail.
+     So a read row's title drops back to the selected text color too. */
+  :scope.selected .details,
+  :scope.selected.read .title {
+    color: inherit;
   }
 }
 .article-list {
@@ -2545,36 +2616,6 @@ img.skeleton-row {
   gap: var(--space-1);
   font-size: var(--fs-sm);
   white-space: nowrap;
-}
-.title,
-.details > span,
-.details > time {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-/* A fixed line each, so a blank title or byline cannot collapse a row below
-   the placeholder size content-visibility reserves for it. */
-.article .title {
-  height: var(--title-h);
-}
-.article .details {
-  height: var(--details-h);
-  line-height: var(--details-h);
-}
-.details {
-  display: flex;
-  justify-content: space-between;
-  gap: var(--space-2);
-  color: var(--grey-50);
-  font-size: var(--fs-row-meta);
-}
-.details > span {
-  flex: 1;
-}
-/* Figures of one width, so short dates line up down the list. */
-.details > time {
-  font-variant-numeric: tabular-nums;
 }
 /* The open feed's name, shown only in the single-pane layer. A title, not
    another date band: body size, more room, and the page's own surface
@@ -2629,17 +2670,38 @@ img.skeleton-row {
    the scrollbar stays at the pane edge instead of tracking a centred column,
    and max() leaves the original gutter in place whenever the pane is too
    narrow for the measure to bind -- which is every pane on mobile. */
-.reader {
-  --reader-measure: 65ch;
+@scope (.reader) {
+  :scope {
+    --reader-measure: 65ch;
 
-  overflow: auto;
-  overscroll-behavior: contain;
-  padding: var(--space-6)
-    max(var(--space-8), (100% - var(--reader-measure)) / 2);
-  font-size: var(--fs-md);
-  line-height: var(--lh-reading);
-  /* A long URL or unbroken token wraps instead of running past the pane. */
-  overflow-wrap: anywhere;
+    overflow: auto;
+    overscroll-behavior: contain;
+    padding: var(--space-6)
+      max(var(--space-8), (100% - var(--reader-measure)) / 2);
+    font-size: var(--fs-md);
+    line-height: var(--lh-reading);
+    /* A long URL or unbroken token wraps instead of running past the pane. */
+    overflow-wrap: anywhere;
+  }
+  h1 {
+    margin-top: 0;
+    font-size: var(--fs-xl);
+    line-height: var(--lh-tight);
+  }
+  img,
+  video {
+    max-width: 100%;
+    height: auto;
+  }
+  .enclosure {
+    margin: 0.5em 0;
+  }
+  .enclosure summary {
+    cursor: pointer;
+  }
+  .enclosure audio {
+    width: 100%;
+  }
 }
 /* The two reader steps from #712. Only the off-centre steps need a rule; the
    middle one is the declaration above, which is also what an unset or
@@ -2658,168 +2720,156 @@ img.skeleton-row {
 :root[data-reader-width="large"] .reader {
   --reader-measure: 80ch;
 }
-.reader h1 {
-  margin-top: 0;
-  font-size: var(--fs-xl);
-  line-height: var(--lh-tight);
+/* Feed content: headings, quotes, code and tables, drawn from the theme's own
+   tokens so every theme carries them, and bounded away from the reader header
+   and enclosures. */
+@scope (.reader) to (.reader-header, .enclosure) {
+  /* A feed's own headings rank below the article's title. */
+  h2 {
+    font-size: var(--fs-lg);
+  }
+  :is(h3, h4, h5, h6) {
+    font-size: var(--fs-md);
+  }
+  /* Their spacing from the scale rather than the browser's em margins:
+     more above than below, so a heading leads into its own section. */
+  :is(h2, h3, h4, h5, h6) {
+    margin-block: var(--space-6) var(--space-2);
+  }
+  hr {
+    border: 0;
+    border-top: var(--border);
+  }
+  blockquote {
+    margin-inline: 0;
+    padding-left: var(--space-4);
+    border-left: 0.1875rem solid var(--grey-30);
+    color: var(--muted);
+  }
+  pre,
+  :not(pre) > code {
+    background: var(--surface);
+    border-radius: var(--radius);
+  }
+  pre {
+    overflow: auto;
+    padding: var(--space-3);
+  }
+  :not(pre) > code {
+    padding: 0 var(--space-1);
+  }
+  table {
+    border-collapse: collapse;
+  }
+  th,
+  td {
+    padding: var(--space-1) var(--space-3);
+    border-bottom: var(--border);
+    text-align: start;
+    vertical-align: top;
+  }
 }
 .reader-header h1 {
   margin-bottom: 0;
 }
-/* A feed's own headings rank below the article's title. */
-.reader h2 {
-  font-size: var(--fs-lg);
-}
-.reader :is(h3, h4, h5, h6) {
-  font-size: var(--fs-md);
-}
-/* Their spacing from the scale rather than the browser's em margins:
-   more above than below, so a heading leads into its own section. */
-.reader :is(h2, h3, h4, h5, h6) {
-  margin-block: var(--space-6) var(--space-2);
-}
 /* Feed, author and time wrap in the first column; Original ends the first
    line in the second, however the first wraps. */
-.reader-meta {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: start;
-  gap: 0 var(--space-4);
-  margin: var(--space-1) 0 var(--space-6);
-  color: var(--muted);
-  font-size: var(--fs-sm);
-}
-/* Each item leads with its dot, and the run is shifted back by one dot's
-   width inside a clipped box: the first item of every line has its dot cut
-   off, so no line starts or ends with one. That holds only while every
-   line starts with an item, so an item never wraps: one too long for the
-   line ends in an ellipsis instead. */
-.reader-meta-items {
-  --meta-dot: var(--space-4);
+@scope (.reader-meta) {
+  :scope {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    align-items: start;
+    gap: 0 var(--space-4);
+    margin: var(--space-1) 0 var(--space-6);
+    color: var(--muted);
+    font-size: var(--fs-sm);
+  }
+  /* Each item leads with its dot, and the run is shifted back by one dot's
+     width inside a clipped box: the first item of every line has its dot cut
+     off, so no line starts or ends with one. That holds only while every
+     line starts with an item, so an item never wraps: one too long for the
+     line ends in an ellipsis instead. */
+  .items {
+    --meta-dot: var(--space-4);
 
-  display: block;
-  overflow: clip;
-}
-.reader-meta-items > span {
-  display: block;
-  margin-inline-start: calc(-1 * var(--meta-dot));
-}
-.reader-meta-items > span > * {
-  display: inline-block;
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  vertical-align: top;
-}
-.reader-meta-items > span > *::before {
-  display: inline-block;
-  width: var(--meta-dot);
-  content: "·";
-  text-align: center;
-}
-/* Original is a 24px target under a mouse and a touch target on touch,
-   centred on the first line rather than hanging below it. */
-.reader-meta a {
-  --original-h: max(1.5rem, 24px);
+    display: block;
+    overflow: clip;
+  }
+  .items > span {
+    display: block;
+    margin-inline-start: calc(-1 * var(--meta-dot));
+  }
+  .items > span > * {
+    display: inline-block;
+    max-width: 100%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    vertical-align: top;
+  }
+  .items > span > *::before {
+    display: inline-block;
+    width: var(--meta-dot);
+    content: "·";
+    text-align: center;
+  }
+  /* Original is a 24px target under a mouse and a touch target on touch,
+     centred on the first line rather than hanging below it. */
+  a {
+    --original-h: max(1.5rem, 24px);
 
-  display: inline-flex;
-  align-items: center;
-  min-height: var(--original-h);
-  margin-block: calc((1lh - var(--original-h)) / 2);
-}
-.reader img,
-.reader video {
-  max-width: 100%;
-  height: auto;
-}
-/* Feed content: quotes, code and tables, drawn from the theme's own tokens
-   so every theme carries them. */
-.reader hr {
-  border: 0;
-  border-top: var(--border);
-}
-.reader blockquote {
-  margin-inline: 0;
-  padding-left: var(--space-4);
-  border-left: 0.1875rem solid var(--grey-30);
-  color: var(--muted);
-}
-.reader pre,
-.reader :not(pre) > code {
-  background: var(--surface);
-  border-radius: var(--radius);
-}
-.reader pre {
-  overflow: auto;
-  padding: var(--space-3);
-}
-.reader :not(pre) > code {
-  padding: 0 var(--space-1);
-}
-.reader table {
-  border-collapse: collapse;
-}
-.reader th,
-.reader td {
-  padding: var(--space-1) var(--space-3);
-  border-bottom: var(--border);
-  text-align: start;
-  vertical-align: top;
+    display: inline-flex;
+    align-items: center;
+    min-height: var(--original-h);
+    margin-block: calc((1lh - var(--original-h)) / 2);
+  }
 }
 .reader-plain {
   white-space: pre-wrap;
 }
-.reader .enclosure {
-  margin: 0.5em 0;
-}
-.reader .enclosure summary {
-  cursor: pointer;
-}
-.reader .enclosure audio {
-  width: 100%;
-}
-.youtube-embed > * {
-  display: block;
-  width: 100%;
-  aspect-ratio: 16 / 9;
-  border: 0;
-}
-.youtube-cover {
-  box-shadow: none;
-  position: relative;
-  padding: 0;
-  background: #000 center / cover;
-  cursor: pointer;
-}
-/* Smart-RSS's lite-youtube play button. */
-.youtube-cover::before,
-.youtube-cover::after {
-  content: "";
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-}
-.youtube-cover::before {
-  width: 70px;
-  height: 46px;
-  border-radius: 14%;
-  background: #212121;
-  opacity: 0.8;
-  transition:
-    background-color 0.2s,
-    opacity 0.2s;
-}
-.youtube-cover::after {
-  border-style: solid;
-  border-width: 11px 0 11px 19px;
-  border-color: transparent transparent transparent #fff;
-}
-.youtube-cover:hover::before,
-.youtube-cover:focus-visible::before {
-  background: #f00;
-  opacity: 1;
+@scope (.youtube-embed) {
+  :scope > * {
+    display: block;
+    width: 100%;
+    aspect-ratio: 16 / 9;
+    border: 0;
+  }
+  .youtube-cover {
+    box-shadow: none;
+    position: relative;
+    padding: 0;
+    background: #000 center / cover;
+    cursor: pointer;
+  }
+  /* Smart-RSS's lite-youtube play button. */
+  .youtube-cover::before,
+  .youtube-cover::after {
+    content: "";
+    position: absolute;
+    top: 50%;
+    left: 50%;
+    transform: translate(-50%, -50%);
+  }
+  .youtube-cover::before {
+    width: 70px;
+    height: 46px;
+    border-radius: 14%;
+    background: #212121;
+    opacity: 0.8;
+    transition:
+      background-color 0.2s,
+      opacity 0.2s;
+  }
+  .youtube-cover::after {
+    border-style: solid;
+    border-width: 11px 0 11px 19px;
+    border-color: transparent transparent transparent #fff;
+  }
+  .youtube-cover:hover::before,
+  .youtube-cover:focus-visible::before {
+    background: #f00;
+    opacity: 1;
+  }
 }
 
 /* Until a preview has articles to list, the Discover/Edit form takes the
@@ -2894,43 +2944,32 @@ img.skeleton-row {
 .reader > .empty-pane {
   padding-top: calc(var(--search-row-h) + var(--space-8) - var(--space-6));
 }
-/* A toolbar's title is a name, shown whole: it wraps rather than ending
-   in an ellipsis that a touch screen can't expand. */
-.toolbar strong,
-.toolbar .toolbar-title {
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: 700;
-  overflow-wrap: anywhere;
-}
-.toolbar .toolbar-title {
-  flex: 1;
-  padding-inline: var(--space-1);
-}
-.found-feeds {
-  display: grid;
-  max-height: 12rem;
-  overflow: auto;
-  border: var(--frame);
-}
-.found-feeds button {
-  box-shadow: none;
-  display: grid;
-  gap: var(--space-1);
-  padding: var(--space-2);
-  overflow: hidden;
-  text-align: left;
-  background: var(--grey-10);
-  border: 0;
-  border-radius: 0;
-  border-bottom: var(--border);
-}
-.found-feeds span {
-  overflow: hidden;
-  color: var(--grey-50);
-  font-size: var(--fs-sm);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+@scope (.found-feeds) {
+  :scope {
+    display: grid;
+    max-height: 12rem;
+    overflow: auto;
+    border: var(--frame);
+  }
+  button {
+    box-shadow: none;
+    display: grid;
+    gap: var(--space-1);
+    padding: var(--space-2);
+    overflow: hidden;
+    text-align: left;
+    background: var(--grey-10);
+    border: 0;
+    border-radius: 0;
+    border-bottom: var(--border);
+  }
+  span {
+    overflow: hidden;
+    color: var(--grey-50);
+    font-size: var(--fs-sm);
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
 }
 .websub-badge {
   display: inline-block;
@@ -3017,14 +3056,14 @@ img.skeleton-row {
      touch screen has no tooltip for a cut-off one; author and time follow
      in the dotted run. Without its dot, and inset by one dot's width, it
      starts where the run's lines do. */
-  .reader-meta-items > span > .reader-meta-feed {
+  .reader-meta .items > span > .feed {
     display: block;
     max-width: none;
     margin-inline-start: var(--meta-dot);
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .reader-meta-items > span > .reader-meta-feed::before {
+  .reader-meta .items > span > .feed::before {
     content: none;
   }
   :root {
@@ -3152,55 +3191,57 @@ img.skeleton-row {
    captioned from its data-label, sorted from one Sort by control. Its nine columns do not fit narrower, and a landscape tablet
    would lose the actions column off the edge. */
 @media (max-width: 1199px) {
-  .admin-table,
-  .admin-table tr {
-    display: block;
-  }
-  .admin-table {
-    white-space: normal;
-  }
-  /* Stacked rows caption their own values, so the header row has nothing
-     to head; the Sort by control above the table replaces it. */
-  .admin-table thead {
-    display: none;
-  }
   .admin-sort {
     display: grid;
     max-width: 20rem;
   }
-  /* Stacked sources fill the width as a grid of cards, as many per row as
-     fit at 22rem, instead of one wide card per row holding a narrow column
-     of content. */
-  .admin-table tbody {
-    display: grid;
-    grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
-    gap: var(--space-2);
-    padding: var(--space-2);
-  }
-  .admin-table tbody tr {
-    padding: var(--space-2) var(--space-3);
-    border: var(--border);
-    border-radius: var(--radius);
-  }
-  .admin-table td,
-  .admin-table td:is(:nth-child(2), :nth-child(3)) {
-    display: grid;
-    grid-template-columns: 8rem minmax(0, 1fr);
-    gap: var(--space-2);
-    padding: var(--space-1) 0;
-    text-align: left;
-    border: 0;
-  }
-  .admin-table td[data-label]::before {
-    content: attr(data-label);
-    color: var(--muted);
-  }
-  .admin-table td:first-child,
-  .admin-table td.admin-table-actions {
-    display: block;
-  }
-  .admin-table td:first-child a {
-    max-width: none;
+  @scope (.admin-table) {
+    :scope,
+    tr {
+      display: block;
+    }
+    :scope {
+      white-space: normal;
+    }
+    /* Stacked rows caption their own values, so the header row has nothing
+       to head; the Sort by control above the table replaces it. */
+    thead {
+      display: none;
+    }
+    /* Stacked sources fill the width as a grid of cards, as many per row as
+       fit at 22rem, instead of one wide card per row holding a narrow column
+       of content. */
+    tbody {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(min(22rem, 100%), 1fr));
+      gap: var(--space-2);
+      padding: var(--space-2);
+    }
+    tbody tr {
+      padding: var(--space-2) var(--space-3);
+      border: var(--border);
+      border-radius: var(--radius);
+    }
+    td,
+    td:is(:nth-child(2), :nth-child(3)) {
+      display: grid;
+      grid-template-columns: 8rem minmax(0, 1fr);
+      gap: var(--space-2);
+      padding: var(--space-1) 0;
+      text-align: left;
+      border: 0;
+    }
+    td[data-label]::before {
+      content: attr(data-label);
+      color: var(--muted);
+    }
+    td:first-child,
+    td.admin-table-actions {
+      display: block;
+    }
+    td:first-child a {
+      max-width: none;
+    }
   }
 }
 /* The single-pane layer (SINGLE_PANE_QUERY in src/spa/panes.ts): a
@@ -3213,14 +3254,14 @@ img.skeleton-row {
      touch screen has no tooltip for a cut-off one; author and time follow
      in the dotted run. Without its dot, and inset by one dot's width, it
      starts where the run's lines do. */
-  .reader-meta-items > span > .reader-meta-feed {
+  .reader-meta .items > span > .feed {
     display: block;
     max-width: none;
     margin-inline-start: var(--meta-dot);
     white-space: normal;
     overflow-wrap: anywhere;
   }
-  .reader-meta-items > span > .reader-meta-feed::before {
+  .reader-meta .items > span > .feed::before {
     content: none;
   }
   .account-form h1,
