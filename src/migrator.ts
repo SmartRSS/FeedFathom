@@ -1,6 +1,5 @@
 import type { ReservedSQL } from "bun";
-import { Type } from "typebox";
-import { Value } from "typebox/value";
+import { type } from "arktype";
 import { migrate } from "drizzle-orm/bun-sql/migrator";
 import type { AppConfig } from "#platform/config.ts";
 import {
@@ -10,8 +9,8 @@ import {
 
 type PendingIndex = { create: string; name: string; table: string };
 
-const migrationJournal = Type.Object({
-  entries: Type.Array(Type.Object({ tag: Type.String(), when: Type.Number() })),
+const migrationJournal = type({
+  entries: type({ tag: "string", when: "number" }).array(),
 });
 
 const concurrentIndexPattern =
@@ -57,8 +56,7 @@ async function pendingStatements(
   client: ReservedSQL,
   migrationsFolder: string,
 ) {
-  const journal = Value.Decode(
-    migrationJournal,
+  const journal = migrationJournal.assert(
     await Bun.file(`${migrationsFolder}/meta/_journal.json`).json(),
   );
   const applied = await journaledTimestamps(client);

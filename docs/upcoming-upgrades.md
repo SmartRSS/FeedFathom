@@ -8,7 +8,7 @@ Researched 2026-08-16, versions rechecked 2026-09-07; Solid rows 2026-11-17.
 | elysia            | 2.0.0-rc.0   | 1.4.30   | 2.0.0-rc.0          |
 | solid-js          | 2.0.0        | 2.0.0    | —                   |
 | @solidjs/vite-plugin | 3.0.1     | 3.0.1    | —                   |
-| typebox           | 1.4.2        | 1.4.2    | —                   |
+| arktype           | 3.0.2        | 3.0.2    | —                   |
 
 `npm-check-updates` resolves elysia to its `experimental` dist-tag
 (`2.0.0-exp.64`), which is a different line from the `next` beta the project
@@ -32,7 +32,7 @@ that replaces `fast-xml-parser`. See "XML parsing" below.
 
 Already migrated — the codebase is on the 2.0 beta and uses the new API
 throughout: `.onError(Class, fn)` instead of code-based `onError`, `.derive("plugin", …)`
-instead of `resolve`, `typebox` 1.x instead of `@sinclair/typebox` 0.34. The
+instead of `resolve`, `typebox` 1.x instead of `@sinclair/typebox` 0.34 (FeedFathom has since moved to arktype). The
 codemod (`bunx @elysia/codemod@latest`) has nothing left to do here.
 
 Remaining work is a version bump when 2.0.0 goes stable: change the pin to

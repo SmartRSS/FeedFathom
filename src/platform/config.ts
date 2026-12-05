@@ -1,139 +1,105 @@
-import { Type, type StaticDecode } from "typebox";
-import { Value } from "typebox/value";
+import { type } from "arktype";
 import { isLoopbackHostname } from "#shared/net/private-network-guard.ts";
 
-const integerString = (
-  name: string,
-  defaultValue: string | undefined,
-  minimum: number,
-  maximum: number,
-) =>
-  Type.Codec(
-    Type.String({
-      ...(defaultValue === undefined ? {} : { default: defaultValue }),
-      pattern: "^\\d*$",
-    }),
-  )
-    .Decode((value) => {
-      const parsed = Number(value || defaultValue);
-      if (!Number.isSafeInteger(parsed) || parsed < minimum || parsed > maximum)
-        throw new Error(
-          `${name} must be an integer from ${minimum} to ${maximum}`,
-        );
-      return parsed;
-    })
-    .Encode(String);
+const defaults: Readonly<Record<string, string>> = {
+  ALLOWED_EMAILS: "",
+  ARTICLE_STALE_AFTER_DAYS: "365",
+  CLEANUP_INTERVAL: "3600",
+  DB_POOL_MAX: "10",
+  ENABLE_REGISTRATION: "false",
+  GATHER_JOBS_INTERVAL: "20",
+  LOCK_DURATION: "60",
+  MAIL_ENABLED: "false",
+  REDIS_CONNECT_TIMEOUT_MS: "10000",
+  REDIS_QUIT_TIMEOUT_MS: "5000",
+  REDIS_URL: "redis://redis:6379",
+  SLOW_REQUEST_MS: "500",
+  USER_DORMANT_AFTER_DAYS: "365",
+  USER_EXPIRY_DAYS: "730",
+  WORKER_CONCURRENCY: "25",
+};
 
-const booleanString = () =>
-  Type.Codec(Type.String({ default: "false" }))
-    .Decode((value) => value === "true")
-    .Encode(String);
+const integer = type(/^\d+$/).pipe(Number);
 
-const optionalString = () =>
-  Type.Optional(
-    Type.Codec(Type.String())
-      .Decode((value): string | undefined => value.trim() || undefined)
-      .Encode((value) => value ?? ""),
-  );
+const booleanString = type("string").pipe((value) => value === "true");
 
-const databaseUrl = Type.Codec(Type.String())
-  .Decode((value) => {
-    const parsed = new URL(value);
-    if (
-      !["postgres:", "postgresql:"].includes(parsed.protocol) ||
-      !parsed.hostname ||
-      parsed.pathname === "/" ||
-      !parsed.pathname
-    ) {
-      throw new Error(
-        "DATABASE_URL must be a postgres: or postgresql: URL with a host and database",
-      );
-    }
-    return value;
-  })
-  .Encode(String);
-
-const defaultRedisUrl = "redis://redis:6379";
-const redisUrl = Type.Codec(Type.String({ default: defaultRedisUrl }))
-  .Decode((value) => {
-    const url = value || defaultRedisUrl;
-    const parsed = new URL(url);
-    if (!["redis:", "rediss:"].includes(parsed.protocol) || !parsed.hostname) {
-      throw new Error("REDIS_URL must be a redis: or rediss: URL with a host");
-    }
-    return url;
-  })
-  .Encode(String);
-
-const configSchema = Type.Object(
-  {
-    ALLOWED_EMAILS: Type.Codec(Type.String({ default: "" }))
-      .Decode((value) =>
-        value
-          .split(",")
-          .map((entry) => entry.trim())
-          .filter(Boolean),
-      )
-      .Encode((value) => value.join(",")),
-    ENABLE_REGISTRATION: booleanString(),
-    WORKER_CONCURRENCY: integerString("WORKER_CONCURRENCY", "25", 1, 128),
-    DB_POOL_MAX: integerString("DB_POOL_MAX", "10", 1, 100),
-    LOCK_DURATION: integerString("LOCK_DURATION", "60", 1, 86_400),
-    CLEANUP_INTERVAL: integerString("CLEANUP_INTERVAL", "3600", 20, 2_592_000),
-    USER_DORMANT_AFTER_DAYS: integerString(
-      "USER_DORMANT_AFTER_DAYS",
-      "365",
-      0,
-      36_500,
-    ),
-    ARTICLE_STALE_AFTER_DAYS: integerString(
-      "ARTICLE_STALE_AFTER_DAYS",
-      "365",
-      0,
-      36_500,
-    ),
-    USER_EXPIRY_DAYS: integerString("USER_EXPIRY_DAYS", "730", 0, 36_500),
-    DATABASE_URL: databaseUrl,
-    REDIS_URL: redisUrl,
-    REDIS_CONNECT_TIMEOUT_MS: integerString(
-      "REDIS_CONNECT_TIMEOUT_MS",
-      "10000",
-      100,
-      600_000,
-    ),
-    REDIS_QUIT_TIMEOUT_MS: integerString(
-      "REDIS_QUIT_TIMEOUT_MS",
-      "5000",
-      100,
-      600_000,
-    ),
-    GATHER_JOBS_INTERVAL: integerString(
-      "GATHER_JOBS_INTERVAL",
-      "20",
-      5,
-      86_400,
-    ),
-    PORT: Type.Optional(integerString("PORT", undefined, 1, 65_535)),
-    SLOW_REQUEST_MS: integerString("SLOW_REQUEST_MS", "500", 1, 600_000),
-    MAIL_ENABLED: booleanString(),
-    MAIL_DOMAIN: optionalString(),
-    MAIL_RELAY_SECRET: optionalString(),
-    MAILJET_API_KEY: optionalString(),
-    MAILJET_API_SECRET: optionalString(),
-    CLOUDFLARE_EMAIL_ACCOUNT_ID: optionalString(),
-    CLOUDFLARE_EMAIL_API_TOKEN: optionalString(),
-    POSTMARK_SERVER_TOKEN: optionalString(),
-    RESEND_API_KEY: optionalString(),
-    FEED_FATHOM_DOMAIN: optionalString(),
-    FEEDFATHOM_BUILD: optionalString(),
-    TRUSTED_PROXY_HEADER: optionalString(),
-    TURNSTILE_SITE_KEY: optionalString(),
-    TURNSTILE_SECRET_KEY: optionalString(),
-  },
-  { additionalProperties: false },
+const optionalString = type("string").pipe(
+  (value): string | undefined => value.trim() || undefined,
 );
 
-type ParsedConfig = StaticDecode<typeof configSchema>;
+const databaseUrl = type("string").pipe((value) => {
+  const parsed = new URL(value);
+  if (
+    !["postgres:", "postgresql:"].includes(parsed.protocol) ||
+    !parsed.hostname ||
+    parsed.pathname === "/" ||
+    !parsed.pathname
+  ) {
+    throw new Error(
+      "DATABASE_URL must be a postgres: or postgresql: URL with a host and database",
+    );
+  }
+  return value;
+});
+
+const redisUrl = type("string").pipe((value) => {
+  const parsed = new URL(value);
+  if (!["redis:", "rediss:"].includes(parsed.protocol) || !parsed.hostname) {
+    throw new Error("REDIS_URL must be a redis: or rediss: URL with a host");
+  }
+  return value;
+});
+
+const configSchema = type({
+  "+": "delete",
+  ALLOWED_EMAILS: type("string").pipe((value) =>
+    value
+      .split(",")
+      .map((entry) => entry.trim())
+      .filter(Boolean),
+  ),
+  ENABLE_REGISTRATION: booleanString,
+  WORKER_CONCURRENCY: integer.to("1 <= number.integer <= 128"),
+  DB_POOL_MAX: integer.to("1 <= number.integer <= 100"),
+  LOCK_DURATION: integer.to("1 <= number.integer <= 86400"),
+  CLEANUP_INTERVAL: integer.to("20 <= number.integer <= 2592000"),
+  USER_DORMANT_AFTER_DAYS: integer.to("0 <= number.integer <= 36500"),
+  ARTICLE_STALE_AFTER_DAYS: integer.to("0 <= number.integer <= 36500"),
+  USER_EXPIRY_DAYS: integer.to("0 <= number.integer <= 36500"),
+  DATABASE_URL: databaseUrl,
+  REDIS_URL: redisUrl,
+  REDIS_CONNECT_TIMEOUT_MS: integer.to("100 <= number.integer <= 600000"),
+  REDIS_QUIT_TIMEOUT_MS: integer.to("100 <= number.integer <= 600000"),
+  GATHER_JOBS_INTERVAL: integer.to("5 <= number.integer <= 86400"),
+  "PORT?": integer.to("1 <= number.integer <= 65535"),
+  SLOW_REQUEST_MS: integer.to("1 <= number.integer <= 600000"),
+  MAIL_ENABLED: booleanString,
+  "MAIL_DOMAIN?": optionalString,
+  "MAIL_RELAY_SECRET?": optionalString,
+  "MAILJET_API_KEY?": optionalString,
+  "MAILJET_API_SECRET?": optionalString,
+  "CLOUDFLARE_EMAIL_ACCOUNT_ID?": optionalString,
+  "CLOUDFLARE_EMAIL_API_TOKEN?": optionalString,
+  "POSTMARK_SERVER_TOKEN?": optionalString,
+  "RESEND_API_KEY?": optionalString,
+  "FEED_FATHOM_DOMAIN?": optionalString,
+  "FEEDFATHOM_BUILD?": optionalString,
+  "TRUSTED_PROXY_HEADER?": optionalString,
+  "TURNSTILE_SITE_KEY?": optionalString,
+  "TURNSTILE_SECRET_KEY?": optionalString,
+});
+
+function withDefaults(
+  environment: Readonly<Record<string, string | undefined>>,
+): Record<string, string> {
+  const values: Record<string, string> = {};
+  for (const [name, value] of Object.entries(environment))
+    if (value !== undefined) values[name] = value;
+  for (const [name, value] of Object.entries(defaults)) values[name] ||= value;
+  return values;
+}
+
+type ParsedConfig = typeof configSchema.infer;
 
 export type MailProvider =
   | { name: "Mailjet"; apiKey: string; apiSecret: string }
@@ -220,7 +186,7 @@ export function loadConfig(
   environment: Readonly<Record<string, string | undefined>>,
 ): AppConfig {
   try {
-    const parsed = Value.Decode(configSchema, environment);
+    const parsed = configSchema.assert(withDefaults(environment));
     if (parsed.MAIL_ENABLED && parsed.MAIL_RELAY_SECRET === undefined) {
       throw new Error(
         "MAIL_RELAY_SECRET is required when MAIL_ENABLED is true",

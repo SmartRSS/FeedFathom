@@ -1,7 +1,7 @@
 import {
   type CachedResponse,
-  cachedMetaCheck,
-  cachedResponseCheck,
+  cachedMeta,
+  cachedResponse,
 } from "#platform/http/http-cache-policy.ts";
 import {
   HttpDeadlineError,
@@ -121,7 +121,7 @@ export class HttpCacheStore {
         }
         try {
           const parsed: unknown = JSON.parse(metaRaw);
-          if (!cachedMetaCheck.Check(parsed)) {
+          if (!cachedMeta.allows(parsed)) {
             await this.deleteBinary(metaKey, bodyKey, deadline);
             return undefined;
           }
@@ -151,7 +151,7 @@ export class HttpCacheStore {
     }
     try {
       const parsed: unknown = JSON.parse(value);
-      if (!cachedResponseCheck.Check(parsed) || !isBoundedBase64(parsed.body)) {
+      if (!cachedResponse.allows(parsed) || !isBoundedBase64(parsed.body)) {
         await deadline.run(this.redis.del(key));
         return undefined;
       }

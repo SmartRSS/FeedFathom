@@ -1,25 +1,6 @@
 import { readFileSync } from "node:fs";
 import { definePlugin, defineRule } from "@oxlint/plugins";
 
-const schemaCompileModuleScope = defineRule({
-  meta: {
-    messages: {
-      nested:
-        "`Schema.Compile()` must be called at module scope -- inside a function it recompiles the validator on every call. Hoist it to a module-level `const`.",
-    },
-    type: "problem",
-  },
-  createOnce(context) {
-    return {
-      ':function CallExpression[callee.type="MemberExpression"][callee.object.type="Identifier"][callee.object.name="Schema"][callee.property.type="Identifier"][callee.property.name="Compile"]'(
-        node,
-      ) {
-        context.report({ messageId: "nested", node });
-      },
-    };
-  },
-});
-
 const awaitAsyncExpect = defineRule({
   meta: {
     messages: {
@@ -353,6 +334,5 @@ export default definePlugin({
     "layer-boundaries": layerBoundaries,
     "no-barrel-file": noBarrelFile,
     "no-comments": noComments,
-    "schema-compile-module-scope": schemaCompileModuleScope,
   },
 });

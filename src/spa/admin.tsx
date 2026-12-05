@@ -1,5 +1,4 @@
 import { createSignal, For, onSettled, Show } from "solid-js";
-import type { Static } from "typebox";
 import {
   adminSourcesResponse,
   removedIdResponse,
@@ -29,9 +28,9 @@ function Timestamp(props: { iso: string | null }) {
   );
 }
 
-type AdminSource = Static<typeof adminSourcesResponse>[number];
-type SourceSort = Static<typeof sourceSortSchema>;
-type SortOrder = NonNullable<Static<typeof adminQuery>["order"]>;
+type AdminSource = (typeof adminSourcesResponse.infer)[number];
+type SourceSort = typeof sourceSortSchema.infer;
+type SortOrder = NonNullable<(typeof adminQuery.infer)["order"]>;
 
 const ADMIN_COLUMNS: { label: string; sort: SourceSort }[] = [
   { label: "URL", sort: "url" },
@@ -168,7 +167,7 @@ export function Admin() {
             onChange={(event) => sortByChoice(event.currentTarget.value)}
           >
             <For each={ADMIN_COLUMNS}>
-              {(column) => (
+              {(column: (typeof ADMIN_COLUMNS)[number]) => (
                 <>
                   <option value={`${column.sort}:asc`}>
                     {column.label}, ascending
@@ -191,7 +190,7 @@ export function Admin() {
             <thead>
               <tr>
                 <For each={ADMIN_COLUMNS}>
-                  {(column) => (
+                  {(column: (typeof ADMIN_COLUMNS)[number]) => (
                     <th
                       scope="col"
                       aria-sort={

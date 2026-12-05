@@ -1,24 +1,17 @@
 import type { Buffer } from "node:buffer";
 import type { ParsedMail } from "mailparser";
-import { Type } from "typebox";
-import Schema from "typebox/schema";
-import { dateType } from "#shared/validation/typebox-policy.ts";
+import { type } from "arktype";
 import { newsletterArticlePath } from "#shared/util/safe-url.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import type { ArticleImporter } from "#features/feeds/article-import.ts";
 import type { FeedArticle } from "#features/feeds/feed-mapper.ts";
 
-const parsedMailCheck = Schema.Compile(
-  Type.Object(
-    {
-      date: Type.Optional(Type.Union([dateType, Type.Undefined()])),
-      html: Type.Union([Type.String(), Type.Literal(false)]),
-      subject: Type.Optional(Type.Union([Type.String(), Type.Undefined()])),
-      textAsHtml: Type.Optional(Type.Union([Type.String(), Type.Undefined()])),
-    },
-    { additionalProperties: true },
-  ),
-);
+const parsedMail = type({
+  "date?": "Date | undefined",
+  html: "string | false",
+  "subject?": "string | undefined",
+  "textAsHtml?": "string | undefined",
+});
 
 export type TrustedMailEnvelope = {
   from: string;
@@ -69,7 +62,7 @@ export class EmailHandler {
     envelope: TrustedMailEnvelope,
   ): Promise<void> {
     const email = await this.parse(raw);
-    if (!parsedMailCheck.Check(email)) {
+    if (!parsedMail.allows(email)) {
       throw new Error("Mail parser returned an invalid message projection");
     }
     const source = await this.sourcesDataService.findMailRecipient(envelope.to);

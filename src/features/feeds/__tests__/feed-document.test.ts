@@ -1,6 +1,5 @@
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import Schema from "typebox/schema";
 import {
   mapFeedItemToArticle,
   mapFeedToPreview,
@@ -38,18 +37,20 @@ describe("external feed parser projection", () => {
   });
 
   test("rejects malformed consumed fields without modeling unrelated parser data", () => {
-    const check = Schema.Compile(parsedFeedSchema);
-    expect(check.Check({ ...feed, extra: true })).toBe(true);
+    expect(parsedFeedSchema.allows({ ...feed, extra: true })).toBe(true);
     expect(
-      check.Check({ ...feed, items: [{ ...item, authors: "Author" }] }),
+      parsedFeedSchema.allows({
+        ...feed,
+        items: [{ ...item, authors: "Author" }],
+      }),
     ).toBe(false);
     expect(
-      check.Check({
+      parsedFeedSchema.allows({
         ...feed,
         items: [{ ...item, published: "2026-07-22T10:00:00.000Z" }],
       }),
     ).toBe(false);
-    expect(check.Check({ ...feed, items: [{}] })).toBe(false);
+    expect(parsedFeedSchema.allows({ ...feed, items: [{}] })).toBe(false);
   });
 });
 

@@ -1,4 +1,4 @@
-import type { StaticEncode, TSchema } from "typebox";
+import type { type } from "arktype";
 import { errorResponse } from "#shared/contracts/responses.ts";
 
 type Serialisable<T> = T extends string
@@ -13,9 +13,9 @@ type Serialisable<T> = T extends string
         }
       : T;
 
-export function json<Schema extends TSchema>(
+export function json<Schema extends type.Any>(
   _schema: Schema,
-  value: Serialisable<StaticEncode<Schema>>,
+  value: Serialisable<Schema["inferIn"]>,
   status = 200,
   headers?: HeadersInit,
 ) {

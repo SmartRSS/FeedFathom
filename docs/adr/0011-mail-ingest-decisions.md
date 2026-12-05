@@ -38,7 +38,7 @@ An email is bytes, and an 8-bit body in a legacy charset sent as UTF-8 text has 
 
 **Where:** `src/features/mail-ingest/email-worker.ts`, `mailEnvelope()`; `src/shared/contracts/mail-relay.ts`, `MailRelayRequest`; `src/features/mail-ingest/routes/mail.ts`
 
-The Worker is bundled for Cloudflare, and typebox for three string checks and one integer put 372 KB of runtime type registry, 98.7% of the bundle, on the cold-start path. The checks are hand-written and the wire contract is plain types; the server's `incomingMailRequest` schema is checked against `MailRelayRequest` where the route reads it. Moving either side to schemas brings the registry back.
+The Worker is bundled for Cloudflare, and a schema library for three string checks and one integer put 372 KB of runtime type registry, 98.7% of the bundle, on the cold-start path (measured with the project's previous schema library). The checks are hand-written and the wire contract is plain types; the server's `incomingMailRequest` schema is checked against `MailRelayRequest` where the route reads it. Moving either side to schemas brings the registry back.
 
 ### The relay endpoint is plaintext only on loopback
 
@@ -62,7 +62,7 @@ The guid is the dedupe key. A relay that delivers one message twice, re-encoded,
 
 ### Newsletter recipients are matched in lowercase; feed URLs keep their case
 
-**Where:** `src/shared/contracts/requests.ts`, `normalizedMailRecipient`; `src/shared/validation/typebox-policy.ts`, `normalizedSubscriptionTarget`
+**Where:** `src/shared/contracts/requests.ts`, `normalizedMailRecipient`; `src/shared/validation/arktype-policy.ts`, `normalizedSubscriptionTarget`
 
 The recipient is matched exactly against `sources.url`, and minted addresses are lowercase, so the inbound recipient and an email-address subscription target are both lowercased; otherwise a sender echoing the address capitalised would be reported unknown. A feed URL keeps its case because its path is case-sensitive.
 

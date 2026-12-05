@@ -91,7 +91,6 @@
       { "allow": ["src/platform/db/schema.ts"] }
     ],
     "feedfathom/no-comments": ["error", { "budget": {} }],
-    "feedfathom/schema-compile-module-scope": "error",
     "oxc/no-const-enum": "error",
     "prefer-arrow-callback": "error",
     "prefer-const": "error",
@@ -201,10 +200,6 @@
     {
       "files": ["**/*.config.ts", "src/features/mail-ingest/email-worker.ts"],
       "rules": { "import/no-default-export": "off" }
-    },
-    {
-      "files": ["**/__tests__/**", "tests/**"],
-      "rules": { "feedfathom/schema-compile-module-scope": "off" }
     },
     {
       "files": ["**/__tests__/**", "tests/**"],

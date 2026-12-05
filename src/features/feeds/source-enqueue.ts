@@ -1,4 +1,4 @@
-import { type Static, Type } from "typebox";
+import { type } from "arktype";
 import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import {
   finishedJobRetention,
@@ -6,21 +6,17 @@ import {
   JobName,
 } from "#features/feeds/queued-job.ts";
 
-export const parseSourceJobData = Type.Object({
-  id: Type.Integer({ minimum: 1 }),
-  skipCache: Type.Optional(Type.Boolean()),
-  trigger: Type.Optional(
-    Type.Union([Type.Literal("manual"), Type.Literal("websub-push")]),
-  ),
+export const parseSourceJobData = type({
+  id: "number.integer >= 1",
+  "skipCache?": "boolean",
+  "trigger?": "'manual' | 'websub-push'",
 });
-export type ParseRequest = Static<typeof parseSourceJobData>;
+export type ParseRequest = typeof parseSourceJobData.infer;
 
 export const parseSourceJobId = (sourceId: number) =>
   `${JobName.ParseSource}-${sourceId}`;
 
-export const discoverWebSubJobData = Type.Object({
-  id: Type.Integer({ minimum: 1 }),
-});
+export const discoverWebSubJobData = type({ id: "number.integer >= 1" });
 
 export const discoverWebSubJobId = (sourceId: number) =>
   `${JobName.DiscoverWebSub}-${sourceId}`;

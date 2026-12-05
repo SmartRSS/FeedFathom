@@ -1,6 +1,5 @@
 import type { Job, QueueEvents } from "bullmq";
-import { type Static, Type } from "typebox";
-import Schema from "typebox/schema";
+import { type } from "arktype";
 import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import {
   HttpDeadlineError,
@@ -18,15 +17,11 @@ export const workerRequestJobOptions = {
   removeOnFail: { age: 60 },
 } as const;
 
-const exact = { additionalProperties: false } as const;
-const workerReply = Type.Union([
-  Type.Object({ value: Type.Unknown() }, exact),
-  Type.Object({ deferredUntil: Type.Number() }, exact),
-  Type.Object({ deadlineMs: Type.Number() }, exact),
-  Type.Object({ failed: Type.Literal(true) }, exact),
-]);
-const workerReplyCheck = Schema.Compile(workerReply);
-export type WorkerReply = Static<typeof workerReply>;
+const workerReply = type({ "+": "reject", value: "unknown" })
+  .or({ "+": "reject", deferredUntil: "number" })
+  .or({ "+": "reject", deadlineMs: "number" })
+  .or({ "+": "reject", failed: "true" });
+export type WorkerReply = typeof workerReply.infer;
 
 export type WorkerRequestHandler = (
   data: unknown,
@@ -47,16 +42,16 @@ export type WorkerRequestCancels = {
 };
 
 export function checked<T>(
-  validator: { Check(value: unknown): value is T },
+  schema: { allows(value: unknown): value is T },
   value: unknown,
   what: string,
 ): T {
-  if (!validator.Check(value)) throw new Error(`Invalid ${what}`);
+  if (!schema.allows(value)) throw new Error(`Invalid ${what}`);
   return value;
 }
 
 function unwrap(name: string, reply: unknown): unknown {
-  const checkedReply = checked(workerReplyCheck, reply, `${name} reply`);
+  const checkedReply = checked(workerReply, reply, `${name} reply`);
   if ("value" in checkedReply) return checkedReply.value;
   if ("deferredUntil" in checkedReply)
     throw new HttpDeferredError(checkedReply.deferredUntil);

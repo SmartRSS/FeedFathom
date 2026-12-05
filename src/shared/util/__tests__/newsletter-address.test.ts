@@ -1,5 +1,4 @@
 import { describe, expect, test } from "bun:test";
-import { Value } from "typebox/value";
 import { subscribeRequest } from "#shared/contracts/requests.ts";
 import {
   isMintedNewsletterAddress,
@@ -11,7 +10,7 @@ describe("newsletterAddress", () => {
   test("mints an address the subscribe contract accepts", () => {
     const address = newsletterAddress("example.com");
     expect(
-      Value.Check(subscribeRequest, {
+      subscribeRequest.allows({
         sourceFolder: null,
         sourceName: "Newsletter",
         sourceUrl: address,

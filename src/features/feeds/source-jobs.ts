@@ -1,7 +1,6 @@
 import type { HttpClient } from "#platform/http/http-client.ts";
 import type { SourceEnqueuer } from "#features/feeds/source-enqueue.ts";
-import { Type } from "typebox";
-import Schema from "typebox/schema";
+import { type } from "arktype";
 import { checked } from "#platform/worker-requests.ts";
 import type { WorkerJobHandler, WorkerJobs } from "#platform/worker-jobs.ts";
 import { pollFloorMs } from "#features/feeds/source-schedule-policy.ts";
@@ -14,24 +13,17 @@ enum SourceJobName {
 
 const pushedBodyFreshMs = pollFloorMs;
 
-const exact = { additionalProperties: false } as const;
-const sourceId = Type.Integer({ minimum: 1 });
+const sourceId = type("number.integer >= 1");
 
-const refreshJobCheck = Schema.Compile(
-  Type.Object({ ids: Type.Array(sourceId) }, exact),
-);
-const discoveryJobCheck = Schema.Compile(Type.Object({ id: sourceId }, exact));
-const pushJobCheck = Schema.Compile(
-  Type.Object(
-    {
-      body: Type.String(),
-      headers: Type.Array(Type.Tuple([Type.String(), Type.String()])),
-      id: sourceId,
-      url: Type.String(),
-    },
-    exact,
-  ),
-);
+const refreshJob = type({ "+": "reject", ids: sourceId.array() });
+const discoveryJob = type({ "+": "reject", id: sourceId });
+const pushJob = type({
+  "+": "reject",
+  body: "string",
+  headers: type(["string", "string"]).array(),
+  id: sourceId,
+  url: "string",
+});
 
 export class SourceJobs {
   constructor(private readonly workerJobs: Pick<WorkerJobs, "add">) {}
@@ -72,18 +64,18 @@ export function createSourceJobHandlers({
   sourceEnqueuer,
 }: SourceJobHandlerServices): [string, WorkerJobHandler][] {
   const refresh = async (data: unknown) => {
-    const { ids } = checked(refreshJobCheck, data, "refresh job");
+    const { ids } = checked(refreshJob, data, "refresh job");
     await Promise.all(ids.map((id) => sourceEnqueuer.enqueueSource({ id })));
   };
 
   const requestWebSubDiscovery = async (data: unknown) => {
-    const { id } = checked(discoveryJobCheck, data, "discovery job");
+    const { id } = checked(discoveryJob, data, "discovery job");
     await sourceEnqueuer.enqueueWebSubDiscovery(id);
   };
 
   const push = async (data: unknown) => {
     const { body, headers, id, url } = checked(
-      pushJobCheck,
+      pushJob,
       data,
       "WebSub push job",
     );

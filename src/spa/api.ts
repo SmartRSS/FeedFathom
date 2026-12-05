@@ -1,66 +1,14 @@
-import type { Static, StaticDecode, StaticEncode, TSchema } from "typebox";
-import { Value } from "typebox/value";
+import { type, type ArkError } from "arktype";
+import { ApiError, invalidResponse } from "./api-errors.ts";
 import { errorResponse, sessionResponse } from "#shared/contracts/responses.ts";
 import { accountHeader } from "#shared/contracts/headers.ts";
 
-export class ApiError extends Error {
-  constructor(
-    message: string,
-    public readonly status: number,
-    public readonly detail?: string,
-  ) {
-    super(message);
-    this.name = "ApiError";
-  }
-}
-
-export const isUnauthorizedError = (cause: unknown): cause is ApiError =>
-  cause instanceof ApiError && cause.status === 401;
-
-class InvalidResponseError extends Error {
-  constructor(
-    message: string,
-    readonly status: number | undefined,
-  ) {
-    super(message);
-  }
-}
-
-const ownFailure = (cause: unknown) =>
-  cause instanceof InvalidResponseError ||
-  (cause instanceof ApiError && cause.status >= 500 && cause.status !== 504);
-
-export const messageOf = (cause: unknown, fallback: string) => {
-  if (ownFailure(cause))
-    return "The FeedFathom server ran into a problem. Try again in a moment.";
-  return cause instanceof Error ? cause.message : fallback;
-};
-
-export function failureDetails(cause: unknown): {
-  reason: string;
-  status: number | undefined;
-} {
-  const status =
-    cause instanceof ApiError || cause instanceof InvalidResponseError
-      ? cause.status
-      : undefined;
-  if (!(cause instanceof Error)) return { reason: String(cause), status };
-  if (cause instanceof ApiError && cause.detail)
-    return { reason: cause.detail, status };
-  if (!status && cause.cause instanceof Error)
-    return { reason: String(cause.cause), status };
-  return { reason: cause.message, status };
-}
-
-const invalidResponse = (
-  path: string,
-  message: string,
-  status?: number,
-): Error =>
-  new InvalidResponseError(
-    `Invalid response from /api${path}${status === undefined ? "" : ` (${status})`}: ${message}`,
-    status,
-  );
+export {
+  ApiError,
+  failureDetails,
+  isUnauthorizedError,
+  messageOf,
+} from "./api-errors.ts";
 
 const isCancellation = (
   cause: unknown,
@@ -120,18 +68,18 @@ function raceGet(url: string, init: RequestInit): Promise<Response> {
   });
 }
 
-type ApiInit<R extends TSchema> = Omit<RequestInit, "body"> & {
+type ApiInit<R extends type.Any> = Omit<RequestInit, "body"> & {
   onResponse?: (response: Response) => void;
   raceWhenStalled?: false;
 } & (
     | { body?: BodyInit; json?: never; request?: never }
-    | { json: StaticEncode<R>; request: R }
+    | { json: R["inferIn"]; request: R }
   );
 
 const sessionPath = "/session";
 let signedInAccount: string | undefined;
 
-function requestInit<R extends TSchema>(
+function requestInit<R extends type.Any>(
   path: string,
   init: ApiInit<R>,
 ): RequestInit {
@@ -151,33 +99,11 @@ function requestInit<R extends TSchema>(
   return { ...rest, body: JSON.stringify(json), headers };
 }
 
-const codecPresence = new WeakMap<TSchema, boolean>();
-
-function containsCodec(node: unknown, seen: Set<object>): boolean {
-  if (typeof node !== "object" || node === null || seen.has(node)) return false;
-  seen.add(node);
-  if ("~codec" in node) return true;
-  if (Array.isArray(node))
-    return node.some((item) => containsCodec(item, seen));
-  for (const value of Object.values(node)) {
-    if (containsCodec(value, seen)) return true;
-  }
-  return false;
-}
-
-function schemaHasCodec(schema: TSchema): boolean {
-  const cached = codecPresence.get(schema);
-  if (cached !== undefined) return cached;
-  const result = containsCodec(schema, new Set());
-  codecPresence.set(schema, result);
-  return result;
-}
-
-export async function api<T extends TSchema, R extends TSchema = never>(
+export async function api<T extends type.Any, R extends type.Any = never>(
   path: string,
   schema: T,
   init: ApiInit<R> = {},
-): Promise<StaticDecode<T>> {
+): Promise<T["infer"]> {
   const sent = requestInit(path, init);
   let response: Response;
   try {
@@ -192,40 +118,33 @@ export async function api<T extends TSchema, R extends TSchema = never>(
   const payload = await responseJson(path, response, init.signal);
 
   if (!response.ok) {
-    if (Value.Check(errorResponse, payload))
+    const failure = errorResponse(payload);
+    if (!(failure instanceof type.errors))
       throw new ApiError(
-        payload.error ||
+        failure.error ||
           response.statusText ||
           `Request failed (${response.status})`,
         response.status,
-        payload.detail,
+        failure.detail,
       );
     throw invalidResponse(path, "malformed error payload", response.status);
   }
 
-  Value.Clean(schema, payload);
-  if (!Value.Check(schema, payload)) {
-    const issue = Value.Errors(schema, payload)[0];
+  const validate: (data: unknown) => T["infer"] | type.errors = schema;
+  const out = validate(payload);
+  if (out instanceof type.errors) {
+    const issue: ArkError | undefined = out.issues[0];
     throw invalidResponse(
       path,
-      issue
-        ? `${issue.instancePath || "/"} ${issue.message}`
-        : "schema mismatch",
+      issue ? `/${issue.path.join("/")} ${issue.message}` : "schema mismatch",
       response.status,
     );
   }
-  if (schemaHasCodec(schema)) {
-    const decoded = Value.Decode(schema, payload);
-    init.onResponse?.(response);
-    return decoded;
-  }
   init.onResponse?.(response);
-  return payload;
+  return out;
 }
 
-export async function requestSession(): Promise<
-  Static<typeof sessionResponse>
-> {
+export async function requestSession(): Promise<typeof sessionResponse.infer> {
   const session = await api(sessionPath, sessionResponse);
   signedInAccount = session.user ? String(session.user.id) : undefined;
   return session;

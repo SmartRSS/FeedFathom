@@ -1,5 +1,4 @@
 import { and, eq, gte, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import type { Static } from "typebox";
 import type { articlesRequest } from "#shared/contracts/requests.ts";
 import { articles } from "#platform/db/schemas/articles.ts";
 import { userArticles } from "#platform/db/schemas/user-articles.ts";
@@ -38,7 +37,7 @@ export const readCondition = sql`(
   )`;
 
 export type ArticleFilter = NonNullable<
-  Static<typeof articlesRequest>["filter"]
+  (typeof articlesRequest.infer)["filter"]
 >;
 
 export const articleFilterCondition = (filter: ArticleFilter): SQL => {

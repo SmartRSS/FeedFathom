@@ -119,4 +119,4 @@ The project's type library is the DOM's, which has no service worker scope, so t
 
 **Where:** `src/spa/sw.ts`, `uncheckedJson()`
 
-The worker reads back only JSON its own origin produced: server answers, the page's requests and its own cache entries. Validating them against the typebox contracts would pull typebox's runtime into the worker and grow the bundle about ninefold, so the worker trusts the contract types unchecked.
+The worker reads back only JSON its own origin produced: server answers, the page's requests and its own cache entries. Validating them against the arktype contracts would pull the validators and `arktype/runtime` into the worker, so the worker trusts the contract types unchecked.

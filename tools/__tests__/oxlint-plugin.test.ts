@@ -20,7 +20,6 @@ const config = {
       { allow: ["src/platform/db/schema.ts"] },
     ],
     "feedfathom/no-comments": ["error", { budget: { "budgeted.ts": 1 } }],
-    "feedfathom/schema-compile-module-scope": "error",
   },
 } as const;
 
@@ -106,27 +105,6 @@ test("await-async-expect allows an awaited or returned assertion", async () => {
     await lint("i.ts", "const t = () => expect(load()).resolves.toBe(1);"),
   ).toEqual([]);
   expect(await lint("j.ts", "expect(value).toBe(1);")).toEqual([]);
-}, 20_000);
-
-test("schema-compile-module-scope flags compiles inside functions", async () => {
-  expect(
-    await lint("a.ts", "function f() { return Schema.Compile(s); }"),
-  ).toHaveLength(1);
-  expect(await lint("b.ts", "const f = () => Schema.Compile(s);")).toHaveLength(
-    1,
-  );
-}, 20_000);
-
-test("schema-compile-module-scope allows module scope", async () => {
-  expect(await lint("c.ts", "const check = Schema.Compile(schema);")).toEqual(
-    [],
-  );
-  expect(
-    await lint("d.ts", "function f() {}\nconst check = Schema.Compile(s);"),
-  ).toEqual([]);
-  expect(
-    await lint("e.ts", "function f() { return Other.Compile(s); }"),
-  ).toEqual([]);
 }, 20_000);
 
 test("no-barrel-file flags re-export-only modules", async () => {

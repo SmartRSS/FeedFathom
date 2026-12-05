@@ -1,3 +1,4 @@
+import { precompile } from "@ark/aot/unplugin";
 import solid from "@solidjs/vite-plugin";
 import { defineConfig } from "vite";
 import { treePreloadPaths } from "./routes.ts";
@@ -9,6 +10,7 @@ export default defineConfig(({ mode }) => ({
   root: "src/spa",
   cacheDir: "../../.cache/vite",
   plugins: [
+    ...(process.env["ARK_PRECOMPILE"] === "0" ? [] : [precompile.vite()]),
     solid({ dev: mode === "development" }),
     {
       name: "tree-preload-paths",

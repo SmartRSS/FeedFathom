@@ -1,5 +1,4 @@
-import { Type } from "typebox";
-import Schema from "typebox/schema";
+import { type } from "arktype";
 import {
   checked,
   type WorkerRequestHandler,
@@ -15,20 +14,16 @@ enum MailRequestName {
   Ingest = "INGEST_MAIL",
 }
 
-const exact = { additionalProperties: false } as const;
-
-const ingestRequestCheck = Schema.Compile(
-  Type.Object(
-    { from: Type.String(), raw: Type.String(), to: Type.String() },
-    exact,
-  ),
-);
-const ingestReplyCheck = Schema.Compile(
-  Type.Union([
-    Type.Object({ stored: Type.Literal(true) }, exact),
-    Type.Object({ rejected: Type.String() }, exact),
-  ]),
-);
+const ingestRequest = type({
+  "+": "reject",
+  from: "string",
+  raw: "string",
+  to: "string",
+});
+const ingestReply = type({ "+": "reject", stored: "true" }, "|", {
+  "+": "reject",
+  rejected: "string",
+});
 
 export class MailRequests {
   constructor(
@@ -37,7 +32,7 @@ export class MailRequests {
 
   async ingest(base64Raw: string, envelope: TrustedMailEnvelope) {
     const reply = checked(
-      ingestReplyCheck,
+      ingestReply,
       await this.workerRequests.request(MailRequestName.Ingest, {
         from: envelope.from,
         raw: base64Raw,
@@ -53,11 +48,12 @@ export function createMailRequestHandlers(
   emailHandler: Pick<EmailHandler, "processEmail">,
 ): [string, WorkerRequestHandler][] {
   const ingest = async (data: unknown) => {
-    const { from, raw, to } = checked(
-      ingestRequestCheck,
+    const request: typeof ingestRequest.infer = checked(
+      ingestRequest,
       data,
       "mail ingest request",
     );
+    const { from, raw, to } = request;
     try {
       await emailHandler.processEmail(Buffer.from(raw, "base64"), {
         from,

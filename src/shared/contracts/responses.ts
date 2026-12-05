@@ -1,255 +1,189 @@
-import { Type, type Static } from "typebox";
-import { jsonDatePolicy } from "#shared/validation/typebox-policy.ts";
+import { scope, type } from "arktype";
+import { jsonDate } from "#shared/validation/arktype-policy.ts";
 
-const exact = { additionalProperties: false } as const;
-const id = Type.Integer({ minimum: 1 });
-const jsonDate = jsonDatePolicy;
+const id = type("number.integer >= 1");
 
-export const successResponse = Type.Object(
-  { success: Type.Literal(true) },
-  exact,
-);
+export const successResponse = type({ "+": "delete", success: "true" });
 
-export const errorResponse = Type.Object(
-  { detail: Type.Optional(Type.String()), error: Type.String() },
-  exact,
-);
+export const errorResponse = type({
+  "+": "reject",
+  "detail?": "string",
+  error: "string",
+});
 
-const sessionUser = Type.Object(
-  {
-    email: Type.String(),
-    id,
-    isAdmin: Type.Boolean(),
-    name: Type.String(),
-    status: Type.Union([Type.Literal("active"), Type.Literal("inactive")]),
+const sessionUser = type({
+  "+": "delete",
+  email: "string",
+  id,
+  isAdmin: "boolean",
+  name: "string",
+  status: "'active' | 'inactive'",
+});
+export const sessionResponse = type({
+  "+": "delete",
+  "mailDomain?": "string",
+  user: sessionUser.or("null"),
+});
+
+const sessionEntry = type({
+  "+": "delete",
+  createdAt: jsonDate,
+  current: "boolean",
+  expiresAt: jsonDate,
+  id,
+  lastUsedAt: jsonDate,
+  userAgent: "string | null",
+});
+export const sessionsResponse = type({
+  "+": "delete",
+  sessions: sessionEntry.array(),
+});
+
+export const registrationResponse = type({
+  "+": "delete",
+  passwordResetEnabled: "boolean",
+  registrationStatus: "'FIRST_USER' | 'ENABLED' | 'DISABLED'",
+  turnstileSiteKey: "string | null",
+});
+
+const tree = scope({
+  failing: {
+    "+": "delete",
+    lastSuccess: "jsonDate | null",
+    reason: "string",
   },
-  exact,
-);
-export const sessionResponse = Type.Object(
-  {
-    mailDomain: Type.Optional(Type.String()),
-    user: Type.Union([sessionUser, Type.Null()]),
+  folder: {
+    "+": "delete",
+    children: "treeNode[]",
+    name: "string",
+    type: "'folder'",
+    uid: "string",
   },
-  exact,
-);
-
-const sessionEntry = Type.Object(
-  {
-    createdAt: jsonDate,
-    current: Type.Boolean(),
-    expiresAt: jsonDate,
-    id,
-    lastUsedAt: jsonDate,
-    userAgent: Type.Union([Type.String(), Type.Null()]),
+  jsonDate,
+  response: { "+": "delete", tree: "treeNode[]" },
+  source: {
+    "+": "delete",
+    "failing?": "failing | null",
+    favicon: "string | null",
+    homeUrl: "string",
+    kind: "'email' | 'feed' | 'websub'",
+    name: "string",
+    "pausedUntil?": "jsonDate | null",
+    type: "'source'",
+    uid: "string",
+    unreadCount: "number",
+    xmlUrl: "string",
   },
-  exact,
-);
-export const sessionsResponse = Type.Object(
-  { sessions: Type.Array(sessionEntry) },
-  exact,
-);
+  treeNode: "folder | source",
+}).export();
+export const treeResponse = tree.response;
 
-export const registrationResponse = Type.Object(
-  {
-    passwordResetEnabled: Type.Boolean(),
-    registrationStatus: Type.Union([
-      Type.Literal("FIRST_USER"),
-      Type.Literal("ENABLED"),
-      Type.Literal("DISABLED"),
-    ]),
-    turnstileSiteKey: Type.Union([Type.String(), Type.Null()]),
-  },
-  exact,
-);
+const articleSummaryResponse = type({
+  "+": "delete",
+  author: "string",
+  id,
+  publishedAt: jsonDate,
+  read: "boolean",
+  "revision?": "string | null",
+  sourceId: id,
+  title: "string",
+  url: "string",
+});
+export const articlesResponse = articleSummaryResponse.array();
 
-const treeNodeResponse = Type.Cyclic(
-  {
-    treeNode: Type.Union([
-      Type.Object(
-        {
-          children: Type.Array(Type.Ref("treeNode")),
-          name: Type.String(),
-          type: Type.Literal("folder"),
-          uid: Type.String(),
-        },
-        exact,
-      ),
-      Type.Object(
-        {
-          failing: Type.Optional(
-            Type.Union([
-              Type.Object(
-                {
-                  lastSuccess: Type.Union([jsonDate, Type.Null()]),
-                  reason: Type.String(),
-                },
-                exact,
-              ),
-              Type.Null(),
-            ]),
-          ),
-          favicon: Type.Union([Type.String(), Type.Null()]),
-          homeUrl: Type.String(),
-          kind: Type.Union([
-            Type.Literal("email"),
-            Type.Literal("feed"),
-            Type.Literal("websub"),
-          ]),
-          name: Type.String(),
-          pausedUntil: Type.Optional(Type.Union([jsonDate, Type.Null()])),
-          type: Type.Literal("source"),
-          uid: Type.String(),
-          unreadCount: Type.Number(),
-          xmlUrl: Type.String(),
-        },
-        exact,
-      ),
-    ]),
-  },
-  "treeNode",
-);
-export const treeResponse = Type.Object(
-  { tree: Type.Array(treeNodeResponse) },
-  exact,
-);
+export const enclosureSchema = type({
+  "+": "delete",
+  medium: "'audio' | 'image' | 'other' | 'video'",
+  mimeType: "string | null",
+  thumbnail: "string | null",
+  title: "string | null",
+  url: "string",
+});
+export type Enclosure = typeof enclosureSchema.infer;
 
-const articleSummaryResponse = Type.Object(
-  {
-    author: Type.String(),
-    id,
-    publishedAt: jsonDate,
-    read: Type.Boolean(),
-    revision: Type.Optional(Type.Union([Type.String(), Type.Null()])),
-    sourceId: id,
-    title: Type.String(),
-    url: Type.String(),
-  },
-  exact,
-);
-export const articlesResponse = Type.Array(articleSummaryResponse);
+export const articleResponse = type({
+  "+": "delete",
+  author: "string",
+  content: "string",
+  "enclosures?": enclosureSchema.array(),
+  guid: "string",
+  id,
+  lastSeenInFeedAt: jsonDate,
+  publishedAt: jsonDate,
+  sourceId: id,
+  title: "string",
+  updatedAt: jsonDate.or("null"),
+  url: "string",
+});
 
-export const enclosureSchema = Type.Object(
-  {
-    medium: Type.Union([
-      Type.Literal("audio"),
-      Type.Literal("image"),
-      Type.Literal("other"),
-      Type.Literal("video"),
-    ]),
-    mimeType: Type.Union([Type.String(), Type.Null()]),
-    thumbnail: Type.Union([Type.String(), Type.Null()]),
-    title: Type.Union([Type.String(), Type.Null()]),
-    url: Type.String(),
-  },
-  exact,
-);
-export type Enclosure = Static<typeof enclosureSchema>;
+export const folderResponse = type({
+  "+": "delete",
+  createdAt: jsonDate,
+  id,
+  name: "string",
+  updatedAt: jsonDate,
+  userId: id,
+});
+export const foldersResponse = folderResponse.array();
 
-export const articleResponse = Type.Object(
-  {
-    author: Type.String(),
-    content: Type.String(),
-    enclosures: Type.Optional(Type.Array(enclosureSchema)),
-    guid: Type.String(),
-    id,
-    lastSeenInFeedAt: jsonDate,
-    publishedAt: jsonDate,
-    sourceId: id,
-    title: Type.String(),
-    updatedAt: Type.Union([jsonDate, Type.Null()]),
-    url: Type.String(),
-  },
-  exact,
-);
+export const foundFeedsResponse = type({
+  "+": "delete",
+  title: "string",
+  url: "string",
+  websub: "boolean",
+}).array();
 
-export const folderResponse = Type.Object(
-  {
-    createdAt: jsonDate,
-    id,
-    name: Type.String(),
-    updatedAt: jsonDate,
-    userId: id,
-  },
-  exact,
-);
-export const foldersResponse = Type.Array(folderResponse);
+const previewArticleResponse = type({
+  "+": "delete",
+  author: "string",
+  content: "string",
+  "enclosures?": enclosureSchema.array(),
+  publishedAt: jsonDate,
+  title: "string",
+  url: "string",
+});
+export const previewResponse = type({
+  "+": "delete",
+  articles: previewArticleResponse.array(),
+  "description?": "string",
+  feedUrl: "string",
+  "link?": "string",
+  title: "string",
+  "truncated?": "boolean",
+});
 
-export const foundFeedsResponse = Type.Array(
-  Type.Object(
-    { title: Type.String(), url: Type.String(), websub: Type.Boolean() },
-    exact,
-  ),
-);
-
-const previewArticleResponse = Type.Object(
-  {
-    author: Type.String(),
-    content: Type.String(),
-    enclosures: Type.Optional(Type.Array(enclosureSchema)),
-    publishedAt: jsonDate,
-    title: Type.String(),
-    url: Type.String(),
-  },
-  exact,
-);
-export const previewResponse = Type.Object(
-  {
-    articles: Type.Array(previewArticleResponse),
-    description: Type.Optional(Type.String()),
-    feedUrl: Type.String(),
-    link: Type.Optional(Type.String()),
-    title: Type.String(),
-    truncated: Type.Optional(Type.Boolean()),
-  },
-  exact,
-);
-
-export const subscriptionResponse = Type.Object({ sourceId: id }, exact);
-export const snoozedSourceResponse = Type.Object(
-  { pausedUntil: Type.Union([jsonDate, Type.Null()]), sourceId: id },
-  exact,
-);
-export const removedArticlesResponse = Type.Array(id);
+export const subscriptionResponse = type({ "+": "delete", sourceId: id });
+export const snoozedSourceResponse = type({
+  "+": "delete",
+  pausedUntil: jsonDate.or("null"),
+  sourceId: id,
+});
+export const removedArticlesResponse = id.array();
 export const removedIdResponse = id;
-export const updatedSourceResponse = Type.Object({ sourceId: id }, exact);
-export const updatedFolderResponse = Type.Object({ folderId: id }, exact);
+export const updatedSourceResponse = type({ "+": "delete", sourceId: id });
+export const updatedFolderResponse = type({ "+": "delete", folderId: id });
 
-export const adminSourcesResponse = Type.Array(
-  Type.Object(
-    {
-      createdAt: jsonDate,
-      homeUrl: Type.String(),
-      id,
-      lastAttempt: Type.Union([jsonDate, Type.Null()]),
-      lastFetchTrigger: Type.Union([
-        Type.Literal("email"),
-        Type.Literal("manual"),
-        Type.Literal("poll"),
-        Type.Literal("websub-push"),
-        Type.Null(),
-      ]),
-      lastSuccess: Type.Union([jsonDate, Type.Null()]),
-      recentFailureDetails: Type.String(),
-      recentFailures: Type.Integer({ minimum: 0 }),
-      subscriberCount: Type.Integer({ minimum: 0 }),
-      url: Type.String(),
-      websubStatus: Type.Union([
-        Type.Literal("none"),
-        Type.Literal("pending"),
-        Type.Literal("verified"),
-        Type.Literal("failed"),
-      ]),
-    },
-    exact,
-  ),
-);
+export const adminSourcesResponse = type({
+  "+": "delete",
+  createdAt: jsonDate,
+  homeUrl: "string",
+  id,
+  lastAttempt: jsonDate.or("null"),
+  lastFetchTrigger: "'email' | 'manual' | 'poll' | 'websub-push' | null",
+  lastSuccess: jsonDate.or("null"),
+  recentFailureDetails: "string",
+  recentFailures: "number.integer >= 0",
+  subscriberCount: "number.integer >= 0",
+  url: "string",
+  websubStatus: "'none' | 'pending' | 'verified' | 'failed'",
+}).array();
 
-export const redirectsResponse = Type.Record(Type.String(), Type.String());
+export const redirectsResponse = type("Record<string, string>");
 
-export type Article = Static<typeof articleResponse>;
-export type ArticleSummary = Static<typeof articleSummaryResponse>;
-export type Folder = Static<typeof folderResponse>;
-export type FoundFeed = Static<typeof foundFeedsResponse>[number];
-export type PreviewArticle = Static<typeof previewArticleResponse>;
-export type Registration = Static<typeof registrationResponse>;
-export type TreeNode = Static<typeof treeNodeResponse>;
+export type Article = typeof articleResponse.infer;
+export type ArticleSummary = typeof articleSummaryResponse.infer;
+export type Folder = typeof folderResponse.infer;
+export type FoundFeed = (typeof foundFeedsResponse.infer)[number];
+export type PreviewArticle = typeof previewArticleResponse.infer;
+export type Registration = typeof registrationResponse.infer;
+export type TreeNode = typeof tree.treeNode.infer;

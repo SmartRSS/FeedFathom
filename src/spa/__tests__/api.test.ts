@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, jest, test } from "bun:test";
-import { Type } from "typebox";
+import { type } from "arktype";
 import {
   folderResponse,
   sessionResponse,
@@ -15,10 +15,7 @@ import {
   requestSession,
 } from "../api.ts";
 
-const exactMessage = Type.Object(
-  { message: Type.String() },
-  { additionalProperties: false },
-);
+const exactMessage = type({ "+": "delete", message: "string" });
 const originalFetch = globalThis.fetch;
 
 afterEach(() => {
@@ -76,9 +73,7 @@ describe("schema-first SPA API", () => {
       init = nextInit;
       return Response.json("42");
     });
-    const numberString = Type.Codec(Type.String())
-      .Decode((value) => Number(value))
-      .Encode((value) => value.toString());
+    const numberString = type("string").pipe((value) => Number(value));
 
     const result = await api("/value", numberString, { method: "POST" });
 
@@ -124,10 +119,11 @@ describe("schema-first SPA API", () => {
     await expect(
       api(
         "/message",
-        Type.Object(
-          { items: Type.Array(exactMessage), message: Type.String() },
-          { additionalProperties: false },
-        ),
+        type({
+          "+": "delete",
+          items: exactMessage.array(),
+          message: "string",
+        }),
       ),
     ).resolves.toEqual({ items: [{ message: "ok" }], message: "ok" });
   });
@@ -141,7 +137,7 @@ describe("schema-first SPA API", () => {
     await api("/message", exactMessage, {
       json: { name: "News" },
       method: "POST",
-      request: Type.Object({ name: Type.String() }),
+      request: type({ name: "string" }),
     });
     expect(sent?.headers.get("Content-Type")).toBe("application/json");
     expect(await sent?.json()).toEqual({ name: "News" });
@@ -411,7 +407,7 @@ test("every request but the session's names the account the session answered wit
       });
     return Response.json({ success: true });
   });
-  const success = Type.Object({ success: Type.Boolean() });
+  const success = type({ success: "boolean" });
 
   await requestSession();
   await api("/articles", success, { method: "PATCH" });
