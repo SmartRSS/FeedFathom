@@ -12,8 +12,11 @@ on:
       - .claude/**
       - .cursor/**
       - .vscode/**
-  schedule:
-    - cron: "*/30 * * * *"
+  workflow_call:
+    inputs:
+      poll_only:
+        default: false
+        type: boolean
   workflow_dispatch:
 
 permissions:
@@ -29,6 +32,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
+      actions: write
       contents: write
     outputs:
       build_date: ${{ steps.content.outputs.build_date }}
@@ -37,6 +41,7 @@ jobs:
       GH_REPO: ${{ github.repository }}
       GH_TOKEN: ${{ github.token }}
       PAGES_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+      POLL_ONLY: ${{ inputs.poll_only }}
     steps:
       - name: Check for pending AMO approval
         id: pending
@@ -49,27 +54,30 @@ jobs:
             echo "has_pending=true" >> "$GITHUB_OUTPUT"
           else
             echo "has_pending=false" >> "$GITHUB_OUTPUT"
+            if [[ "$POLL_ONLY" == "true" ]]; then
+              gh workflow disable extension-poll.yml || true
+            fi
           fi
 
       - name: Checkout repository
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.sha }}
 
       - name: Start background lookups
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         run: |
           bin/ci-background.sh start release-version bash -c 'bin/release-version.sh > "$RUNNER_TEMP/release-version.txt"'
           bin/ci-background.sh start previous-hash bin/previous-extension-hash.sh "$RUNNER_TEMP/previous-hash.txt"
 
       - name: Set up Bun project
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         uses: ./.github/actions/bun-project
 
       - name: Resolve version and build date
         id: metadata
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         run: |
           bin/ci-background.sh wait release-version
           {
@@ -78,7 +86,7 @@ jobs:
           } >> "$GITHUB_OUTPUT"
 
       - name: Build extension variants
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         env:
           FIREFOX_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.json
           CHROMIUM_UPDATE_URL: ${{ env.PAGES_URL }}/assets/updates.xml
@@ -87,7 +95,7 @@ jobs:
 
       - name: Detect whether the extension changed or is pending AMO approval
         id: content
-        if: github.event_name != 'schedule' || steps.pending.outputs.has_pending == 'true'
+        if: inputs.poll_only != true || steps.pending.outputs.has_pending == 'true'
         env:
           FRESH_VERSION: ${{ steps.metadata.outputs.version }}
           FRESH_BUILD_DATE: ${{ steps.metadata.outputs.build_date }}
@@ -142,6 +150,7 @@ jobs:
             if [[ -n "$PENDING_ID" ]]; then
               gh api -X DELETE "repos/${GITHUB_REPOSITORY}/releases/${PENDING_ID}" >/dev/null || true
             fi
+            gh workflow disable extension-poll.yml || true
             {
               echo "action=skip"
               echo "build_date=$FRESH_BUILD_DATE"
@@ -184,7 +193,6 @@ jobs:
           ADDON_ID: ${{ steps.content.outputs.addon_id }}
           AMO_JWT_ISSUER: ${{ secrets.AMO_JWT_ISSUER }}
           AMO_JWT_SECRET: ${{ secrets.AMO_JWT_SECRET }}
-          EVENT_NAME: ${{ github.event_name }}
           VERSION_ID: ${{ steps.content.outputs.version_id }}
         run: |
           set -euo pipefail
@@ -198,7 +206,7 @@ jobs:
               --result-file "$RUNNER_TEMP/amo-result.json"
           else
             TIMEOUT_MS=360000
-            if [[ "$EVENT_NAME" == "schedule" ]]; then
+            if [[ "$POLL_ONLY" == "true" ]]; then
               TIMEOUT_MS=30000
             fi
             bin/ci-background.sh start amo-sign bun bin/amo-sign.ts poll \
@@ -262,7 +270,8 @@ jobs:
                 --target "$GITHUB_SHA" \
                 --notes "$META"
             fi
-            printf '::notice::AMO approval is still pending for extension %s (versionId %s). Will check again on the next schedule or manual run.\n' \
+            gh workflow enable extension-poll.yml || true
+            printf '::notice::AMO approval is still pending for extension %s (versionId %s). Enabled extension-poll.yml to check every 30 minutes.\n' \
               "$EXTENSION_VERSION" "$VERSION_ID"
             echo "published=false" >> "$GITHUB_OUTPUT"
             exit 0
@@ -301,6 +310,7 @@ jobs:
             "release-assets/feedfathom-chrome-${EXTENSION_VERSION}.crx" \
             release-assets/extension-content-hash.txt
 
+          gh workflow disable extension-poll.yml || true
           echo "published=true" >> "$GITHUB_OUTPUT"
 
       - name: Upload signed extension artifact

@@ -1,0 +1,19 @@
+name: Poll Pending Extension Approval
+
+on:
+  schedule:
+    - cron: "*/30 * * * *"
+
+permissions:
+  actions: write
+  contents: write
+  id-token: write
+  pages: write
+
+jobs:
+  poll:
+    name: Poll pending AMO approval
+    uses: ./.github/workflows/extension-release.yml
+    with:
+      poll_only: true
+    secrets: inherit
