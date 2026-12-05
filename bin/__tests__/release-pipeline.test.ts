@@ -16,6 +16,9 @@ async function readWorkflow(path: string): Promise<Workflow> {
 }
 
 const releaseWorkflow = await readWorkflow(".github/workflows/release.yml");
+const extensionReleaseWorkflow = await readWorkflow(
+  ".github/workflows/extension-release.yml",
+);
 const redeployWorkflow = await readWorkflow(".github/workflows/redeploy.yml");
 const deployWorkflow = await readWorkflow(
   ".github/workflows/deploy-production.yml",
@@ -146,23 +149,27 @@ test("a release deploys and promotes only after its smoke and its turn", () => {
   expect(needsOf(releaseWorkflow, "promote")).toEqual(["build_images"]);
 });
 
-test("build_extension starts in parallel with build_images and overlaps Firefox signing with Chromium packing", () => {
-  expect(needsOf(releaseWorkflow, "build_extension")).toEqual([]);
-  const names = (releaseWorkflow.jobs["build_extension"]?.steps ?? []).map(
-    (step) => step.name,
-  );
-  const startSign = names.indexOf("Start signing Firefox extension");
+test("extension signing runs in its own workflow and overlaps AMO signing with Chromium packing", () => {
+  expect(releaseWorkflow.jobs["build_extension"]).toBeUndefined();
+  expect(releaseWorkflow.jobs["pages"]).toBeUndefined();
+  expect(needsOf(releaseWorkflow, "create_release")).toContain("build_images");
+  expect(needsOf(releaseWorkflow, "create_release")).toContain("promote");
+
+  expect(needsOf(extensionReleaseWorkflow, "build_extension")).toEqual([]);
+  const names = (
+    extensionReleaseWorkflow.jobs["build_extension"]?.steps ?? []
+  ).map((step) => step.name);
+  const startSign = names.indexOf("Start Firefox AMO signing or polling");
   const packCrx = names.indexOf("Pack Chromium extension");
-  const waitSign = names.indexOf("Wait for and verify signed Firefox release");
+  const waitSign = names.indexOf(
+    "Wait for AMO and publish or save pending state",
+  );
   expect(startSign).toBeGreaterThan(-1);
   expect(packCrx).toBeGreaterThan(startSign);
   expect(waitSign).toBeGreaterThan(packCrx);
-  expect(needsOf(releaseWorkflow, "create_release")).toContain(
+  expect(needsOf(extensionReleaseWorkflow, "pages")).toEqual([
     "build_extension",
-  );
-  expect(needsOf(releaseWorkflow, "create_release")).toContain("promote");
-  expect(needsOf(releaseWorkflow, "pages")).toContain("build_extension");
-  expect(needsOf(releaseWorkflow, "pages")).toContain("build_images");
+  ]);
 });
 
 test("release-version.sh derives the version from the workflow run's run_started_at", async () => {
