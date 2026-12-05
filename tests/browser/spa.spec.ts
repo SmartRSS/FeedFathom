@@ -6,7 +6,6 @@ import {
   type Request,
   type Route,
 } from "@playwright/test";
-import { Value } from "typebox/value";
 import { articlesRequest } from "#shared/contracts/requests.ts";
 import { articlePageSize } from "#shared/contracts/limits.ts";
 import {
@@ -575,9 +574,7 @@ test("a late response to a cleared search leaves the list empty", async ({
   await installApiFixture(page);
   const { released: searchReleased, release: releaseSearch } = deferred();
   await page.route("**/api/articles", async (route) => {
-    const { query } = Value.Parse(
-      articlesRequest,
-      route.request().postDataJSON(),
+    const { query } = articlesRequest.in.assert(route.request().postDataJSON(),
     );
     if (!query) return route.fallback();
     await searchReleased;
@@ -605,7 +602,7 @@ test("fetches the next article page after a delete empties the list", async ({
   const cursors: (number | undefined)[] = [];
   await page.route("**/api/articles", async (route) => {
     if (route.request().method() !== "POST") return await route.fallback();
-    const body = Value.Parse(articlesRequest, route.request().postDataJSON());
+    const body = articlesRequest.in.assert(route.request().postDataJSON());
     cursors.push(body.cursor);
     const start = body.cursor === undefined ? 1 : articlePageSize + 1;
     const size = body.cursor === undefined ? articlePageSize : 3;
@@ -637,7 +634,7 @@ test("moving the focus re-evaluates only the rows it leaves and enters", async (
   const pageSize = 500;
   await page.route("**/api/articles", async (route) => {
     if (route.request().method() !== "POST") return await route.fallback();
-    const body = Value.Parse(articlesRequest, route.request().postDataJSON());
+    const body = articlesRequest.in.assert(route.request().postDataJSON());
     await respond(
       route,
       articlesResponse,
@@ -683,7 +680,7 @@ test("pages the Today view with the view, not its node uid", async ({
   const bodies: { cursor?: number; sources: number[]; view?: string }[] = [];
   await page.route("**/api/articles", async (route) => {
     if (route.request().method() !== "POST") return await route.fallback();
-    const body = Value.Parse(articlesRequest, route.request().postDataJSON());
+    const body = articlesRequest.in.assert(route.request().postDataJSON());
     bodies.push(body);
     const start = body.cursor === undefined ? 1 : articlePageSize + 1;
     const size = body.cursor === undefined ? articlePageSize : 3;
@@ -2840,9 +2837,7 @@ test.describe("touch devices", () => {
       const count = 120;
       await page.route("**/api/articles", async (route) => {
         if (route.request().method() !== "POST") return await route.fallback();
-        const body = Value.Parse(
-          articlesRequest,
-          route.request().postDataJSON(),
+        const body = articlesRequest.in.assert(route.request().postDataJSON(),
         );
         await respond(
           route,
@@ -3300,7 +3295,7 @@ test("the tree context menu leaves the article paging scope alone", async ({
   let releasePage: (() => void) | undefined;
   await page.route("**/api/articles", async (route) => {
     if (route.request().method() !== "POST") return await route.fallback();
-    const body = Value.Parse(articlesRequest, route.request().postDataJSON());
+    const body = articlesRequest.in.assert(route.request().postDataJSON());
     bodies.push(body);
     if (body.cursor !== undefined)
       await new Promise<void>((release) => (releasePage = release));
@@ -3345,7 +3340,7 @@ test("switching feeds does not wait on the old feed's next page", async ({
   const held = new Map<number, () => void>();
   await page.route("**/api/articles", async (route) => {
     if (route.request().method() !== "POST") return await route.fallback();
-    const body = Value.Parse(articlesRequest, route.request().postDataJSON());
+    const body = articlesRequest.in.assert(route.request().postDataJSON());
     const source = body.sources[0]!;
     const offset = body.cursor === undefined ? 1 : articlePageSize + 1;
     if (body.cursor !== undefined) {

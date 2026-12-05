@@ -1,9 +1,7 @@
-import { Type } from "typebox";
-import Schema from "typebox/schema";
 import { aliasedTable, and, desc, eq, inArray, sql } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import { articlePageSize } from "#shared/contracts/limits.ts";
-import { dateType } from "#shared/validation/typebox-policy.ts";
+import { isListedArticleRows } from "#features/feeds/listed-article-rows.ts";
 import {
   articleFilterCondition,
   readCondition,
@@ -18,24 +16,6 @@ import { userArticles } from "#platform/db/schemas/user-articles.ts";
 import { lastSeenBumpThrottleHours } from "#features/feeds/retention.ts";
 
 const cursorRow = aliasedTable(articles, "cursor_row");
-
-const listedArticleRowsCheck = Schema.Compile(
-  Type.Array(
-    Type.Object(
-      {
-        author: Type.String(),
-        id: Type.Integer(),
-        publishedAt: dateType,
-        read: Type.Boolean(),
-        revision: Type.Union([Type.String(), Type.Null()]),
-        sourceId: Type.Integer(),
-        title: Type.String(),
-        url: Type.String(),
-      },
-      { additionalProperties: false },
-    ),
-  ),
-);
 
 function userArticleAccessJoin(userId: number) {
   return and(
@@ -162,7 +142,7 @@ export class ArticlesDataService {
         INNER JOIN ${articles} ON ${articles.id} = "page"."id"
         ORDER BY "page"."published_at" DESC, "page"."id" DESC
       `);
-      if (!listedArticleRowsCheck.Check(rows)) {
+      if (!isListedArticleRows(rows)) {
         throw new Error("Database returned an invalid article row");
       }
       return rows;

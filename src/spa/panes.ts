@@ -1,20 +1,14 @@
-import { Type, type Static } from "typebox";
-import { Value } from "typebox/value";
+import { type } from "arktype";
 
-const dashboardPaneSchema = Type.Union([
-  Type.Literal("sources"),
-  Type.Literal("articles"),
-  Type.Literal("reader"),
-]);
-const dashboardHistoryStateSchema = Type.Object(
-  { feedFathomPane: dashboardPaneSchema },
-  { additionalProperties: true },
-);
+const dashboardPaneSchema = type("'sources' | 'articles' | 'reader'");
+const dashboardHistoryStateSchema = type({
+  feedFathomPane: dashboardPaneSchema,
+});
 
-export type DashboardPane = Static<typeof dashboardPaneSchema>;
+export type DashboardPane = typeof dashboardPaneSchema.infer;
 
 export function parseDashboardPane(state: unknown): DashboardPane | undefined {
-  return Value.Check(dashboardHistoryStateSchema, state)
+  return dashboardHistoryStateSchema.allows(state)
     ? state.feedFathomPane
     : undefined;
 }
@@ -29,13 +23,10 @@ export function withDashboardPane(
   };
 }
 
-const discoveryHistoryStateSchema = Type.Object(
-  { feedFathomDiscovery: Type.Literal(true) },
-  { additionalProperties: true },
-);
+const discoveryHistoryStateSchema = type({ feedFathomDiscovery: "true" });
 
 export function isDiscoveryEntry(state: unknown): boolean {
-  return Value.Check(discoveryHistoryStateSchema, state);
+  return discoveryHistoryStateSchema.allows(state);
 }
 
 export function withDiscovery(
@@ -49,13 +40,10 @@ export function withDiscovery(
   return copy;
 }
 
-const fromHistoryStateSchema = Type.Object(
-  { feedFathomFrom: Type.String() },
-  { additionalProperties: true },
-);
+const fromHistoryStateSchema = type({ feedFathomFrom: "string" });
 
 export function previousPath(state: unknown): string | undefined {
-  return Value.Check(fromHistoryStateSchema, state)
+  return fromHistoryStateSchema.allows(state)
     ? state.feedFathomFrom
     : undefined;
 }

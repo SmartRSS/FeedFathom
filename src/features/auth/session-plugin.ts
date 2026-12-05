@@ -1,7 +1,6 @@
 import { Elysia } from "elysia";
 import type * as auth from "#features/auth/services.ts";
 import type { errorResponse } from "#shared/contracts/responses.ts";
-import type { Static } from "typebox";
 import { SESSION_TTL_DAYS } from "#platform/db/schemas/sessions.ts";
 import {
   accountFromHeader,
@@ -31,9 +30,9 @@ export async function userFor(
 
 export type AuthedUser = NonNullable<Awaited<ReturnType<typeof userFor>>>;
 
-const unauthorized: Static<typeof errorResponse> = { error: "Unauthorized" };
-const forbidden: Static<typeof errorResponse> = { error: "Forbidden" };
-const otherAccount: Static<typeof errorResponse> = {
+const unauthorized: typeof errorResponse.infer = { error: "Unauthorized" };
+const forbidden: typeof errorResponse.infer = { error: "Forbidden" };
+const otherAccount: typeof errorResponse.infer = {
   error: "Signed in to another account",
 };
 

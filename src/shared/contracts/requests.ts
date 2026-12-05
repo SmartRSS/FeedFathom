@@ -1,186 +1,176 @@
-import { Type } from "typebox";
-import {
-  base64Pattern,
-  maxRelayPayloadChars,
-} from "#shared/contracts/mail-relay.ts";
+import { type } from "arktype";
+import { maxRelayPayloadChars } from "#shared/contracts/mail-relay.ts";
 import { maxEmailAddressLength } from "#shared/validation/address-shape.ts";
 import {
-  jsonDatePolicy,
+  jsonDate,
   normalizedEmailAddress,
   normalizedNonblankString,
   normalizedSubscriptionTarget,
   normalizedWebUrl,
-  withMatchingChangedPasswords,
-  withMatchingPasswords,
-} from "#shared/validation/typebox-policy.ts";
+} from "#shared/validation/arktype-policy.ts";
 
 import { maximumRequestIds } from "./limits.ts";
+import type { SourceSort } from "./source-sort.ts";
 
 export const opmlUploadField = "opml";
 
-const id = Type.Integer({ minimum: 1 });
-const mailEnvelopeValue = Type.String({
-  maxLength: maxEmailAddressLength,
-  minLength: 1,
-  pattern: "\\S",
-});
-const normalizedMailEnvelopeValue = Type.Codec(mailEnvelopeValue)
-  .Decode((value) => value.trim())
-  .Encode((value) => value);
-const normalizedMailRecipient = Type.Codec(mailEnvelopeValue)
-  .Decode((value) => value.trim().toLowerCase())
-  .Encode((value) => value);
-const searchTerms = Type.Codec(
-  Type.String({ maxLength: 200, minLength: 1, pattern: "\\S" }),
-)
-  .Decode((value) => value.trim())
-  .Encode((value) => value);
-const idQueryTransform = Type.Codec(
-  Type.Union([id, Type.String({ pattern: "^[1-9]\\d*$" })]),
-)
-  .Decode((value) => (typeof value === "number" ? value : Number(value)))
-  .Encode((value) => value);
-
-export const articleQuery = Type.Object({
-  article: idQueryTransform,
-});
-export const articlesRequest = Type.Object(
-  {
-    cursor: Type.Optional(id),
-    filter: Type.Optional(
-      Type.Union([
-        Type.Literal("unread"),
-        Type.Literal("read"),
-        Type.Literal("all"),
-      ]),
-    ),
-    folder: Type.Optional(id),
-    query: Type.Optional(searchTerms),
-    revision: Type.Optional(Type.Literal(true)),
-    sources: Type.Array(id, {
-      maxItems: maximumRequestIds,
-      uniqueItems: true,
-    }),
-    view: Type.Optional(Type.Union([Type.Literal("today")])),
-  },
-  { additionalProperties: false },
+const id = type("number.integer >= 1");
+const idList = id
+  .array()
+  .atMostLength(maximumRequestIds)
+  .narrow(
+    (ids, ctx) => new Set(ids).size === ids.length || ctx.mustBe("unique"),
+  );
+const mailEnvelopeValue = type("string")
+  .atMostLength(maxEmailAddressLength)
+  .matching(/\S/);
+const normalizedMailEnvelopeValue = mailEnvelopeValue.pipe((value) =>
+  value.trim(),
 );
-export const createFolderRequest = Type.Object({
+const normalizedMailRecipient = mailEnvelopeValue.pipe((value) =>
+  value.trim().toLowerCase(),
+);
+const searchTerms = type("string <= 200")
+  .matching(/\S/)
+  .pipe((value) => value.trim());
+const idQueryTransform = id.or(type(/^\d+$/).pipe(Number).to(id));
+
+export const articleQuery = type({ "+": "delete", article: idQueryTransform });
+export const articleFilter = type("'unread' | 'read' | 'all'");
+export const articlesRequest = type({
+  "+": "reject",
+  "cursor?": id,
+  "filter?": articleFilter,
+  "folder?": id,
+  "query?": searchTerms,
+  "revision?": "true",
+  sources: idList,
+  "view?": "'today'",
+});
+export const createFolderRequest = type({
+  "+": "delete",
   name: normalizedNonblankString,
 });
-export const findQuery = Type.Object({ link: normalizedWebUrl });
-export const previewQuery = Type.Object({ feedUrl: normalizedWebUrl });
-export const readArticlesRequest = Type.Object({
-  articleIdList: Type.Array(id, {
-    maxItems: maximumRequestIds,
-    minItems: 1,
-    uniqueItems: true,
-  }),
-  read: Type.Boolean(),
+export const findQuery = type({ "+": "delete", link: normalizedWebUrl });
+export const previewQuery = type({ "+": "delete", feedUrl: normalizedWebUrl });
+export const readArticlesRequest = type({
+  "+": "delete",
+  articleIdList: idList.atLeastLength(1),
+  read: "boolean",
 });
-export const removeArticlesRequest = Type.Object({
-  removedArticleIdList: Type.Array(id, {
-    maxItems: maximumRequestIds,
-    minItems: 1,
-    uniqueItems: true,
-  }),
+export const removeArticlesRequest = type({
+  "+": "delete",
+  removedArticleIdList: idList.atLeastLength(1),
 });
-export const removeFolderRequest = Type.Object({ removeFolderId: id });
-export const updateFolderRequest = Type.Object({
+export const removeFolderRequest = type({ "+": "delete", removeFolderId: id });
+export const updateFolderRequest = type({
+  "+": "delete",
   folderId: id,
   folderName: normalizedNonblankString,
 });
-export const removeSourceRequest = Type.Object({ removeSourceId: id });
-export const refreshSourceRequest = Type.Object({ sourceId: id });
-export const snoozeSourceRequest = Type.Object({
-  pausedUntil: Type.Union([jsonDatePolicy, Type.Null()]),
+export const removeSourceRequest = type({ "+": "delete", removeSourceId: id });
+export const refreshSourceRequest = type({ "+": "delete", sourceId: id });
+export const snoozeSourceRequest = type({
+  "+": "delete",
+  pausedUntil: jsonDate.or("null"),
   sourceId: id,
 });
-export const newsletterAddressRequest = Type.Object({
+export const newsletterAddressRequest = type({
+  "+": "delete",
   address: normalizedMailRecipient,
 });
-export const subscribeRequest = Type.Object({
-  sourceFolder: Type.Union([id, Type.Null()]),
+export const subscribeRequest = type({
+  "+": "delete",
+  sourceFolder: id.or("null"),
   sourceName: normalizedNonblankString,
   sourceUrl: normalizedSubscriptionTarget,
 });
-export const updateSourceRequest = Type.Object({
-  sourceFolder: Type.Union([id, Type.Null()]),
+export const updateSourceRequest = type({
+  "+": "delete",
+  sourceFolder: id.or("null"),
   sourceId: id,
   sourceName: normalizedNonblankString,
 });
 
-export const loginRequest = Type.Object({
+export const loginRequest = type({
+  "+": "delete",
   email: normalizedEmailAddress,
-  password: Type.String({ minLength: 1 }),
+  password: "string > 0",
 });
-export const registerRequest = withMatchingPasswords(
-  Type.Object({
-    "cf-turnstile-response": Type.Optional(
-      Type.String({ minLength: 1, pattern: "\\S" }),
-    ),
-    email: normalizedEmailAddress,
-    password: Type.String({ minLength: 1 }),
-    passwordConfirm: Type.String({ minLength: 1 }),
-    username: normalizedNonblankString,
-  }),
+export const registerRequest = type({
+  "+": "delete",
+  "cf-turnstile-response?": type("string").matching(/\S/),
+  email: normalizedEmailAddress,
+  password: "string > 0",
+  passwordConfirm: "string > 0",
+  username: normalizedNonblankString,
+}).narrow(
+  (value, ctx) =>
+    value.password === value.passwordConfirm ||
+    ctx.reject({
+      message: "Passwords must match",
+      relativePath: ["passwordConfirm"],
+    }),
 );
-export const activationParams = Type.Object({
+export const activationParams = type({
+  "+": "delete",
   token: normalizedNonblankString,
 });
-export const incomingMailRequest = Type.Object(
-  {
-    from: normalizedMailEnvelopeValue,
-    raw: Type.String({
-      maxLength: maxRelayPayloadChars,
-      minLength: 1,
-      pattern: base64Pattern,
-    }),
-    to: normalizedMailRecipient,
-  },
-  { additionalProperties: false },
-);
+export const incomingMailRequest = type({
+  "+": "reject",
+  from: normalizedMailEnvelopeValue,
+  raw: type("string")
+    .atMostLength(maxRelayPayloadChars)
+    .matching(/^[A-Za-z0-9+/]+={0,2}$/),
+  to: normalizedMailRecipient,
+});
 
-export const passwordRequest = withMatchingChangedPasswords(
-  Type.Object({
-    oldPassword: Type.String({ minLength: 1 }),
-    password1: Type.String({ minLength: 1 }),
-    password2: Type.String({ minLength: 1 }),
-  }),
+export const passwordRequest = type({
+  "+": "delete",
+  oldPassword: "string > 0",
+  password1: "string > 0",
+  password2: "string > 0",
+}).narrow(
+  (value, ctx) =>
+    value.password1 === value.password2 ||
+    ctx.reject({ message: "Passwords must match", relativePath: ["password2"] }),
 );
-export const sessionParams = Type.Object({ id: idQueryTransform });
-export const passwordResetRequest = Type.Object({
+export const sessionParams = type({ "+": "delete", id: idQueryTransform });
+export const passwordResetRequest = type({
+  "+": "delete",
   email: normalizedEmailAddress,
 });
-export const passwordResetConfirmRequest = withMatchingChangedPasswords(
-  Type.Object({
-    password1: Type.String({ minLength: 1 }),
-    password2: Type.String({ minLength: 1 }),
-    token: normalizedNonblankString,
-  }),
+export const passwordResetConfirmRequest = type({
+  "+": "delete",
+  password1: "string > 0",
+  password2: "string > 0",
+  token: normalizedNonblankString,
+}).narrow(
+  (value, ctx) =>
+    value.password1 === value.password2 ||
+    ctx.reject({ message: "Passwords must match", relativePath: ["password2"] }),
 );
-export const websubVerificationQuery = Type.Object({
-  "hub.challenge": Type.String({ minLength: 1 }),
-  "hub.lease_seconds": Type.Optional(Type.String()),
-  "hub.mode": Type.String(),
-  "hub.topic": Type.String(),
+export const websubVerificationQuery = type({
+  "+": "delete",
+  "hub.challenge": "string > 0",
+  "hub.lease_seconds?": "string",
+  "hub.mode": "string",
+  "hub.topic": "string",
 });
-export const sourceSortSchema = Type.Union([
-  Type.Literal("createdAt"),
-  Type.Literal("recentFailures"),
-  Type.Literal("lastAttempt"),
-  Type.Literal("lastSuccess"),
-  Type.Literal("subscriberCount"),
-  Type.Literal("url"),
-]);
-export const adminQuery = Type.Object({
-  order: Type.Optional(Type.Union([Type.Literal("asc"), Type.Literal("desc")])),
-  sortBy: Type.Optional(sourceSortSchema),
+export const sourceSortSchema = type.declare<SourceSort>().type(
+  "'createdAt' | 'recentFailures' | 'lastAttempt' | 'lastSuccess' | 'subscriberCount' | 'url'",
+);
+export const adminQuery = type({
+  "+": "delete",
+  "order?": "'asc' | 'desc'",
+  "sortBy?": sourceSortSchema,
 });
-export const sourceUrlReplacementRequest = Type.Object({
+export const sourceUrlReplacementRequest = type({
+  "+": "delete",
   newUrl: normalizedWebUrl,
   oldUrl: normalizedWebUrl,
 });
-export const redirectDeletionRequest = Type.Object({
+export const redirectDeletionRequest = type({
+  "+": "delete",
   oldUrl: normalizedWebUrl,
 });

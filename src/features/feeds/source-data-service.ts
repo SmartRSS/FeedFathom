@@ -1,4 +1,3 @@
-import type { Static } from "typebox";
 import {
   and,
   asc,
@@ -15,7 +14,7 @@ import {
   sql,
 } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
-import type { sourceSortSchema } from "#shared/contracts/requests.ts";
+import type { SourceSort } from "#shared/contracts/source-sort.ts";
 import type * as schema from "#platform/db/schema.ts";
 import {
   type FetchTrigger,
@@ -44,7 +43,7 @@ const sourceSortColumns = {
   recentFailures: sources.recentFailures,
   url: sources.url,
 } satisfies Record<
-  Exclude<Static<typeof sourceSortSchema>, "subscriberCount">,
+  Exclude<SourceSort, "subscriberCount">,
   unknown
 >;
 
@@ -216,7 +215,7 @@ export class SourcesDataService {
   }
 
   public async listAllSources(
-    sortBy: Static<typeof sourceSortSchema>,
+    sortBy: SourceSort,
     order: "asc" | "desc",
   ) {
     const subscriberCounts = this.drizzleConnection

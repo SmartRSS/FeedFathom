@@ -4,8 +4,7 @@ import {
   type Page,
   type Route,
 } from "@playwright/test";
-import type { Static, StaticEncode, TSchema } from "typebox";
-import { Value } from "typebox/value";
+import { type } from "arktype";
 import {
   articlesRequest,
   createFolderRequest,
@@ -48,16 +47,16 @@ import {
   accountMismatchStatus,
 } from "#shared/contracts/headers.ts";
 
-export function respond<S extends TSchema>(
+export function respond<S extends type.Any>(
   route: Route,
   schema: S,
-  body: StaticEncode<S>,
+  body: S["inferIn"],
   status = 200,
 ) {
-  if (!Value.Check(schema, body)) {
-    const issue = Value.Errors(schema, body)[0];
+  const out: S["infer"] | type.errors = schema(body);
+  if (out instanceof type.errors) {
     throw new Error(
-      `Fixture answer to ${route.request().url()} breaks its contract: ${issue?.instancePath} ${issue?.message}`,
+      `Fixture answer to ${route.request().url()} breaks its contract: ${out.summary}`,
     );
   }
   return route.fulfill({ json: body, status });
@@ -69,8 +68,8 @@ export const refuse = (route: Route, status: number, error: string) =>
 export const malformed = (route: Route, body: unknown) =>
   route.fulfill({ json: body });
 
-type SessionUser = NonNullable<Static<typeof sessionResponse>["user"]>;
-type SessionEntry = Static<typeof sessionsResponse>["sessions"][number];
+type SessionUser = NonNullable<(typeof sessionResponse.infer)["user"]>;
+type SessionEntry = (typeof sessionsResponse.infer)["sessions"][number];
 
 const user = {
   email: "reader@example.com",
@@ -292,7 +291,7 @@ export async function installApiFixture(
     }
 
     if (method === "POST" && url.pathname === "/api/login") {
-      expect(Value.Parse(loginRequest, request.postDataJSON())).toEqual({
+      expect(loginRequest.in.assert(request.postDataJSON())).toEqual({
         email: "reader@example.com",
         password: "password",
       });
@@ -418,7 +417,7 @@ export async function installApiFixture(
         filter = "unread",
         query,
         sources,
-      } = Value.Parse(articlesRequest, request.postDataJSON());
+      } = articlesRequest.in.assert(request.postDataJSON());
       if (query) {
         const terms = query.toLowerCase();
         return respond(
@@ -465,9 +464,7 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/articles") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { articleIdList, read } = Value.Parse(
-        readArticlesRequest,
-        request.postDataJSON(),
+      const { articleIdList, read } = readArticlesRequest.in.assert(request.postDataJSON(),
       );
       state.readMarks.push(articleIdList);
       for (const id of articleIdList) {
@@ -479,9 +476,7 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/articles") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removedArticleIdList } = Value.Parse(
-        removeArticlesRequest,
-        request.postDataJSON(),
+      const { removedArticleIdList } = removeArticlesRequest.in.assert(request.postDataJSON(),
       );
       state.removedArticleIds.push(...removedArticleIdList);
       return respond(route, removedArticlesResponse, removedArticleIdList);
@@ -517,7 +512,7 @@ export async function installApiFixture(
     }
 
     if (method === "POST" && url.pathname === "/api/folders") {
-      expect(Value.Parse(createFolderRequest, request.postDataJSON())).toEqual({
+      expect(createFolderRequest.in.assert(request.postDataJSON())).toEqual({
         name: "Saved",
       });
       if (options.folderCreateFailure)
@@ -533,9 +528,7 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/source") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removeSourceId } = Value.Parse(
-        removeSourceRequest,
-        request.postDataJSON(),
+      const { removeSourceId } = removeSourceRequest.in.assert(request.postDataJSON(),
       );
       state.removedSourceIds.push(removeSourceId);
       return respond(route, removedIdResponse, removeSourceId);
@@ -543,9 +536,7 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/source") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { sourceFolder, sourceId, sourceName } = Value.Parse(
-        updateSourceRequest,
-        request.postDataJSON(),
+      const { sourceFolder, sourceId, sourceName } = updateSourceRequest.in.assert(request.postDataJSON(),
       );
       expect(sourceId).toBe(3);
       state.updatedSource = { name: sourceName, parentId: sourceFolder };
@@ -554,9 +545,7 @@ export async function installApiFixture(
 
     if (method === "PATCH" && url.pathname === "/api/folders") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { folderId, folderName } = Value.Parse(
-        updateFolderRequest,
-        request.postDataJSON(),
+      const { folderId, folderName } = updateFolderRequest.in.assert(request.postDataJSON(),
       );
       expect(folderId).toBe(7);
       state.updatedFolder = { name: folderName };
@@ -565,9 +554,7 @@ export async function installApiFixture(
 
     if (method === "DELETE" && url.pathname === "/api/folders") {
       if (!state.authenticated) return refuse(route, 401, "Unauthorized");
-      const { removeFolderId } = Value.Parse(
-        removeFolderRequest,
-        request.postDataJSON(),
+      const { removeFolderId } = removeFolderRequest.in.assert(request.postDataJSON(),
       );
       state.removedFolderIds.push(removeFolderId);
       return respond(route, removedIdResponse, removeFolderId);
@@ -660,16 +647,14 @@ export async function installApiFixture(
     if (method === "POST" && url.pathname === "/api/newsletter-address") {
       if (state.failReservations)
         return refuse(route, 500, "Internal server error");
-      const { address } = Value.Parse(
-        newsletterAddressRequest,
-        request.postDataJSON(),
+      const { address } = newsletterAddressRequest.in.assert(request.postDataJSON(),
       );
       state.reservedAddresses.push(address);
       return respond(route, successResponse, { success: true });
     }
 
     if (method === "POST" && url.pathname === "/api/subscribe") {
-      const body = Value.Parse(subscribeRequest, request.postDataJSON());
+      const body = subscribeRequest.in.assert(request.postDataJSON());
       if (state.reservedAddresses.includes(body.sourceUrl)) {
         state.subscriptionBodies.push(body);
         state.newsletterSubscription = body.sourceUrl;
@@ -709,9 +694,7 @@ export async function installApiFixture(
       if (method === "POST")
         return respond(route, successResponse, { success: true });
       if (method === "DELETE") {
-        const { removeSourceId } = Value.Parse(
-          removeSourceRequest,
-          request.postDataJSON(),
+        const { removeSourceId } = removeSourceRequest.in.assert(request.postDataJSON(),
         );
         return respond(route, removedIdResponse, removeSourceId);
       }

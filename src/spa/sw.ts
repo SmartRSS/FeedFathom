@@ -1,4 +1,3 @@
-import type { Static, StaticEncode } from "typebox";
 import { articlePageSize, todayWindowHours } from "#shared/contracts/limits.ts";
 import type {
   articlesRequest,
@@ -77,7 +76,7 @@ if (!isWorkerScope(self))
   throw new Error("sw.ts runs only as a service worker.");
 const worker: WorkerScope = self;
 
-type ArticlesRequest = StaticEncode<typeof articlesRequest>;
+type ArticlesRequest = typeof articlesRequest.inferIn;
 type OfflineRow = Pick<
   ArticleSummary,
   "id" | "publishedAt" | "revision" | "sourceId"
@@ -97,9 +96,9 @@ const SHELL_REQUEST_INIT: RequestInit = {
 };
 
 type Removals = {
-  "/api/articles": StaticEncode<typeof removeArticlesRequest>;
-  "/api/folders": StaticEncode<typeof removeFolderRequest>;
-  "/api/source": StaticEncode<typeof removeSourceRequest>;
+  "/api/articles": typeof removeArticlesRequest.inferIn;
+  "/api/folders": typeof removeFolderRequest.inferIn;
+  "/api/source": typeof removeSourceRequest.inferIn;
 };
 const QUEUEABLE_REMOVALS: { [P in keyof Removals]: keyof Removals[P] } = {
   "/api/articles": "removedArticleIdList",
@@ -612,7 +611,7 @@ async function offlineArticleList(request: Request) {
   } else {
     const storedTree = await cache?.match("/api/tree");
     const tree = storedTree
-      ? uncheckedJson<Static<typeof treeResponse>>(await storedTree.text())
+      ? uncheckedJson<typeof treeResponse.infer>(await storedTree.text())
       : undefined;
     const folder =
       body.folder === undefined
@@ -661,7 +660,7 @@ function treeFaviconUrls(node: TreeNode): string[] {
 }
 
 async function pruneFavicons(scope: CacheScope, response: Response) {
-  const { tree } = uncheckedJson<Partial<Static<typeof treeResponse>>>(
+  const { tree } = uncheckedJson<Partial<typeof treeResponse.infer>>(
     await response.text(),
   );
   if (!Array.isArray(tree)) return;

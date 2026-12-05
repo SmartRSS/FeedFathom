@@ -14,7 +14,7 @@ import {
 import {
   foundFeedsResponse,
   previewResponse,
-} from "#shared/contracts/responses.ts";
+} from "#shared/contracts/responses-typebox.ts";
 import type { FeedData } from "#shared/scanners/feed-data-type.ts";
 import { openRssSuggestion } from "#shared/scanners/scanner.ts";
 import { decodeHtml } from "#shared/util/decode-body.ts";

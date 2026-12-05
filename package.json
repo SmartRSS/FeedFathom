@@ -42,6 +42,7 @@
     "@mozilla/readability": "^0.6.0",
     "@solidjs/vite-plugin": "^3.0.1",
     "@solidjs/web": "^2.0.0",
+    "arktype": "3.0.2",
     "bullmq": "^6.6.0",
     "disposable-email-domains-js": "^1.26.0",
     "dompurify": "^3.4.17",
@@ -59,6 +60,7 @@
     "vite": "^8.3.5"
   },
   "devDependencies": {
+    "@ark/aot": "3.0.2",
     "@oxlint/plugins": "1.94.0",
     "@playwright/test": "1.64.1",
     "@types/chrome": "^0.3.7",

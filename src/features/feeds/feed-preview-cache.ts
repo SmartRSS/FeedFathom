@@ -1,6 +1,6 @@
 import { type Static, Type } from "typebox";
 import Schema from "typebox/schema";
-import { enclosureSchema } from "#shared/contracts/responses.ts";
+import { enclosureSchema } from "#shared/contracts/responses-typebox.ts";
 import {
   type FeedMapperInput,
   type FeedPreview,

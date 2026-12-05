@@ -1,7 +1,7 @@
 import type * as feeds from "#features/feeds/services.ts";
 import type { AppConfig } from "#platform/config.ts";
 import { Elysia, t } from "elysia";
-import { type StaticDecode, Type } from "typebox";
+import { Type } from "typebox";
 import {
   findQuery,
   newsletterAddressRequest,
@@ -87,7 +87,7 @@ export async function postRefreshSourceHandler(
     body,
     user,
   }: {
-    body: StaticDecode<typeof refreshSourceRequest>;
+    body: typeof refreshSourceRequest.infer;
     user: Pick<AuthedUser, "id">;
   },
   {
@@ -112,7 +112,7 @@ export async function postNewsletterAddressHandler(
     request,
     user,
   }: {
-    body: StaticDecode<typeof newsletterAddressRequest>;
+    body: typeof newsletterAddressRequest.infer;
     request: Request;
     user: Pick<AuthedUser, "id">;
   },
@@ -145,7 +145,7 @@ async function postSubscribeHandler(
     request,
     user,
   }: {
-    body: StaticDecode<typeof subscribeRequest>;
+    body: typeof subscribeRequest.infer;
     request: Request;
     user: AuthedUser;
   },

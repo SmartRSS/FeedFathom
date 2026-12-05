@@ -13,7 +13,6 @@ import {
   untrack,
   type Accessor,
 } from "solid-js";
-import type { Static } from "typebox";
 import {
   articleResponse,
   articlesResponse,
@@ -239,6 +238,8 @@ function parseUnreadCountsHeader(
   return counts;
 }
 
+type Details = ReturnType<typeof failureDetails>;
+
 const sessionRetryFirstMs = 1000;
 const sessionRetryMaxMs = 60_000;
 
@@ -276,7 +277,7 @@ export function Dashboard() {
     setLiveText("");
     setTimeout(() => setLiveText(message), 100);
   };
-  const [session, setSession] = createSignal<Static<typeof sessionResponse>>();
+  const [session, setSession] = createSignal<typeof sessionResponse.infer>();
   let sessionRetry: ReturnType<typeof setTimeout> | undefined;
   const loadSession = (retryAfterMs: number) => {
     requestSession().then(setSession, () => {
@@ -1383,7 +1384,7 @@ export function Dashboard() {
               />
             </Show>
             <Show when={failedWithNoTree()}>
-              {(failure) => (
+              {(failure: () => { details: Details; message: string }) => (
                 <FailingFeedPanel
                   admin={isAdmin()}
                   details={failure().details}
@@ -1756,7 +1757,7 @@ export function Dashboard() {
               }}
             >
               <For each={displayModes}>
-                {(option) => (
+                {(option: (typeof displayModes)[number]) => (
                   <option value={option.mode} title={option.title}>
                     {option.label}
                   </option>
@@ -1852,7 +1853,7 @@ export function Dashboard() {
         )}
       </Show>
       <Show when={problem()}>
-        {(shown) => (
+        {(shown: () => { details?: Details; message: string }) => (
           <div class="dashboard-alert" role="alert">
             <p>{shown().message}</p>
             <Show when={shown().details}>

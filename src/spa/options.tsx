@@ -6,7 +6,6 @@ import {
   Show,
   type Element,
 } from "solid-js";
-import type { Static } from "typebox";
 import {
   type sessionResponse,
   sessionsResponse,
@@ -54,7 +53,7 @@ import { helpDialog } from "./dialog.tsx";
 import { AppLink, PageToolbar } from "./page-toolbar.tsx";
 import { currentPath, handleUnauthorized, navigate } from "./shell.ts";
 
-type SessionUser = NonNullable<Static<typeof sessionResponse>["user"]>;
+type SessionUser = NonNullable<(typeof sessionResponse.infer)["user"]>;
 
 const sections = [
   { id: "reading", label: "Reading" },
@@ -217,7 +216,7 @@ export function Options() {
   const [sessionMessage, setSessionMessage] = createSignal("");
   const [logoutLoading, setLogoutLoading] = createSignal(false);
   const [sessions, setSessions] = createSignal<
-    Static<typeof sessionsResponse>["sessions"]
+    (typeof sessionsResponse.infer)["sessions"]
   >([]);
   const [sessionsMessage, setSessionsMessage] = createSignal("");
   const [revokingId, setRevokingId] = createSignal<number>();
@@ -337,7 +336,7 @@ export function Options() {
       <main class="options-page">
         <nav class="options-nav" aria-label="Options sections">
           <For each={sections}>
-            {(section) => (
+            {(section: (typeof sections)[number]) => (
               <a
                 class={
                   section.id === "keyboard" ? "options-keyboard" : undefined
