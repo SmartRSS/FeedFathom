@@ -91,6 +91,7 @@
       { "allow": ["src/platform/db/schema.ts"] }
     ],
     "feedfathom/no-comments": ["error", { "budget": {} }],
+    "feedfathom/no-unknown-double-assertion": "error",
     "oxc/no-const-enum": "error",
     "prefer-arrow-callback": "error",
     "prefer-const": "error",

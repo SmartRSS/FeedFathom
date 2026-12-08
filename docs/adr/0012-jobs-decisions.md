@@ -64,3 +64,13 @@ Only the two requests that wait on remote hosts take the signal. Importing a sna
 **Where:** `src/features/feeds/queued-job.ts`, `finishedJobRetention`; `src/platform/worker-jobs.ts`, `workerJobOptions`; `src/features/jobs/main.ts`, `setupScheduledTasks()`
 
 Failures are recorded in PostgreSQL by whoever owns them, so completed and failed jobs are removed at once. Request jobs on the `requests` queue are the exception, for the reason above. Each `upsertJobScheduler` passes `finishedJobRetention` as its job template, because without it every tick stays in the completed set forever; a 20-second scheduler once piled up a million entries in Redis.
+
+## Native ports
+
+### The worker stays in TypeScript, and a port is judged at the PostgreSQL and queue boundary
+
+**Where:** `src/worker.ts`; `src/features/jobs/main.ts`; `src/features/feeds/extract-article.ts`, `extractArticle`
+
+In November 2026 `extractArticle` was ported byte for byte to Rust and to V, and the whole parse, map and sanitize pipeline to Rust. On the golden fixtures the Rust pipeline took 9 ms warm against Bun's 33 ms and peaked at 15 MiB against 239 MiB. None of it shipped. At about 220 feeds every worker replica together used 0.19 of a core on an idle node, so the saving was about a tenth of a core. Shipping needs a native toolchain in the release build and either addons, which release images refuse (ADR 0015), or a separate process with its own BullMQ client (V has none). A port also duplicates semantics across languages, sanitize-html's among them, whose upstream security fixes would then be ported by hand. Do not propose a native worker or addon on CPU grounds alone. Revisit when the scale grows by orders of magnitude or memory becomes binding, and compare first against Bun's `--aot` once it is stable, which cut worker memory from 46 to 12 MiB with no code change (`docs/upcoming-upgrades.md`).
+
+A port must be equivalent at its boundary: the same input puts the same values into PostgreSQL, Redis and the queues, and produces the same responses and log lines. Its internals are free, so it need not copy `Bun.XML` or feed-parser, and it is verified by recording those effects, not internal outputs. Code duplicated between languages is a cost that needs a large payoff. Before porting a part, make the worker the sole owner of any state the server would otherwise share with it (the queue protocol, caches), so the port replaces code instead of duplicating it.

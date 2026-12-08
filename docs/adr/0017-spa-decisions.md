@@ -703,6 +703,12 @@ The new-article signal (#717) has two independent toggles. The badge is free, bu
 
 A page cannot read the desktop theme or OS version (User-Agent sniffing for that is unreliable and being phased out), but it can read the OS high-contrast preference through `forced-colors` and `prefers-contrast`. The `auto` theme normally passes through, and its CSS block uses the browser's live system colours so the selection colour is the OS accent. When the OS signal is on, `auto` resolves to the app's contrast-checked `high-contrast` theme; other themes pass through unchanged.
 
+### Named themes copy the palette of the desktop theme they recall
+
+**Where:** `src/spa/style.css`, the `classic`, `millennial`, `aero`, `modern` and `high-contrast` blocks; `src/spa/preferences.ts`, `theme`
+
+Each named theme reproduces one variant of a well-known desktop theme: `classic` the Windows 98 "Windows Standard" scheme, `millennial` Windows XP Luna Blue, `aero` Windows 7 Aero, `modern` Windows 10, and `high-contrast` High Contrast White. Their colours, corner radii, borders and control styles are references, not design choices. A design problem in a named theme is solved with layout, spacing, borders, weights or another token of the same palette, never a new colour, and a shared token added for `auto` maps onto the theme's own colours instead of overriding them. A value changes only to move toward its source, backed by reference values: documented system colours, or samples from genuine screenshots. Where the source palette fails a contrast check, such as a field border under 3:1, the theme keeps it. Theme values, labels and CSS name no OS (be75a341); the sources are named only here.
+
 ### Reader typography has three fixed steps per axis
 
 **Where:** `src/spa/preferences.ts`, `readerText`, `readerWidth`

@@ -1,11 +1,11 @@
-# Upcoming major upgrades: Bun 1.4, Elysia 2.0, Solid 2.0
+# Upcoming major upgrades: Bun 1.4, Elysia 2.0, Solid 2.0, Drizzle 1.0
 
 Researched 2026-08-16, versions rechecked 2026-09-07; Solid rows 2026-11-17.
 
 | Package           | We use       | `latest` | `next` / prerelease |
 | ----------------- | ------------ | -------- | ------------------- |
 | bun               | 1.4.4        | 1.4.4    | —                   |
-| elysia            | 2.0.0-rc.0   | 1.4.30   | 2.0.0-rc.0          |
+| elysia            | 2.0.0-rc.1   | 1.4.30   | 2.0.0-rc.0          |
 | solid-js          | 2.0.0        | 2.0.0    | —                   |
 | @solidjs/vite-plugin | 3.0.1     | 3.0.1    | —                   |
 | arktype           | 3.0.2        | 3.0.2    | —                   |
@@ -28,6 +28,31 @@ it is a guess.
 The headline for us is `Bun.XML` — a native SIMD XML parser and serializer
 that replaces `fast-xml-parser`. See "XML parsing" below.
 
+### Bun AOT: waiting for a stable release
+
+`bun build --compile --aot --trim` works for the server, worker and migrator
+on Bun canaries, and the owner wants to ship it on a near-`scratch` base once
+a stable Bun has it. The binaries need only glibc 2.17 or later, and DNS and
+TLS work without a distribution because Bun embeds its own CA roots. The gain
+is memory and image size, not throughput. Measured on canaries in October and
+November 2026, each container capped at one CPU:
+
+- Worker: idle memory 46→12 MiB, peak under load roughly halved, CPU for the
+  same 8,819 sanitize requests about 30% lower, start ~335→~155 ms. The
+  canary without `--aot` matched 1.4.4, so the gain is AOT itself.
+- Server: memory 44→12 MiB, compressed image 61→43 MB, static assets about
+  30% faster, but JSON and database routes 10–15% slower because of Elysia's
+  `new Function` handler JIT. Elysia's AOT plugin removes that; see
+  "Elysia 2.0" below.
+
+The only source change needed is that `server.ts` passes
+`` spaDirectory: `${import.meta.dir}/spa` ``, because the SPA is embedded with
+`--asset spa` and a cwd-relative `Bun.file("spa/…")` does not see embedded
+files. The AOT build type-checks against the strict tsconfig, so it reports
+errors such as TS4111 on `process.env.X` that the normal build does not.
+`bun --version` on a canary prints the stable version; `bun --revision` tells
+them apart.
+
 ## Elysia 2.0
 
 Already migrated — the codebase is on the 2.0 beta and uses the new API
@@ -44,10 +69,27 @@ beta.14 on 2026-09-07 with no source changes, and beta.14 to rc.0 on
 registered after them, so `server-app.ts` registers them before its `.use()`
 calls.
 
+rc.6 changed one behaviour. With the TypeBox schemas of the time, `normalize`
+(default `exactMirror`) stripped undeclared fields from a body schema that
+rejected them, so `POST /api/articles` with an extra field answered 200 where
+rc.1 answered 422. `normalize: false` on the whole app restored rc.1's answers
+on 3,590 recorded requests but broke two unit tests that rely on
+normalization, so the setting would have to be per route. The schemas are
+arktype now, each declaring `"+": "reject"` or `"+": "delete"` itself, so
+re-run that comparison before moving the pin past rc.1. Apart from that, rc.6
+answered every recorded request byte for byte as rc.1 did.
+
 Worth evaluating once stable, both opt-in and both currently unused here:
 
-- **AOT compilation** — move route compilation to build time via the Bun.build
-  plugin. Cuts startup; matters for container cold starts, not much else.
+- **AOT compilation** — `elysia/plugin/aot/bun` moves route compilation to
+  build time. Measured in November 2026 on rc.6 with the plugin bundle
+  compiled by Bun's `--aot`, it was the only setup that beat production on
+  every route: memory after load 137→84 MiB, cold start 153→23 ms, the
+  article routes 10–22% faster. The plugin imports `src/server.ts` to capture
+  `app`, and `server.ts` blocks in `waitForMigration`, so the build needs a
+  migrated PostgreSQL and a Redis reachable through `DATABASE_URL` and
+  `REDIS_URL`, or it hangs. The owner waits for stable Elysia 2.0 and a stable
+  Bun AOT before adopting it.
 - **`defer`** — run work after the response flushes. Would suit the
   fire-and-forget paths that today call `.catch(console.error)` on a floating
   promise.
@@ -105,6 +147,23 @@ the user typed. `PasswordInput` therefore requires `value`.
 The shared runtime chunk grew from 33 KB to 88 KB minified (+21 KB gzipped
 across the SPA). No dev diagnostics leak into it: this is the 2.0 runtime
 itself.
+
+## Drizzle 1.0: waiting for stable
+
+We stay on drizzle-orm 0.45 and drizzle-kit 0.31 until 1.0 is stable. The
+owner finds 1.0's migration model fragile: a folder per migration, a DAG of
+`prevIds`, a commutativity check and `generate --fix-conflicts`, which deletes
+conflicting branches. Applying every migration missing from the database in
+order has worked well. rc.6 also rewrote codecs, removed the cache and
+`.concurrently()`, and went ESM-only, so the RC line is not settled, and its
+pure-JS `drizzle-orm/postgres` driver ships only inside the RC.
+
+On upgrade, `pendingStatements` in `src/migrator.ts` and `waitForMigration` in
+`src/platform/db/connection.ts` must move off `meta/_journal.json` and the
+`created_at` column to folder names and the new `name` column, and
+`drizzle()` drops its `{ schema }` argument. `isNotReady` in `connection.ts`
+keys on `SQL.PostgresError` and Bun's `ERR_POSTGRES_*` codes, which a new
+driver would change. `bulkInsert` and `pipeline` may then suit feed ingest.
 
 ## XML parsing: on `Bun.XML`
 
