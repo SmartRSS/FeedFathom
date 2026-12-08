@@ -24,11 +24,21 @@ Decisions live in `docs/adr/`. Source files carry no prose comments
 becomes an entry in the area ADR (0008–0022), and a workaround becomes an issue.
 `/delete-comment` audits code that still has comments.
 
+## Deploying
+
+"Deploy" authorizes the whole chain, unattended: open a pull request into
+`main`, wait for its checks, merge it by hand (auto-merge is off), then watch
+the Release Pipeline (`release.yml`) run for the merge commit until it
+succeeds. When the pull request falls behind `main`, merge `origin/main` into
+it and push without asking. Find your run by `headSha`: other sessions merge
+too, and "Wait for older merges to finish" queues behind their deploys. A
+change only to `docs/` skips `release.yml` and goes live through `pages.yml`.
+
 ## Agent skills
 
 ### Issue tracker
 
-Issues live in GitHub Issues (SmartRSS/FeedFathom), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
+Issues live in GitHub Issues (SmartRSS/FeedFathom; the org is named after the archived Smart RSS browser extension), via the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 
