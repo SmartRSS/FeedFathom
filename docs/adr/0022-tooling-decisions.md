@@ -93,6 +93,12 @@ The tools that load these configs and the Cloudflare Workers runtime require a d
 
 The five `typescript/no-unsafe-*` rules are off because tests assert directly on untyped values, such as response bodies and `page.evaluate` results: the `expect` call is the check, so narrowing the value first would only repeat it.
 
+### `bun run lint` is the only typecheck
+
+**Where:** `.oxlintrc.json`, `options.typeAware`, `options.typeCheck`; `package.json`, `devDependencies.tsrs`
+
+oxlint's type-aware pass already builds the whole program for its type-aware rules, and with `typeCheck` it also reports the compiler's errors, so there is no separate `tsc`, `tsgo` or `bun check` step. A second type engine adds no coverage and can fail CI on code the editor accepts. A replacement must run every type-aware rule in `.oxlintrc.json` on a type engine that agrees with the editor's: `bun lint` produced byte-identical output on a Bun canary in October 2026, but no stable Bun ships it yet. oxlint detects the installed `tsrs` package and runs its Rust type engine in place of tsgolint, with no config change; on this tree in November 2026 that took 0.5 s and 0.5 GB against tsgolint's 1.4 s and 1.3 GB, with identical output. The `tsrs-lint` launcher makes its stdout blocking through a Node-only API, so when Bun runs it the native binary fails once its output passes 64 KiB, and oxlint reports only `Error running tsgolint: exit status 1`. A clean tree stays far below that limit, but linting with Bun and no Node needs a patched launcher or an upstream fix first.
+
 ## Dev and packaging scripts
 
 ### Dev startup starts every service, then waits only on server and worker
@@ -106,6 +112,14 @@ The five `typescript/no-unsafe-*` rules are off because tests assert directly on
 **Where:** `bin/generate-packages.ts`, `runtimePages`
 
 No manifest entry names `popup.html`: `background-event.ts` sets it as the toolbar popup at runtime on browsers without a `contextMenus` API (ADR 0019). The packager lists it separately so it is not dropped as unused.
+
+## Libraries not adopted
+
+### Effect is not adopted
+
+**Where:** `src/platform/http/`, `HttpClient`; `src/features/mail-ingest/email-worker.ts`
+
+Effect v4 was measured across the repo in November 2026. It grew the email Worker from 3.7 KB to about 79 KB, which brings back the cold-start cost ADR 0011 removed. `effect/Schema` validated about eight times slower than the compiled validator then in use. Under Bun's `--aot`, its `yield*` service lookups compile to untyped slow paths, which works against shipping AOT binaries (`docs/upcoming-upgrades.md`). The hard parts of this codebase are the Redis Lua scripts, the shared rate-limit clock, the SSRF-safe transport, the TLA+-modelled enqueue protocol and the worker that acknowledges every job, and Effect replaces none of them. Its typed errors would be erased at every process boundary, and dependencies are already explicit through `Pick` types and `strictFake`. Revisit only if bugs from unhandled async errors or leaked resources show up in `src/platform/http/`, and then pilot it inside `HttpClient` behind its Promise interface.
 
 ## CI workflows
 
