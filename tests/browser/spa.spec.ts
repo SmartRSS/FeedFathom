@@ -32,14 +32,19 @@ test.use({ serviceWorkers: "block" });
 
 const browserFailures = new WeakMap<Page, string[]>();
 const guardedResources = new Set(["document", "script", "stylesheet"]);
+const unauthorizedResource =
+  "console.error: Failed to load resource: the server responded with a status of 401 (Unauthorized)";
+const signedOutPages = new WeakSet<Page>();
 
 function guardBrowser(page: Page) {
   const failures: string[] = [];
   browserFailures.set(page, failures);
   page.on("pageerror", (error) => failures.push(`pageerror: ${error.message}`));
   page.on("console", (message) => {
-    if (message.type() === "error")
-      failures.push(`console.error: ${message.text()}`);
+    if (message.type() !== "error") return;
+    const failure = `console.error: ${message.text()}`;
+    if (failure === unauthorizedResource && signedOutPages.has(page)) return;
+    failures.push(failure);
   });
   page.on("requestfailed", (request) => {
     if (guardedResources.has(request.resourceType()))
@@ -2321,15 +2326,12 @@ const expectSignIn = async (page: Page, next: string, refusals = 1) => {
   await expect(page.getByRole("button", { name: "Login" })).toBeVisible();
   expect(new URL(page.url()).searchParams.get("next")).toBe(next);
   const failures = browserFailures.get(page) ?? [];
-  await expect
-    .poll(() => failures)
-    .toEqual(
-      Array.from(
-        { length: refusals },
-        () =>
-          "console.error: Failed to load resource: the server responded with a status of 401 (Unauthorized)",
-      ),
-    );
+  signedOutPages.add(page);
+  await expect.poll(() => failures.length).toBeGreaterThan(0);
+  expect(failures).toEqual(
+    Array.from({ length: failures.length }, () => unauthorizedResource),
+  );
+  expect(failures.length).toBeLessThanOrEqual(refusals);
   failures.length = 0;
 };
 

@@ -265,6 +265,12 @@ Solid writes the DOM only when a binding's value changes, so a mutation count ca
 
 The app queues its article prefetch in an idle callback, so the recorded requests are read in one too; any prefetch queued before the read has run by then.
 
+### A 401 that sends the SPA to sign-in may go unlogged
+
+**Where:** `tests/browser/spa.spec.ts`, `expectSignIn`
+
+A mutation that meets an expired session can have a second request in flight. Sign-in takes over as soon as the first 401 arrives, and Chromium then sometimes drops the second request before logging its 401 to the console, although the fixture answered it. So `refusals` is the most 401 console errors a case can log, not an exact count, and from sign-in on the console guard ignores 401 resource errors while still failing on any other error. Counting them exactly failed about one run in seven.
+
 ### The reader bridge fixture keeps its images off the network
 
 **Where:** `tests/browser/spa.spec.ts`, the reader bridge init script
