@@ -327,6 +327,29 @@ const noComments = defineRule({
   },
 });
 
+const noUnknownDoubleAssertion = defineRule({
+  meta: {
+    messages: {
+      doubleAssertion:
+        "Don't assert through `unknown`. Use a typed fixture (strictFake) or fix the boundary type.",
+    },
+    type: "problem",
+  },
+  createOnce(context) {
+    return {
+      TSAsExpression(node) {
+        const inner = node.expression;
+        if (
+          inner.type === "TSAsExpression" &&
+          inner.typeAnnotation.type === "TSUnknownKeyword"
+        ) {
+          context.report({ messageId: "doubleAssertion", node });
+        }
+      },
+    };
+  },
+});
+
 export default definePlugin({
   meta: { name: "feedfathom" },
   rules: {
@@ -334,5 +357,6 @@ export default definePlugin({
     "layer-boundaries": layerBoundaries,
     "no-barrel-file": noBarrelFile,
     "no-comments": noComments,
+    "no-unknown-double-assertion": noUnknownDoubleAssertion,
   },
 });

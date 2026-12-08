@@ -20,6 +20,7 @@ const config = {
       { allow: ["src/platform/db/schema.ts"] },
     ],
     "feedfathom/no-comments": ["error", { budget: { "budgeted.ts": 1 } }],
+    "feedfathom/no-unknown-double-assertion": "error",
   },
 } as const;
 
@@ -283,4 +284,19 @@ test("no-comments ratchets a file's budget down only", async () => {
   expect(await lint("budgeted.ts", "const a = 1;")).toEqual([
     "feedfathom(no-comments)",
   ]);
+}, 20_000);
+
+test("no-unknown-double-assertion flags an assertion through unknown", async () => {
+  expect(await lint("s.ts", "const a = value as unknown as string;")).toEqual([
+    "feedfathom(no-unknown-double-assertion)",
+  ]);
+}, 20_000);
+
+test("no-unknown-double-assertion allows a single assertion", async () => {
+  expect(
+    await lint(
+      "t.ts",
+      "const a = value as unknown;\nconst b = value as string;",
+    ),
+  ).toEqual([]);
 }, 20_000);
