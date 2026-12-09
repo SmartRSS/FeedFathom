@@ -143,6 +143,48 @@ describe("site rules", () => {
     expect(scan(address, page).map((feed) => feed.url)).toEqual([url]);
   });
 
+  const channelId = "UCGSg3iQgRQ5M9CpluqkMAZg";
+  const channelFeeds = [
+    {
+      title: "Channel feed",
+      url: `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+    },
+    {
+      title: "Channel videos without Shorts",
+      url: "https://www.youtube.com/feeds/videos.xml?playlist_id=UULFGSg3iQgRQ5M9CpluqkMAZg",
+    },
+    {
+      title: "Channel Shorts",
+      url: "https://www.youtube.com/feeds/videos.xml?playlist_id=UUSHGSg3iQgRQ5M9CpluqkMAZg",
+    },
+    {
+      title: "Channel live streams",
+      url: "https://www.youtube.com/feeds/videos.xml?playlist_id=UULVGSg3iQgRQ5M9CpluqkMAZg",
+    },
+  ];
+
+  test.each([
+    [`https://www.youtube.com/channel/${channelId}/videos`, {}],
+    [
+      "https://www.youtube.com/watch?v=x",
+      { youtubeChannelHref: `/channel/${channelId}` },
+    ],
+  ])("%s offers every feed of the channel", (address, page) => {
+    expect(scan(address, page)).toEqual(channelFeeds);
+  });
+
+  test("a YouTube handle page offers every feed of the channel its head links", () => {
+    const headLink = {
+      href: `https://www.youtube.com/feeds/videos.xml?channel_id=${channelId}`,
+      title: "RSS",
+    };
+    expect(
+      scan("https://www.youtube.com/@diggingthegreats", {
+        feedLinks: [headLink],
+      }),
+    ).toEqual([{ title: "RSS", url: headLink.href }, ...channelFeeds.slice(1)]);
+  });
+
   test("names a site feed as the channel's", () => {
     expect(scan("https://hive.blog/@user")).toEqual([
       { title: "Channel feed", url: "https://www.hiverss.com/@user/feed" },

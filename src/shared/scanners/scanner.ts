@@ -134,26 +134,39 @@ const scanVimeo: Scanner = (currentUrl, page) => {
   return channelFeed(`https://vimeo.com/${channelName}/videos/rss/`);
 };
 
-const youtubeFeedQueries = [
-  { pattern: /\/c\/([^/?#]+)/u, query: "user", title: "User feed" },
-  { pattern: /\/channel\/([\w-]+)/u, query: "channel_id", title: "Channel feed" },
-  {
-    pattern: /list=([\w-]+)/u,
-    query: "playlist_id",
-    title: "Current playlist feed",
-  },
+const youtubeFeed = (title: string, query: string, id: string): FeedData => ({
+  title,
+  url: `https://www.youtube.com/feeds/videos.xml?${query}=${id}`,
+});
+
+const youtubeChannelPlaylists = [
+  { prefix: "UULF", title: "Channel videos without Shorts" },
+  { prefix: "UUSH", title: "Channel Shorts" },
+  { prefix: "UULV", title: "Channel live streams" },
 ] as const;
+
+const youtubeChannelFeeds = (channelId: string): FeedData[] => {
+  const feeds = [youtubeFeed("Channel feed", "channel_id", channelId)];
+  if (!/^UC[\w-]{22}$/u.test(channelId)) return feeds;
+  for (const { prefix, title } of youtubeChannelPlaylists) {
+    feeds.push(youtubeFeed(title, "playlist_id", prefix + channelId.slice(2)));
+  }
+  return feeds;
+};
 
 const findYoutubeFeeds = (address: string, page: ScannerPage): FeedData[] => {
   const youtubeFeeds: FeedData[] = [];
-  for (const { pattern, query, title } of youtubeFeedQueries) {
-    const match = pattern.exec(address);
-    if (match) {
-      youtubeFeeds.push({
-        title,
-        url: `https://www.youtube.com/feeds/videos.xml?${query}=${match[1]}`,
-      });
-    }
+  const user = /\/c\/([^/?#]+)/u.exec(address)?.[1];
+  if (user) youtubeFeeds.push(youtubeFeed("User feed", "user", user));
+  const channelId = /(?:\/channel\/|[?&]channel_id=)([\w-]+)/u.exec(
+    address,
+  )?.[1];
+  if (channelId) youtubeFeeds.push(...youtubeChannelFeeds(channelId));
+  const playlistId = /[?&]list=([\w-]+)/u.exec(address)?.[1];
+  if (playlistId) {
+    youtubeFeeds.push(
+      youtubeFeed("Current playlist feed", "playlist_id", playlistId),
+    );
   }
   if (youtubeFeeds.length || !address.includes("watch")) return youtubeFeeds;
   return page.youtubeChannelHref
@@ -161,10 +174,14 @@ const findYoutubeFeeds = (address: string, page: ScannerPage): FeedData[] => {
     : youtubeFeeds;
 };
 
-const scanYoutube: Scanner = (currentUrl, page) =>
-  hostIs(currentUrl, "youtube.com")
-    ? findYoutubeFeeds(currentUrl.href, page)
-    : [];
+const scanYoutube: Scanner = (currentUrl, page) => {
+  if (!hostIs(currentUrl, "youtube.com")) return [];
+  const addresses = [
+    currentUrl.href,
+    ...page.feedLinks.map(({ href }) => href),
+  ];
+  return addresses.flatMap((address) => findYoutubeFeeds(address, page));
+};
 
 const scanGenerator: Scanner = (currentUrl, page) =>
   page.generator?.includes("WordPress")

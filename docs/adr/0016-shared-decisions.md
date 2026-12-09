@@ -49,6 +49,12 @@ Only an absolute http(s) URL with no username or password passes. A URL that car
 
 A host matches when it equals the domain or ends with `.` plus the domain. A bare suffix test would also accept `evilhive.blog` for `hive.blog`.
 
+### A YouTube channel's split feeds come from its id's prefix
+
+**Where:** `src/shared/scanners/scanner.ts`, `youtubeChannelPlaylists`
+
+YouTube documents only the whole-channel feed (`channel_id=UC…`). Swapping the id's `UC` for `UULF`, `UUSH` or `UULV` and asking for `playlist_id=` gives the channel's videos without Shorts, its Shorts, or its live streams ([write-up](https://pawelgrzybek.com/exclude-shorts-from-youtube-rss-feeds/)). The forms are reverse-engineered, so the scanner offers them beside the channel feed rather than instead of it; a channel with no Shorts or live streams may have no such playlist. `UU` alone repeats the channel feed and is not offered. The scanner also reads the channel id from the page's head feed link, which is the only place a `/@handle` page carries it.
+
 ## Contracts between versions and bundles
 
 ### Fields added to a contract after release are optional
