@@ -102,6 +102,16 @@ describe("site rules", () => {
       "https://www.youtube.com/feeds/videos.xml?channel_id=abc",
     ],
     [
+      "https://www.youtube.com/channel/abc/videos?view=0",
+      {},
+      "https://www.youtube.com/feeds/videos.xml?channel_id=abc",
+    ],
+    [
+      "https://www.youtube.com/c/someone/videos",
+      {},
+      "https://www.youtube.com/feeds/videos.xml?user=someone",
+    ],
+    [
       "https://m.youtube.com/watch?v=x",
       { youtubeChannelHref: "https://www.youtube.com/channel/abc" },
       "https://www.youtube.com/feeds/videos.xml?channel_id=abc",

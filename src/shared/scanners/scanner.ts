@@ -135,8 +135,8 @@ const scanVimeo: Scanner = (currentUrl, page) => {
 };
 
 const youtubeFeedQueries = [
-  { pattern: /c\/(.+)/u, query: "user", title: "User feed" },
-  { pattern: /channel\/(.+)/u, query: "channel_id", title: "Channel feed" },
+  { pattern: /\/c\/([^/?#]+)/u, query: "user", title: "User feed" },
+  { pattern: /\/channel\/([\w-]+)/u, query: "channel_id", title: "Channel feed" },
   {
     pattern: /list=([\w-]+)/u,
     query: "playlist_id",
