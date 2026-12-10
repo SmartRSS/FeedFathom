@@ -15,6 +15,15 @@ test("accepts absolute http and https URLs", () => {
   expect(safeHttpUrl("https://other.org/b?x=1#frag", BASE)).toBe(
     "https://other.org/b?x=1#frag",
   );
+  expect(safeHttpUrl("https://EXAMPLE.com/a/../b?q='x'", BASE)).toBe(
+    "https://example.com/b?q=%27x%27",
+  );
+  expect(safeHttpUrl("https://example.com/a/./b", BASE)).toBe(
+    "https://example.com/a/b",
+  );
+  expect(
+    safeHttpUrl("https://example.com/posts/0-item.html?a=1&b=2", BASE),
+  ).toBe("https://example.com/posts/0-item.html?a=1&b=2");
 });
 
 test("resolves relative URLs against the base", () => {

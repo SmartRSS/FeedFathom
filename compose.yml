@@ -36,7 +36,27 @@ services:
   postgres:
     image: pgautoupgrade/pgautoupgrade:17-bookworm
     restart: always
-    command: ["-c", "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}"]
+    command:
+      [
+        "-c",
+        "max_connections=${POSTGRES_MAX_CONNECTIONS:-100}",
+        "-c",
+        "shared_buffers=${POSTGRES_SHARED_BUFFERS:-256MB}",
+        "-c",
+        "effective_cache_size=${POSTGRES_EFFECTIVE_CACHE_SIZE:-1GB}",
+        "-c",
+        "work_mem=${POSTGRES_WORK_MEM:-16MB}",
+        "-c",
+        "random_page_cost=1.1",
+        "-c",
+        "effective_io_concurrency=200",
+        "-c",
+        "jit=off",
+        "-c",
+        "wal_compression=lz4",
+        "-c",
+        "default_statistics_target=200",
+      ]
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-postgres}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}

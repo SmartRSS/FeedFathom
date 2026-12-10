@@ -1,0 +1,2 @@
+CREATE INDEX IF NOT EXISTS "articles_published_covering_idx" ON "articles" USING btree ("published_at","id","source_id","guid","last_seen_in_feed_at","updated_at");--> statement-breakpoint
+CREATE INDEX IF NOT EXISTS "user_sources_user_parent_idx" ON "user_sources" USING btree ("user_id","parent_id") WHERE "user_sources"."parent_id" IS NOT NULL;

@@ -15,7 +15,7 @@ export const userArticleStateJoin = (userId: SQLWrapper | number) =>
     eq(userArticles.guid, articles.guid),
   );
 
-export const unreadCondition = sql`(
+const unreadCondition = sql`(
     ${userArticles.userId} IS NULL
     OR (
       ${userArticles.deletedAt} IS NULL

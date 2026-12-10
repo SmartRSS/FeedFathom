@@ -110,10 +110,16 @@ const escapes: Readonly<Record<string, string>> = {
   "<": "&lt;",
   ">": "&gt;",
 };
+const textEscapePattern = /[&<>]/;
+const attrEscapePattern = /[&<>"]/;
 const escapeText = (text: string): string =>
-  text.replaceAll(/[&<>]/g, (char) => escapes[char]!);
+  textEscapePattern.test(text)
+    ? text.replaceAll(/[&<>]/g, (char) => escapes[char]!)
+    : text;
 const escapeAttr = (value: string): string =>
-  value.replaceAll(/[&<>"]/g, (char) => escapes[char]!);
+  attrEscapePattern.test(value)
+    ? value.replaceAll(/[&<>"]/g, (char) => escapes[char]!)
+    : value;
 
 const isNaughtyHref = (href: string): boolean => {
   if (/^(?:https?|mailto):/.test(href)) return false;
@@ -229,7 +235,9 @@ const emitSanitizedAttributes = (
   if (baseUrl !== undefined) resolveLinks(name, attribs, baseUrl);
   if (name === "a") attribs["rel"] = "noopener noreferrer";
   let out = "";
-  for (const [attr, value] of Object.entries(attribs)) {
+  for (const attr in attribs) {
+    if (!Object.hasOwn(attribs, attr)) continue;
+    const value = attribs[attr]!;
     if (value === "") {
       if (attr === "alt") out += ' alt=""';
       if (attr === "controls") out += " controls";
@@ -286,8 +294,10 @@ const sanitizeHtmlInput = (
     if (allowedAttributes !== undefined) {
       const kept: Record<string, string> =
         name === "img" ? { decoding: "async", loading: "lazy" } : {};
-      for (const [attr, value] of Object.entries(attribs)) {
-        if (allowedAttributes.has(attr)) kept[attr] = value;
+      for (const attr in attribs) {
+        if (Object.hasOwn(attribs, attr) && allowedAttributes.has(attr)) {
+          kept[attr] = attribs[attr]!;
+        }
       }
       result += emitSanitizedAttributes(name, kept, baseUrl);
     }

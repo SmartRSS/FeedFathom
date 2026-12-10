@@ -43,5 +43,8 @@ export const userSources = pgTable(
     index("user_sources_parent_id_idx")
       .on(table.parentId)
       .where(sql`${table.parentId} IS NOT NULL`),
+    index("user_sources_user_parent_idx")
+      .on(table.userId, table.parentId)
+      .where(sql`${table.parentId} IS NOT NULL`),
   ],
 );

@@ -1,7 +1,6 @@
 import {
   and,
   asc,
-  desc,
   eq,
   getTableColumns,
   gt,
@@ -15,6 +14,7 @@ import {
 } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import type { SourceSort } from "#shared/contracts/source-sort.ts";
+import type { DatabaseConnection } from "#platform/db/connection.ts";
 import type * as schema from "#platform/db/schema.ts";
 import {
   type FetchTrigger,
@@ -36,13 +36,43 @@ import {
 import { faviconGatherWindowMs } from "#features/feeds/favicon-refresher.ts";
 
 const gatherBatchLimit = 500;
-const sourceSortColumns = {
-  createdAt: sources.createdAt,
-  lastAttempt: sources.lastAttempt,
-  lastSuccess: sources.lastSuccess,
-  recentFailures: sources.recentFailures,
-  url: sources.url,
-} satisfies Record<Exclude<SourceSort, "subscriberCount">, unknown>;
+const sourceSortOrderSql = {
+  createdAt: {
+    asc: "s.created_at ASC, s.id ASC",
+    desc: "s.created_at DESC, s.id ASC",
+  },
+  lastAttempt: {
+    asc: "s.last_attempt ASC, s.id ASC",
+    desc: "s.last_attempt DESC, s.id ASC",
+  },
+  lastSuccess: {
+    asc: "s.last_success ASC, s.id ASC",
+    desc: "s.last_success DESC, s.id ASC",
+  },
+  recentFailures: {
+    asc: "s.recent_failures ASC, s.id ASC",
+    desc: "s.recent_failures DESC, s.id ASC",
+  },
+  subscriberCount: {
+    asc: "COALESCE(sc.count, 0) ASC, s.id ASC",
+    desc: "COALESCE(sc.count, 0) DESC, s.id ASC",
+  },
+  url: { asc: "s.url ASC, s.id ASC", desc: "s.url DESC, s.id ASC" },
+} satisfies Record<SourceSort, Record<"asc" | "desc", string>>;
+
+type AdminSourceRow = {
+  createdAt: Date;
+  homeUrl: string;
+  id: number;
+  lastAttempt: Date | null;
+  lastFetchTrigger: FetchTrigger | null;
+  lastSuccess: Date | null;
+  recentFailureDetails: string;
+  recentFailures: number;
+  subscriberCount: number;
+  url: string;
+  websubStatus: "failed" | "none" | "pending" | "verified";
+};
 
 export const hasSqlState = (
   error: unknown,
@@ -59,9 +89,7 @@ export const hasSqlState = (
 type SourceUrlUpdateResult = "conflict" | "not-found" | "updated";
 
 export class SourcesDataService {
-  constructor(
-    private readonly drizzleConnection: BunSQLDatabase<typeof schema>,
-  ) {}
+  constructor(private readonly drizzleConnection: DatabaseConnection) {}
 
   public async addSource(
     {
@@ -180,12 +208,10 @@ export class SourcesDataService {
   }
 
   public async getFavicon(sourceId: number) {
-    const [row] = await this.drizzleConnection
-      .select({ favicon: sources.favicon })
-      .from(sources)
-      .where(eq(sources.id, sourceId))
-      .limit(1);
-    return row?.favicon ?? null;
+    const rows = await this.drizzleConnection.$client<
+      { favicon: null | string }[]
+    >`SELECT favicon FROM sources WHERE id = ${sourceId} LIMIT 1`;
+    return rows[0]?.favicon ?? null;
   }
 
   public async getSourcesToProcess() {
@@ -211,37 +237,56 @@ export class SourcesDataService {
       .limit(gatherBatchLimit);
   }
 
-  public async listAllSources(sortBy: SourceSort, order: "asc" | "desc") {
-    const subscriberCounts = this.drizzleConnection
-      .select({
-        count: sql<number>`COUNT(*)::int`.as("count"),
-        sourceId: userSources.sourceId,
-      })
-      .from(userSources)
-      .groupBy(userSources.sourceId)
-      .as("subscriber_counts");
-    const joinedSubscriberCount = sql<number>`COALESCE(${subscriberCounts.count}, 0)`;
-    const sortColumn =
-      sortBy === "subscriberCount"
-        ? joinedSubscriberCount
-        : sourceSortColumns[sortBy];
-    return await this.drizzleConnection
-      .select({
-        createdAt: sources.createdAt,
-        homeUrl: sources.homeUrl,
-        id: sources.id,
-        lastAttempt: sources.lastAttempt,
-        lastFetchTrigger: sources.lastFetchTrigger,
-        lastSuccess: sources.lastSuccess,
-        recentFailureDetails: sources.recentFailureDetails,
-        recentFailures: sources.recentFailures,
-        subscriberCount: joinedSubscriberCount,
-        url: sources.url,
-        websubStatus: sources.websubStatus,
-      })
-      .from(sources)
-      .leftJoin(subscriberCounts, eq(subscriberCounts.sourceId, sources.id))
-      .orderBy((order === "desc" ? desc : asc)(sortColumn), asc(sources.id));
+  public async listAllSources(
+    sortBy: SourceSort,
+    order: "asc" | "desc",
+  ): Promise<AdminSourceRow[]> {
+    const client = this.drizzleConnection.$client;
+    if (sortBy === "createdAt" && order === "asc") {
+      return await client<AdminSourceRow[]>`
+        SELECT
+          s.created_at AS "createdAt",
+          s.home_url AS "homeUrl",
+          s.id AS "id",
+          s.last_attempt AS "lastAttempt",
+          s.last_fetch_trigger AS "lastFetchTrigger",
+          s.last_success AS "lastSuccess",
+          s.recent_failure_details AS "recentFailureDetails",
+          s.recent_failures AS "recentFailures",
+          COALESCE(sc.count, 0) AS "subscriberCount",
+          s.url AS "url",
+          s.websub_status AS "websubStatus"
+        FROM sources s
+        LEFT JOIN (
+          SELECT COUNT(*)::int AS count, source_id
+          FROM user_sources
+          GROUP BY source_id
+        ) sc ON sc.source_id = s.id
+        ORDER BY s.created_at ASC, s.id ASC
+      `;
+    }
+    const orderClause = sourceSortOrderSql[sortBy][order];
+    return await client.unsafe<AdminSourceRow[]>(`
+      SELECT
+        s.created_at AS "createdAt",
+        s.home_url AS "homeUrl",
+        s.id AS "id",
+        s.last_attempt AS "lastAttempt",
+        s.last_fetch_trigger AS "lastFetchTrigger",
+        s.last_success AS "lastSuccess",
+        s.recent_failure_details AS "recentFailureDetails",
+        s.recent_failures AS "recentFailures",
+        COALESCE(sc.count, 0) AS "subscriberCount",
+        s.url AS "url",
+        s.websub_status AS "websubStatus"
+      FROM sources s
+      LEFT JOIN (
+        SELECT COUNT(*)::int AS count, source_id
+        FROM user_sources
+        GROUP BY source_id
+      ) sc ON sc.source_id = s.id
+      ORDER BY ${orderClause}
+    `);
   }
 
   public async deleteSource(id: number) {

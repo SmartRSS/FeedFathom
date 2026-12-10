@@ -67,8 +67,9 @@ export async function getTreeHandler(
     userSourcesDataService.getUserSources(user.id),
     foldersDataService.getUserFolders(user.id),
   ]);
+  const now = Date.now();
   const { children, roots } = groupByFolder(sources, (source) => {
-    const snoozed = isSnoozed(source.pausedUntil);
+    const snoozed = isSnoozed(source.pausedUntil, now);
     return {
       failing:
         source.recentFailures >= failingAfter
@@ -85,22 +86,30 @@ export async function getTreeHandler(
       name: source.name,
       pausedUntil: source.pausedUntil?.toJSON() ?? null,
       type: "source" as const,
-      uid: source.id.toString(),
+      uid: String(source.id),
       unreadCount: snoozed ? 0 : source.unreadArticlesCount,
       xmlUrl: source.url,
     };
   });
-  return json(treeResponse, {
-    tree: [
-      ...folders.map((folder) => ({
-        children: children.get(folder.id) ?? [],
-        name: folder.name,
-        type: "folder" as const,
-        uid: folder.id.toString(),
-      })),
-      ...roots,
-    ],
-  });
+  const tree: (
+    | {
+        children: typeof roots;
+        name: string;
+        type: "folder";
+        uid: string;
+      }
+    | (typeof roots)[number]
+  )[] = [];
+  for (const folder of folders) {
+    tree.push({
+      children: children.get(folder.id) ?? [],
+      name: folder.name,
+      type: "folder" as const,
+      uid: String(folder.id),
+    });
+  }
+  for (const root of roots) tree.push(root);
+  return json(treeResponse, { tree });
 }
 const heartbeatMs = 25_000;
 const encoder = new TextEncoder();
@@ -223,13 +232,20 @@ export const createReaderRoutes = (services: ReaderRouteServices) => {
     userSourcesDataService,
   } = services;
   const withUnreadCounts = async (
-    { articleIds, sourceIds }: { articleIds: number[]; sourceIds: number[] },
+    {
+      articleIds,
+      sourceIds,
+      unreadCounts: precomputed,
+    }: {
+      articleIds: number[];
+      sourceIds: number[];
+      unreadCounts?: Record<string, number>;
+    },
     userId: number,
   ) => {
-    const unreadCounts = await userSourcesDataService.recomputeUnreadCounts(
-      sourceIds,
-      userId,
-    );
+    const unreadCounts =
+      precomputed ??
+      (await userSourcesDataService.recomputeUnreadCounts(sourceIds, userId));
     const response = json(removedArticlesResponse, articleIds);
     if (unreadCounts !== undefined)
       response.headers.set(unreadCountsHeader, JSON.stringify(unreadCounts));
@@ -263,14 +279,30 @@ export const createReaderRoutes = (services: ReaderRouteServices) => {
                 ? {}
                 : { folderId: body.folder },
         );
-        return json(
-          articlesResponse,
-          articles.map(({ revision, ...article }) =>
-            Object.assign(article, body.revision ? { revision } : {}, {
-              url: safeArticleUrl(article.url, request.url),
-            }),
-          ),
-        );
+        const requestUrl = request.url;
+        if (body.revision) {
+          const payload = articles.map((article) => ({
+            author: article.author,
+            id: article.id,
+            publishedAt: article.publishedAt,
+            read: article.read,
+            revision: article.revision,
+            sourceId: article.sourceId,
+            title: article.title,
+            url: safeArticleUrl(article.url, requestUrl),
+          }));
+          return json(articlesResponse, payload);
+        }
+        const payload = articles.map((article) => ({
+          author: article.author,
+          id: article.id,
+          publishedAt: article.publishedAt,
+          read: article.read,
+          sourceId: article.sourceId,
+          title: article.title,
+          url: safeArticleUrl(article.url, requestUrl),
+        }));
+        return json(articlesResponse, payload);
       },
     )
     .delete(
@@ -400,13 +432,21 @@ export const createReaderRoutes = (services: ReaderRouteServices) => {
           user.id,
         );
         if (!article) return jsonError("Article not found", 404);
-        const { sanitizedVersion, ...rest } = article;
+        const content =
+          article.sanitizedVersion === sanitizerVersion
+            ? article.content
+            : await feedRequests.sanitize(article.content);
         return json(articleResponse, {
-          ...rest,
-          content:
-            sanitizedVersion === sanitizerVersion
-              ? article.content
-              : await feedRequests.sanitize(article.content),
+          author: article.author,
+          content,
+          enclosures: article.enclosures,
+          guid: article.guid,
+          id: article.id,
+          lastSeenInFeedAt: article.lastSeenInFeedAt,
+          publishedAt: article.publishedAt,
+          sourceId: article.sourceId,
+          title: article.title,
+          updatedAt: article.updatedAt,
           url: safeArticleUrl(article.url, request.url),
         });
       },

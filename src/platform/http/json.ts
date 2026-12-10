@@ -13,12 +13,20 @@ type Serialisable<T> = T extends string
         }
       : T;
 
+const okJsonInit: ResponseInit = {
+  headers: { "content-type": "application/json;charset=utf-8" },
+  status: 200,
+};
+
 export function json<Schema extends type.Any>(
   _schema: Schema,
   value: Serialisable<Schema["inferIn"]>,
   status = 200,
   headers?: HeadersInit,
 ) {
+  if (status === 200 && headers === undefined) {
+    return new Response(JSON.stringify(value), okJsonInit);
+  }
   return Response.json(value, headers ? { headers, status } : { status });
 }
 

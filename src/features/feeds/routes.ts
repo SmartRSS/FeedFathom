@@ -56,6 +56,23 @@ const newsletterHomeUrl = (
   request: Request,
 ) => config.publicOrigin?.origin ?? new URL(request.url).origin;
 
+function parseFaviconDataUrl(dataUrl: string) {
+  const comma = dataUrl.indexOf(",");
+  if (comma < 13 || comma + 1 >= dataUrl.length) return undefined;
+  const header = dataUrl.slice(0, comma).toLowerCase();
+  if (!header.startsWith("data:image/") || !header.endsWith(";base64")) {
+    return undefined;
+  }
+  const meta = dataUrl.slice(5, comma - 7);
+  const semi = meta.indexOf(";");
+  const contentType = (semi === -1 ? meta : meta.slice(0, semi)).trim();
+  if (contentType.length <= 6) return undefined;
+  return {
+    body: Buffer.from(dataUrl.slice(comma + 1), "base64"),
+    contentType,
+  };
+}
+
 export async function getFaviconHandler(
   {
     params,
@@ -67,16 +84,14 @@ export async function getFaviconHandler(
   const dataUrl = Number.isInteger(sourceId)
     ? await sourcesDataService.getFavicon(sourceId)
     : null;
-  const match = dataUrl
-    ? /^data:(image\/[^;,]+)(?:;[^,]*)?;base64,(.+)$/i.exec(dataUrl)
-    : null;
-  if (!match) return status(404);
-  return new Response(Buffer.from(match[2] ?? "", "base64"), {
+  const parsed = dataUrl ? parseFaviconDataUrl(dataUrl) : undefined;
+  if (!parsed) return status(404);
+  return new Response(parsed.body, {
     headers: {
       "Cache-Control": "private, max-age=31536000, immutable",
       "Content-Security-Policy":
         "default-src 'none'; style-src 'unsafe-inline'; sandbox",
-      "Content-Type": match[1]?.trim() ?? "",
+      "Content-Type": parsed.contentType,
       "X-Content-Type-Options": "nosniff",
     },
   });

@@ -1,22 +1,16 @@
-import { and, count, eq, inArray, isNull, lt, or, sql } from "drizzle-orm";
+import type { SQL } from "bun";
+import { and, eq, isNull, lt, or, sql } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import type * as schema from "#platform/db/schema.ts";
 import type { UserEventPublisher } from "#platform/user-events.ts";
 import { isSnoozed } from "#shared/util/snooze.ts";
-import { articles } from "#platform/db/schemas/articles.ts";
-import { type Source, sources } from "#platform/db/schemas/sources.ts";
-import { userArticles } from "#platform/db/schemas/user-articles.ts";
+import type { Source } from "#platform/db/schemas/sources.ts";
 import { userFolders } from "#platform/db/schemas/user-folders.ts";
 import { userSources } from "#platform/db/schemas/user-sources.ts";
 import {
   hasSqlState,
   type SourcesDataService,
 } from "#features/feeds/source-data-service.ts";
-import {
-  subscriptionSeesArticle,
-  unreadCondition,
-  userArticleStateJoin,
-} from "#features/feeds/article-read-state.ts";
 
 type SubscriptionResult = {
   initialized?: boolean;
@@ -29,9 +23,26 @@ type SubscriptionResult = {
 const subscriptionOf = (userId: number, sourceId: number) =>
   and(eq(userSources.userId, userId), eq(userSources.sourceId, sourceId));
 
+type UserSourceRow = {
+  faviconFingerprint: null | string;
+  homeUrl: string;
+  id: number;
+  kind: "email" | "feed" | "websub";
+  lastSuccess: Date | null;
+  name: string;
+  parentId: null | number;
+  pausedUntil: Date | null;
+  recentFailureDetails: string;
+  recentFailures: number;
+  unreadArticlesCount: number;
+  url: string;
+};
+
 export class UserSourcesDataService {
   constructor(
-    private readonly drizzleConnection: BunSQLDatabase<typeof schema>,
+    private readonly drizzleConnection: BunSQLDatabase<typeof schema> & {
+      $client: SQL;
+    },
     private readonly sourcesDataService: Pick<
       SourcesDataService,
       "addSource" | "findSourceByUrl"
@@ -141,11 +152,11 @@ export class UserSourcesDataService {
   }
 
   public async isSubscribed(userId: number, sourceId: number) {
-    const rows = await this.drizzleConnection
-      .select({ id: userSources.id })
-      .from(userSources)
-      .where(subscriptionOf(userId, sourceId))
-      .limit(1);
+    const rows = await this.drizzleConnection.$client<{ id: number }[]>`
+      SELECT id FROM user_sources
+      WHERE user_id = ${userId} AND source_id = ${sourceId}
+      LIMIT 1
+    `;
     return rows.length > 0;
   }
 
@@ -250,46 +261,46 @@ export class UserSourcesDataService {
     sourceId: number,
     pausedUntil: Date | null,
   ) {
-    return (
-      await this.drizzleConnection
-        .update(userSources)
-        .set({ pausedUntil })
-        .where(subscriptionOf(userId, sourceId))
-        .returning({
-          id: userSources.sourceId,
-          pausedUntil: userSources.pausedUntil,
-        })
-    ).at(0);
+    const rows = await this.drizzleConnection.$client<
+      { id: number; pausedUntil: Date | null }[]
+    >`
+      UPDATE user_sources
+      SET paused_until = ${pausedUntil}
+      WHERE user_id = ${userId} AND source_id = ${sourceId}
+      RETURNING source_id AS "id", paused_until AS "pausedUntil"
+    `;
+    return rows[0];
   }
 
   public async getUserSourceIds(userId: number): Promise<number[]> {
-    const rows = await this.drizzleConnection
-      .select({ id: userSources.sourceId })
-      .from(userSources)
-      .where(eq(userSources.userId, userId));
+    const rows = await this.drizzleConnection.$client<{ id: number }[]>`
+      SELECT source_id AS "id"
+      FROM user_sources
+      WHERE user_id = ${userId}
+    `;
     return rows.map((row) => row.id);
   }
 
-  public async getUserSources(userId: number) {
-    return await this.drizzleConnection
-      .select({
-        faviconFingerprint: sources.faviconHash,
-        homeUrl: sources.homeUrl,
-        id: sources.id,
-        kind: sources.kind,
-        lastSuccess: sources.lastSuccess,
-        name: userSources.name,
-        parentId: userSources.parentId,
-        pausedUntil: userSources.pausedUntil,
-        recentFailureDetails: sources.recentFailureDetails,
-        recentFailures: sources.recentFailures,
-        unreadArticlesCount: userSources.unreadCount,
-        url: sources.url,
-      })
-      .from(userSources)
-      .where(eq(userSources.userId, userId))
-      .innerJoin(sources, eq(sources.id, userSources.sourceId))
-      .orderBy(userSources.name);
+  public async getUserSources(userId: number): Promise<UserSourceRow[]> {
+    return await this.drizzleConnection.$client<UserSourceRow[]>`
+      SELECT
+        s.favicon_hash AS "faviconFingerprint",
+        s.home_url AS "homeUrl",
+        s.id AS "id",
+        s.kind AS "kind",
+        s.last_success AS "lastSuccess",
+        us.name AS "name",
+        us.parent_id AS "parentId",
+        us.paused_until AS "pausedUntil",
+        s.recent_failure_details AS "recentFailureDetails",
+        s.recent_failures AS "recentFailures",
+        us.unread_count AS "unreadArticlesCount",
+        s.url AS "url"
+      FROM user_sources us
+      INNER JOIN sources s ON s.id = us.source_id
+      WHERE us.user_id = ${userId}
+      ORDER BY us.name
+    `;
   }
 
   public async recomputeUnreadCounts(
@@ -297,38 +308,60 @@ export class UserSourcesDataService {
     userId?: number,
   ): Promise<Record<string, number> | undefined> {
     if (sourceIds.length === 0) return userId === undefined ? undefined : {};
-    const unread = this.drizzleConnection
-      .select({ count: count() })
-      .from(articles)
-      .leftJoin(userArticles, userArticleStateJoin(userSources.userId))
-      .where(
-        and(
-          eq(articles.sourceId, userSources.sourceId),
-          subscriptionSeesArticle(
-            articles.lastSeenInFeedAt,
-            userSources.createdAt,
-          ),
-          unreadCondition,
-        ),
-      );
-    const recount = this.drizzleConnection
-      .update(userSources)
-      .set({ unreadCount: sql`(${unread})` })
-      .where(
-        and(
-          inArray(userSources.sourceId, sourceIds),
-          userId === undefined ? undefined : eq(userSources.userId, userId),
-        ),
-      );
+    const client: SQL = this.drizzleConnection.$client;
+    const sourceIdArray = client.array(sourceIds, "int4");
     if (userId === undefined) {
-      await recount;
+      await client`
+        UPDATE user_sources
+        SET unread_count = (
+          SELECT COUNT(*)
+          FROM articles a
+          LEFT JOIN user_articles ua
+            ON ua.user_id = user_sources.user_id
+           AND ua.source_id = a.source_id
+           AND ua.guid = a.guid
+          WHERE a.source_id = user_sources.source_id
+            AND a.last_seen_in_feed_at >= user_sources.created_at
+            AND (
+              ua.user_id IS NULL
+              OR (
+                ua.deleted_at IS NULL
+                AND (ua.read_at IS NULL OR a.updated_at > ua.read_at)
+              )
+            )
+        )
+        WHERE source_id = ANY(${sourceIdArray})
+      `;
       return undefined;
     }
-    const rows = await recount.returning({
-      pausedUntil: userSources.pausedUntil,
-      sourceId: userSources.sourceId,
-      unreadCount: userSources.unreadCount,
-    });
+    const rows = await client<
+      { pausedUntil: Date | null; sourceId: number; unreadCount: number }[]
+    >`
+      UPDATE user_sources
+      SET unread_count = (
+        SELECT COUNT(*)
+        FROM articles a
+        LEFT JOIN user_articles ua
+          ON ua.user_id = ${userId}
+         AND ua.source_id = a.source_id
+         AND ua.guid = a.guid
+        WHERE a.source_id = user_sources.source_id
+          AND a.last_seen_in_feed_at >= user_sources.created_at
+          AND (
+            ua.user_id IS NULL
+            OR (
+              ua.deleted_at IS NULL
+              AND (ua.read_at IS NULL OR a.updated_at > ua.read_at)
+            )
+          )
+      )
+      WHERE user_id = ${userId}
+        AND source_id = ANY(${sourceIdArray})
+      RETURNING
+        paused_until AS "pausedUntil",
+        source_id AS "sourceId",
+        unread_count AS "unreadCount"
+    `;
     const counts: Record<string, number> = {};
     for (const row of rows) {
       counts[String(row.sourceId)] = isSnoozed(row.pausedUntil)
