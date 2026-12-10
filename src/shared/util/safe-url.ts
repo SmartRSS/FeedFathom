@@ -18,8 +18,12 @@ export const secureOrigin = (value: string): string | undefined => {
     : undefined;
 };
 
+const canonicalHttpUrl =
+  /^https?:\/\/(?:[a-z0-9](?:[a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}\/[A-Za-z0-9\-._~!$&()*+,;=:@/?#%]*$/;
+
 export const safeHttpUrl = (value: string, baseUrl: string): string => {
   if (!value) return "";
+  if (canonicalHttpUrl.test(value) && !value.includes("/.")) return value;
   const url = URL.parse(value) ?? URL.parse(value, baseUrl);
   return url && isHttp(url) ? url.href : "";
 };

@@ -1,13 +1,18 @@
 import { and, eq, notExists } from "drizzle-orm";
-import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
-import type * as schema from "#platform/db/schema.ts";
+import type { DatabaseConnection } from "#platform/db/connection.ts";
 import { userFolders } from "#platform/db/schemas/user-folders.ts";
 import { userSources } from "#platform/db/schemas/user-sources.ts";
 
+type UserFolderRow = {
+  createdAt: Date;
+  id: number;
+  name: string;
+  updatedAt: Date;
+  userId: number;
+};
+
 export class FoldersDataService {
-  constructor(
-    private readonly drizzleConnection: BunSQLDatabase<typeof schema>,
-  ) {}
+  constructor(private readonly drizzleConnection: DatabaseConnection) {}
 
   public async createFolder(userId: number, name: string) {
     const [folder] = await this.drizzleConnection
@@ -18,12 +23,18 @@ export class FoldersDataService {
     return folder;
   }
 
-  public async getUserFolders(userId: number) {
-    return await this.drizzleConnection
-      .select()
-      .from(userFolders)
-      .where(eq(userFolders.userId, userId))
-      .orderBy(userFolders.name);
+  public async getUserFolders(userId: number): Promise<UserFolderRow[]> {
+    return await this.drizzleConnection.$client<UserFolderRow[]>`
+      SELECT
+        created_at AS "createdAt",
+        id AS "id",
+        name AS "name",
+        updated_at AS "updatedAt",
+        user_id AS "userId"
+      FROM user_folders
+      WHERE user_id = ${userId}
+      ORDER BY name
+    `;
   }
 
   public async renameFolder(userId: number, folderId: number, name: string) {

@@ -55,6 +55,14 @@ export const articles = pgTable(
     ),
     index("last_seen_in_feed_at_idx").on(table.lastSeenInFeedAt),
     index("articles_published_id_idx").on(table.publishedAt, table.id),
+    index("articles_published_covering_idx").on(
+      table.publishedAt,
+      table.id,
+      table.sourceId,
+      table.guid,
+      table.lastSeenInFeedAt,
+      table.updatedAt,
+    ),
     index("articles_source_published_covering_idx").on(
       table.sourceId,
       table.publishedAt,

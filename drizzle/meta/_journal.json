@@ -134,6 +134,13 @@
       "when": 1795788722234,
       "tag": "0018_sudden_thundra",
       "breakpoints": true
+    },
+    {
+      "idx": 19,
+      "version": "7",
+      "when": 1796855142355,
+      "tag": "0019_aromatic_gunslinger",
+      "breakpoints": true
     }
   ]
 }

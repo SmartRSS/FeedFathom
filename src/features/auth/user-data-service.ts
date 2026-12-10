@@ -1,17 +1,7 @@
 import crypto from "node:crypto";
-import {
-  and,
-  desc,
-  eq,
-  exists,
-  gt,
-  isNull,
-  lt,
-  ne,
-  or,
-  sql,
-} from "drizzle-orm";
+import { and, eq, exists, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
+import type { DatabaseConnection } from "#platform/db/connection.ts";
 import type * as schema from "#platform/db/schema.ts";
 import type { UserEventPublisher } from "#platform/user-events.ts";
 import { SESSION_TTL_DAYS, sessions } from "#platform/db/schemas/sessions.ts";
@@ -80,9 +70,22 @@ export function authenticateStatement(
 
 const unknownUserAgent = "UNKNOWN";
 
+type AuthenticatedUserRow = {
+  email: string;
+  id: number;
+  isAdmin: boolean;
+  name: string;
+  status: "active" | "inactive";
+};
+
+type AuthenticatedTouchRow = AuthenticatedUserRow & {
+  touchSession: boolean;
+  touchUser: boolean;
+};
+
 export class UsersDataService {
   constructor(
-    private readonly drizzleConnection: BunSQLDatabase<typeof schema>,
+    private readonly drizzleConnection: DatabaseConnection,
     private readonly userEventPublisher?: Pick<UserEventPublisher, "publish">,
   ) {}
 
@@ -233,33 +236,126 @@ export class UsersDataService {
     sid: string,
     userAgent: null | string,
     touch = true,
-  ) {
-    const rows = await authenticateStatement(
-      this.drizzleConnection,
-      sid,
-      userAgent,
-      touch,
-    );
-    return rows.at(0);
+  ): Promise<AuthenticatedUserRow | undefined> {
+    const client = this.drizzleConnection.$client;
+    if (!touch) {
+      const rows = await client<AuthenticatedUserRow[]>`
+        SELECT
+          u.email AS "email",
+          u.id AS "id",
+          u.is_admin AS "isAdmin",
+          u.name AS "name",
+          u.status AS "status"
+        FROM sessions s
+        INNER JOIN users u ON u.id = s.user_id
+        WHERE s.sid = ${sid}
+          AND s.expires_at > NOW()
+          AND u.status = 'active'
+      `;
+      return rows[0];
+    }
+
+    const rows = await client<AuthenticatedTouchRow[]>`
+      SELECT
+        u.email AS "email",
+        u.id AS "id",
+        u.is_admin AS "isAdmin",
+        u.name AS "name",
+        u.status AS "status",
+        (
+          s.last_used_at < NOW() - INTERVAL '1 minute'
+          OR s.user_agent IS DISTINCT FROM COALESCE(${userAgent}, s.user_agent)
+        ) AS "touchSession",
+        (u.last_seen_at < NOW() - INTERVAL '1 day') AS "touchUser"
+      FROM sessions s
+      INNER JOIN users u ON u.id = s.user_id
+      WHERE s.sid = ${sid}
+        AND s.expires_at > NOW()
+        AND u.status = 'active'
+    `;
+    const row = rows[0];
+    if (!row) return undefined;
+
+    if (row.touchSession && row.touchUser) {
+      await Promise.all([
+        client`
+          UPDATE sessions
+          SET last_used_at = NOW(), user_agent = COALESCE(${userAgent}, user_agent)
+          WHERE sid = ${sid}
+            AND (
+              last_used_at < NOW() - INTERVAL '1 minute'
+              OR user_agent IS DISTINCT FROM COALESCE(${userAgent}, user_agent)
+            )
+        `,
+        client`
+          UPDATE users
+          SET last_seen_at = NOW()
+          WHERE id = ${row.id}
+            AND last_seen_at < NOW() - INTERVAL '1 day'
+        `,
+      ]);
+    } else if (row.touchSession) {
+      await client`
+        UPDATE sessions
+        SET last_used_at = NOW(), user_agent = COALESCE(${userAgent}, user_agent)
+        WHERE sid = ${sid}
+          AND (
+            last_used_at < NOW() - INTERVAL '1 minute'
+            OR user_agent IS DISTINCT FROM COALESCE(${userAgent}, user_agent)
+          )
+      `;
+    } else if (row.touchUser) {
+      await client`
+        UPDATE users
+        SET last_seen_at = NOW()
+        WHERE id = ${row.id}
+          AND last_seen_at < NOW() - INTERVAL '1 day'
+      `;
+    }
+
+    return {
+      email: row.email,
+      id: row.id,
+      isAdmin: row.isAdmin,
+      name: row.name,
+      status: row.status,
+    };
   }
 
-  public async listSessions(userId: number, currentSid: string) {
-    return await this.drizzleConnection
-      .select({
-        createdAt: sessions.createdAt,
-        current: sql<boolean>`${sessions.sid} = ${currentSid}`,
-        expiresAt: sessions.expiresAt,
-        id: sessions.id,
-        lastUsedAt: sessions.lastUsedAt,
-        userAgent: sql<
-          null | string
-        >`NULLIF(${sessions.userAgent}, ${unknownUserAgent})`,
-      })
-      .from(sessions)
-      .where(
-        and(eq(sessions.userId, userId), gt(sessions.expiresAt, sql`NOW()`)),
-      )
-      .orderBy(desc(sessions.lastUsedAt), desc(sessions.id));
+  public async listSessions(
+    userId: number,
+    currentSid: string,
+  ): Promise<
+    {
+      createdAt: Date;
+      current: boolean;
+      expiresAt: Date;
+      id: number;
+      lastUsedAt: Date;
+      userAgent: null | string;
+    }[]
+  > {
+    return await this.drizzleConnection.$client<
+      {
+        createdAt: Date;
+        current: boolean;
+        expiresAt: Date;
+        id: number;
+        lastUsedAt: Date;
+        userAgent: null | string;
+      }[]
+    >`
+      SELECT
+        created_at AS "createdAt",
+        sid = ${currentSid} AS "current",
+        expires_at AS "expiresAt",
+        id AS "id",
+        last_used_at AS "lastUsedAt",
+        NULLIF(user_agent, ${unknownUserAgent}) AS "userAgent"
+      FROM sessions
+      WHERE user_id = ${userId} AND expires_at > NOW()
+      ORDER BY last_used_at DESC, id DESC
+    `;
   }
 
   public async deleteSessionById(userId: number, sessionId: number) {

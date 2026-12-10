@@ -1,8 +1,12 @@
 import { SQL } from "bun";
-import { drizzle } from "drizzle-orm/bun-sql";
+import { type BunSQLDatabase, drizzle } from "drizzle-orm/bun-sql";
 import type { AppConfig } from "#platform/config.ts";
 import * as schema from "#platform/db/schema.ts";
 import journal from "../../../drizzle/meta/_journal.json";
+
+export type DatabaseConnection = BunSQLDatabase<typeof schema> & {
+  $client: SQL;
+};
 
 export function createDrizzleConnection(
   databaseUrl: AppConfig["DATABASE_URL"],
@@ -14,7 +18,7 @@ export function createDrizzleConnection(
       maxLifetime: 1_800,
     }),
   }: { client?: SQL; max?: number } = {},
-) {
+): DatabaseConnection {
   return drizzle(client, { schema });
 }
 
