@@ -130,7 +130,7 @@ export const foundFeedsResponse = type({
   "+": "delete",
   title: "string",
   url: "string",
-  websub: "boolean | null",
+  websub: "boolean",
 }).array();
 
 export const webSubProbeResponse = type({ "+": "delete", websub: "boolean" });

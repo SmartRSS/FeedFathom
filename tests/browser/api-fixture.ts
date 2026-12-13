@@ -606,26 +606,26 @@ export async function installApiFixture(
               {
                 title: "Slow feed",
                 url: "https://preview.example/slow.xml",
-                websub: null,
+                websub: false,
               },
               {
                 title: "Fast feed",
                 url: "https://preview.example/fast.xml",
-                websub: null,
+                websub: false,
               },
             ]
           : [
               {
                 title: "Tech Preview",
                 url: "https://preview.example/feed.xml",
-                websub: null,
+                websub: false,
               },
               ...(options.websubFeed
                 ? [
                     {
                       title: "Tech Comments",
                       url: "https://preview.example/comments.xml",
-                      websub: null,
+                      websub: false,
                     },
                   ]
                 : []),

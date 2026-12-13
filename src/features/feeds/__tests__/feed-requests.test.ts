@@ -76,7 +76,7 @@ test("find reads feed titles in the page's own charset", async () => {
   const { found, probed } = await find(html, "text/html; charset=windows-1251");
 
   expect(found).toEqual([
-    { title: "Новости", url: "https://site.example/rss", websub: null },
+    { title: "Новости", url: "https://site.example/rss", websub: false },
   ]);
   expect(probed).toEqual([]);
 });

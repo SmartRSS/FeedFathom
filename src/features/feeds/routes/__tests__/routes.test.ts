@@ -422,7 +422,7 @@ test.each([
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([
-      { title, url: feedUrl, websub: null },
+      { title, url: feedUrl, websub: false },
     ]);
     expect(fetched).toEqual([requestedUrl]);
     expect(probed).toEqual([]);

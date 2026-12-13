@@ -32,7 +32,11 @@ import { Enclosures } from "./enclosures.tsx";
 import { api, ApiError, failureDetails, messageOf } from "./api.ts";
 import { ArticleMarkup } from "./article-markup.tsx";
 import { FailureDetails } from "./failure-details.tsx";
-import { websiteValidationMessage, withScheme } from "./discovery-behavior.ts";
+import {
+  webSubProbeCandidates,
+  websiteValidationMessage,
+  withScheme,
+} from "./discovery-behavior.ts";
 import {
   isNewsletterAddress,
   newsletterAddress,
@@ -177,8 +181,7 @@ export function FeedDiscovery(props: {
 
   async function probeWebSub(found: FoundFeed[], signal: AbortSignal) {
     /* eslint-disable no-await-in-loop -- Each probe waits for the host the previous one used, and a click on a feed cancels the rest. */
-    for (const feed of found) {
-      if (feed.websub !== null) continue;
+    for (const feed of webSubProbeCandidates(found)) {
       try {
         const { websub } = await api(
           `/websub?feedUrl=${encodeURIComponent(feed.url)}`,
@@ -400,7 +403,7 @@ export function FeedDiscovery(props: {
                     >
                       <strong>
                         {item.title}
-                        <Show when={webSubFeeds().has(item.url)}>
+                        <Show when={item.websub || webSubFeeds().has(item.url)}>
                           <span
                             class="websub-badge"
                             title="This feed pushes updates instantly via WebSub instead of waiting to be polled."

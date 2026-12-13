@@ -308,7 +308,7 @@ export function createFeedRequestHandlers({
           feeds: [{ ...openRssSuggestion(response.url), websub: false }],
         };
       return {
-        feeds: feeds.map(({ title, url }) => ({ title, url, websub: null })),
+        feeds: feeds.map(({ title, url }) => ({ title, url, websub: false })),
       };
     } catch (error: unknown) {
       if (isNoAnswerError(error)) throw error;
