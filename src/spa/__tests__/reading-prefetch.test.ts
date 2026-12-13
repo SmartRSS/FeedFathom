@@ -83,3 +83,11 @@ test("cancelling a press aborts only a request the press started", () => {
   expect(pressed.controller.signal.aborted).toBe(false);
   expect(nine.controller.signal.aborted).toBe(false);
 });
+
+test("an open adopts the article fetched ahead for it", async () => {
+  const { calls, fetches } = countingFetches(async (id) => article(id));
+  fetches.fetchAhead(7);
+  await Bun.sleep(0);
+  expect(await fetches.open(7).request).toEqual(article(7));
+  expect(calls).toEqual([7]);
+});

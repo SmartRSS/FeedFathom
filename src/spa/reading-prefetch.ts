@@ -24,14 +24,14 @@ type ArticleFetch = {
   failed?: boolean;
   request: Promise<Article>;
 };
-type Press = { fetch: ArticleFetch; id: number; owned: boolean };
+type Ahead = { fetch: ArticleFetch; id: number; owned: boolean };
 
 const hoverDelayMs = 150;
 
 export class ArticleFetches {
   readonly #request: ArticleRequest;
   readonly #inFlight = new Map<number, ArticleFetch>();
-  #press: Press | undefined;
+  #ahead: Ahead | undefined;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(request: ArticleRequest) {
@@ -39,15 +39,20 @@ export class ArticleFetches {
   }
 
   open(id: number): ArticleFetch {
-    const press = this.#press;
-    this.#press = undefined;
+    const ahead = this.#ahead;
+    this.#ahead = undefined;
     if (
-      press?.id === id &&
-      !press.fetch.failed &&
-      !press.fetch.controller.signal.aborted
+      ahead?.id === id &&
+      !ahead.fetch.failed &&
+      !ahead.fetch.controller.signal.aborted
     )
-      return press.fetch;
+      return ahead.fetch;
     return this.#fetch(id);
+  }
+
+  fetchAhead(id: number): void {
+    const owned = !this.#inFlight.has(id);
+    this.#ahead = { fetch: this.#fetch(id), id, owned };
   }
 
   prefetch(id: number, openedId: number | undefined): void {
@@ -70,17 +75,16 @@ export class ArticleFetches {
   }
 
   press(event: PointerEvent, id: number, openedId: number | undefined): void {
-    this.#press = undefined;
+    this.#ahead = undefined;
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
     if (saveData() || openedId === id) return;
-    const owned = !this.#inFlight.has(id);
-    this.#press = { fetch: this.#fetch(id), id, owned };
+    this.fetchAhead(id);
   }
 
   cancelPress(): void {
-    if (this.#press?.owned) this.#press.fetch.controller.abort();
-    this.#press = undefined;
+    if (this.#ahead?.owned) this.#ahead.fetch.controller.abort();
+    this.#ahead = undefined;
   }
 
   hover(id: number, openedId: number | undefined): void {

@@ -21,6 +21,12 @@ export function restoredSelection(
   };
 }
 
+export function restoredArticleId(snapshot: AppSnapshot): number | undefined {
+  const ids = snapshot.selectedIds ?? [];
+  if (ids.length > 1) return undefined;
+  return ids[0] ?? snapshot.articleId;
+}
+
 export class SessionRestore {
   readonly store: ReadingSessionStore;
   readonly #restoring = createSignal(false);

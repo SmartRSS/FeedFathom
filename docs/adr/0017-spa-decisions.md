@@ -139,6 +139,12 @@ The snapshot is read before any await, so a reload restores the state the tab le
 
 While a restore is in progress nothing records over the stored snapshot and the scroll-past observer stays off, so the programmatic scroll that applies it is never taken for the user scrolling past rows (#718). A plain `#active` field mirrors the `restoring` signal because a signal write shows in its reads only after Solid's next flush, and `select()` cancels and records in one go. After `finish()`, the observer's first pass only takes note of the rows on screen; they become eligible once they leave and re-enter the viewport.
 
+### A restore fetches its open article beside the tree
+
+**Where:** `src/spa/dashboard.tsx`, `boot()`; `src/spa/session-restore.ts`, `restoredArticleId()`; `src/spa/reading-prefetch.ts`, `ArticleFetches.fetchAhead()`
+
+The article a restored session will open is known from the snapshot before anything loads, so `boot()` requests it next to the tree and the reader's open adopts that request, as a click adopts its press's. Fetched after the list, its answer waited behind the task that renders the tree and list and behind the scroll-restore frame, and the reader painted one or two frames after the list. A multiple selection opens nothing, so nothing is fetched; when the restore abandons or the article has left the list, the one early GET is wasted.
+
 ### The reading session is one versioned blob in two storages
 
 **Where:** `src/spa/reading-session.ts`, `parseReadingSession()`, `ReadingSessionStore`

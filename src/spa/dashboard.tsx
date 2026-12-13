@@ -69,7 +69,11 @@ import {
   UPDATE_RELOAD_EVENT,
   type AppSnapshot,
 } from "./reading-session.ts";
-import { restoredSelection, SessionRestore } from "./session-restore.ts";
+import {
+  restoredArticleId,
+  restoredSelection,
+  SessionRestore,
+} from "./session-restore.ts";
 import {
   removalOutcome,
   soleSelectedIndex,
@@ -589,6 +593,8 @@ export function Dashboard() {
     const snapshot = restore.store.takeSnapshot();
     const restored = preview() ? undefined : snapshot;
     if (restored) restore.begin();
+    const restoredArticle = restored && restoredArticleId(restored);
+    if (restoredArticle !== undefined) fetches.fetchAhead(restoredArticle);
     try {
       const unloaded = tree();
       const fresh = loadTree();

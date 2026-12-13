@@ -1,7 +1,11 @@
 import { describe, expect, test } from "bun:test";
 import type { AppSnapshot } from "../reading-session.ts";
 import { ReadingSessionStore } from "../reading-session.ts";
-import { restoredSelection, SessionRestore } from "../session-restore.ts";
+import {
+  restoredArticleId,
+  restoredSelection,
+  SessionRestore,
+} from "../session-restore.ts";
 
 const snapshot = (patch: Partial<AppSnapshot>): AppSnapshot => ({
   articleFilter: "unread",
@@ -12,6 +16,23 @@ const snapshot = (patch: Partial<AppSnapshot>): AppSnapshot => ({
   ...patch,
 });
 const rows = [{ id: 10 }, { id: 11 }, { id: 12 }, { id: 13 }];
+
+describe("restoredArticleId", () => {
+  test("names the article a single restored selection opens", () => {
+    expect(restoredArticleId(snapshot({ selectedIds: [12] }))).toBe(12);
+    expect(restoredArticleId(snapshot({ articleId: 11 }))).toBe(11);
+    expect(
+      restoredArticleId(snapshot({ articleId: 11, selectedIds: [12] })),
+    ).toBe(12);
+  });
+
+  test("names none for a multiple or empty selection", () => {
+    expect(restoredArticleId(snapshot({ selectedIds: [12, 11] }))).toBe(
+      undefined,
+    );
+    expect(restoredArticleId(snapshot({}))).toBe(undefined);
+  });
+});
 
 describe("restoredSelection", () => {
   test("reselects the rows the snapshot named, by id", () => {
