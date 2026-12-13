@@ -182,7 +182,8 @@ export async function createServerApp(
       console.error(`Deadline exceeded on ${path}`);
       return jsonError("This site isn't responding right now.", 504);
     }
-    if (request.signal.aborted) return new Response(null, { status: 499 });
+    if (request.signal.aborted && error === request.signal.reason)
+      return new Response(null, { status: 499 });
     console.error(`Unhandled error on ${path}:`, error);
     return jsonError("Internal Server Error", 500);
   }
