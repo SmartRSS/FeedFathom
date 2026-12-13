@@ -19,14 +19,19 @@ export function neighbours<T>(
 }
 
 type ArticleRequest = (id: number, signal: AbortSignal) => Promise<Article>;
-type ArticleFetch = { controller: AbortController; request: Promise<Article> };
+type ArticleFetch = {
+  controller: AbortController;
+  failed?: boolean;
+  request: Promise<Article>;
+};
+type Press = { fetch: ArticleFetch; id: number; owned: boolean };
 
 const hoverDelayMs = 150;
 
 export class ArticleFetches {
   readonly #request: ArticleRequest;
   readonly #inFlight = new Map<number, ArticleFetch>();
-  #press: AbortController | undefined;
+  #press: Press | undefined;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(request: ArticleRequest) {
@@ -34,7 +39,14 @@ export class ArticleFetches {
   }
 
   open(id: number): ArticleFetch {
+    const press = this.#press;
     this.#press = undefined;
+    if (
+      press?.id === id &&
+      !press.fetch.failed &&
+      !press.fetch.controller.signal.aborted
+    )
+      return press.fetch;
     return this.#fetch(id);
   }
 
@@ -61,12 +73,13 @@ export class ArticleFetches {
     this.#press = undefined;
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
-    if (saveData() || openedId === id || this.#inFlight.has(id)) return;
-    this.#press = this.#fetch(id).controller;
+    if (saveData() || openedId === id) return;
+    const owned = !this.#inFlight.has(id);
+    this.#press = { fetch: this.#fetch(id), id, owned };
   }
 
   cancelPress(): void {
-    this.#press?.abort();
+    if (this.#press?.owned) this.#press.fetch.controller.abort();
     this.#press = undefined;
   }
 
@@ -87,10 +100,15 @@ export class ArticleFetches {
     const existing = this.#inFlight.get(id);
     if (existing && !existing.controller.signal.aborted) return existing;
     const controller = new AbortController();
-    const entry = { controller, request: this.#request(id, controller.signal) };
+    const entry: ArticleFetch = {
+      controller,
+      request: this.#request(id, controller.signal),
+    };
     this.#inFlight.set(id, entry);
     void entry.request
-      .catch(() => {})
+      .catch(() => {
+        entry.failed = true;
+      })
       .finally(() => {
         if (this.#inFlight.get(id) === entry) this.#inFlight.delete(id);
       });
