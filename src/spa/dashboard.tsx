@@ -163,6 +163,10 @@ import removeRaw from "./assets/icons/System/delete-bin-7-fill.svg?raw";
 import selectAllRaw from "./assets/icons/System/list-check-fill.svg?raw";
 import shareRaw from "./assets/icons/System/share-fill.svg?raw";
 
+const shimmerDelayMs = 120;
+const shimmerSoon = (element: HTMLElement) =>
+  setTimeout(() => element.classList.add("shimmer"), shimmerDelayMs);
+
 const TREE_SKELETON_NAMES = [
   "Example Feed Name",
   "A Longer Podcast Title",
@@ -1339,7 +1343,7 @@ export function Dashboard() {
                   type="search"
                 />
               </Show>
-              <ul class="tree skeleton" aria-hidden="true">
+              <ul class="tree skeleton" aria-hidden="true" ref={shimmerSoon}>
                 <For each={[...Array(50).keys()]}>
                   {(index) => (
                     <li>
@@ -1595,7 +1599,11 @@ export function Dashboard() {
           <Show
             when={!(list.loading() || (treeLoading() && !selectedNode()))}
             fallback={
-              <div class="article-list skeleton" aria-hidden="true">
+              <div
+                class="article-list skeleton"
+                aria-hidden="true"
+                ref={shimmerSoon}
+              >
                 <div class="date-group" />
                 <For each={[...Array(30).keys()]}>
                   {(index) => (
@@ -1803,12 +1811,16 @@ export function Dashboard() {
                   </Show>
                 }
               >
-                <h1 class="skeleton-text" aria-hidden="true">
+                <h1 class="skeleton-text" aria-hidden="true" ref={shimmerSoon}>
                   An Example Article Headline
                 </h1>
                 <For each={READER_SKELETON_PARAGRAPHS}>
                   {(paragraph) => (
-                    <p class="skeleton-text" aria-hidden="true">
+                    <p
+                      class="skeleton-text"
+                      aria-hidden="true"
+                      ref={shimmerSoon}
+                    >
                       {paragraph}
                     </p>
                   )}

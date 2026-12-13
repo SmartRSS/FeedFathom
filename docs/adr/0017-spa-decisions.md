@@ -479,9 +479,11 @@ A nested folder list also matches `.tree` and can pick up its scroll-container t
 
 ### Skeleton shimmer animates a transform
 
-**Where:** `src/spa/style.css`, `.skeleton-text::after`, `@keyframes skeleton-sweep`; `tests/browser/spa.spec.ts`, "sweeps the skeleton by transform, and not at all under reduced motion"
+**Where:** `src/spa/style.css`, `.skeleton-text::after`, `@keyframes skeleton-sweep`; `src/spa/dashboard.tsx`, `shimmerSoon`; `tests/browser/spa.spec.ts`, "sweeps the skeleton by transform, and not at all under reduced motion"
 
 The loading skeleton renders about 190 bars (#881). Sliding each bar's pseudo-element by `transform` stays on the compositor, while animating the bar's own `background-position` repaints every bar on every frame. The sweep is off under reduced motion.
+
+The sweep waits until a skeleton has been up for 120 ms, and then starts 120 ms into its cycle, where the bar still shows only the gradient's plain end, so it looks as if it had run from the first frame. A fast start replaces the skeleton before then and never builds the 190 animated gradient layers; on a reload that took 11–16% off the time to a usable dashboard and a quarter of the renderer's instructions.
 
 ## New-article signal
 

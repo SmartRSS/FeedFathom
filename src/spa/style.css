@@ -2310,9 +2310,22 @@ img.skeleton-row {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 400%;
-  background-image: var(--skeleton-shimmer);
-  animation: skeleton-sweep 1.4s ease infinite;
+  width: 100%;
+  background: var(--grey-20);
+}
+/* The sweep starts once a skeleton has been up for 120 ms (the shimmer class,
+   added by shimmerSoon() in dashboard.tsx), 120 ms into its cycle. Until
+   about 190 ms into a cycle the bar's window shows only the gradient's plain
+   --grey-20 end, which is what the bar paints before that, so the sweep looks
+   the same; a skeleton that a fast start replaces sooner never builds its
+   190 gradient layers and animations at all. */
+@media (prefers-reduced-motion: no-preference) {
+  .shimmer :is(.skeleton-row, .skeleton-text)::after,
+  .skeleton-text.shimmer::after {
+    width: 400%;
+    background: var(--skeleton-shimmer);
+    animation: skeleton-sweep 1.4s ease -120ms infinite;
+  }
 }
 /* Shorter than the line box and centered on it, so the bar spans roughly
    ascender-top to baseline instead of the full ascender-to-descender line
