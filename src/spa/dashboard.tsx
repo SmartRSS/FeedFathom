@@ -125,7 +125,7 @@ import {
   mapArticleKey,
   type ArticleCommand,
 } from "./keyboard-shortcuts.ts";
-import { ArticleFetches } from "./reading-prefetch.ts";
+import { ArticleFetches, saveData } from "./reading-prefetch.ts";
 import { showUnreadTotal } from "./news-signal.ts";
 import { createNewArticleSignal } from "./new-article-signal.ts";
 import { createOfflineSync } from "./offline-sync.ts";
@@ -598,7 +598,8 @@ export function Dashboard() {
     const restored = preview() ? undefined : snapshot;
     if (restored) restore.begin();
     const restoredArticle = restored && restoredArticleId(restored);
-    if (restoredArticle !== undefined) fetches.fetchAhead(restoredArticle);
+    if (restoredArticle !== undefined && !saveData())
+      fetches.fetchAhead(restoredArticle);
     try {
       const unloaded = tree();
       const fresh = loadTree();

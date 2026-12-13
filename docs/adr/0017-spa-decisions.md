@@ -143,7 +143,7 @@ While a restore is in progress nothing records over the stored snapshot and the 
 
 **Where:** `src/spa/dashboard.tsx`, `boot()`; `src/spa/session-restore.ts`, `restoredArticleId()`; `src/spa/reading-prefetch.ts`, `ArticleFetches.fetchAhead()`
 
-The article a restored session will open is known from the snapshot before anything loads, so `boot()` requests it next to the tree and the reader's open adopts that request, as a click adopts its press's. Fetched after the list, its answer waited behind the task that renders the tree and list and behind the scroll-restore frame, and the reader painted one or two frames after the list. A multiple selection opens nothing, so nothing is fetched; when the restore abandons or the article has left the list, the one early GET is wasted.
+The article a restored session will open is known from the snapshot before anything loads, so `boot()` requests it next to the tree and the reader's open adopts that request, as a click adopts its press's. Fetched after the list, its answer waited behind the task that renders the tree and list and behind the scroll-restore frame, and the reader painted one or two frames after the list. A multiple selection opens nothing, so nothing is fetched; when the restore abandons or the article has left the list, the one early GET is wasted. Under Save Data it is skipped like any other prefetch, and the reader fetches the article when the restore opens it.
 
 ### The reading session is one versioned blob in two storages
 
@@ -351,7 +351,7 @@ A press, a hover and the click that follows share one request per article id, be
 
 ### Prefetch honours Save Data
 
-**Where:** `src/spa/reading-prefetch.ts`, `saveData()`
+**Where:** `src/spa/reading-prefetch.ts`, `saveData()`; `src/spa/dashboard.tsx`, `boot()`
 
 Save Data is the user telling every site to send fewer bytes, and a prefetch is exactly what they asked not to receive. Browsers without `navigator.connection` (Safari, Firefox) read as unconstrained. The member exists in Chromium but not in TypeScript's DOM library, so it is read through a narrow type assertion.
 
