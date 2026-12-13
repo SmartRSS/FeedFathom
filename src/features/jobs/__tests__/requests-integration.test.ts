@@ -78,26 +78,32 @@ test("the request event reader sees a reply posted before it started reading", a
     connection: workerConnection,
   });
   const lateConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
-  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
-  worker.on("completed", () => answer());
-  const job = await queue.add("ping", {});
-  await answered;
+  let late: QueueEvents | undefined;
+  try {
+    const { promise: answered, resolve: answer } =
+      Promise.withResolvers<void>();
+    worker.on("completed", () => answer());
+    const job = await queue.add("ping", {});
+    await answered;
 
-  const late = new QueueEvents(queueName, {
-    connection: lateConnection,
-    ...workerRequestEventsOptions,
-  });
-  const seen = await new Promise((resolve) => {
-    late.on("completed", ({ jobId, returnvalue }) => {
-      if (jobId === job.id) resolve(returnvalue);
+    late = new QueueEvents(queueName, {
+      connection: lateConnection,
+      ...workerRequestEventsOptions,
     });
-  });
+    const reader = late;
+    const seen = await new Promise((resolve) => {
+      reader.on("completed", ({ jobId, returnvalue }) => {
+        if (jobId === job.id) resolve(returnvalue);
+      });
+    });
 
-  expect(seen).toBe("answer");
-  await Promise.all([late.close(), worker.close()]);
-  await queue.obliterate({ force: true });
-  await queue.close();
-  await lateConnection.quit();
+    expect(seen).toBe("answer");
+  } finally {
+    await Promise.all([late?.close(), worker.close()]);
+    await queue.obliterate({ force: true });
+    await queue.close();
+    await lateConnection.quit();
+  }
 });
 
 const config = strictFake<AppConfig>({
