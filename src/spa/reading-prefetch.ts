@@ -23,10 +23,12 @@ type ArticleFetch = {
   controller: AbortController;
   failed?: boolean;
   request: Promise<Article>;
+  startedAt: number;
 };
 type Ahead = { fetch: ArticleFetch; id: number; owned: boolean };
 
 const hoverDelayMs = 150;
+const aheadFreshMs = 60_000;
 
 export class ArticleFetches {
   readonly #request: ArticleRequest;
@@ -44,7 +46,8 @@ export class ArticleFetches {
     if (
       ahead?.id === id &&
       !ahead.fetch.failed &&
-      !ahead.fetch.controller.signal.aborted
+      !ahead.fetch.controller.signal.aborted &&
+      Date.now() - ahead.fetch.startedAt < aheadFreshMs
     )
       return ahead.fetch;
     return this.#fetch(id);
@@ -107,6 +110,7 @@ export class ArticleFetches {
     const entry: ArticleFetch = {
       controller,
       request: this.#request(id, controller.signal),
+      startedAt: Date.now(),
     };
     this.#inFlight.set(id, entry);
     void entry.request

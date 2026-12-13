@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { expect, setSystemTime, test } from "bun:test";
 import type { Article } from "#shared/contracts/responses.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 import { offlineUnread, prefetchNext } from "../preferences.ts";
@@ -90,4 +90,20 @@ test("an open adopts the article fetched ahead for it", async () => {
   await Bun.sleep(0);
   expect(await fetches.open(7).request).toEqual(article(7));
   expect(calls).toEqual([7]);
+});
+
+test("an open fetches again once the article fetched ahead is a minute old", async () => {
+  const { calls, fetches } = countingFetches(async (id) => article(id));
+  const start = Date.now();
+  try {
+    setSystemTime(start);
+    fetches.fetchAhead(7);
+    await Bun.sleep(0);
+    setSystemTime(start + 60_000);
+
+    expect(await fetches.open(7).request).toEqual(article(7));
+    expect(calls).toEqual([7, 7]);
+  } finally {
+    setSystemTime();
+  }
 });
