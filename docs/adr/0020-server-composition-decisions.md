@@ -41,7 +41,7 @@ Elysia hooks only reach routes registered after them, so every route group is `.
 
 **Where:** `src/server-app.ts`, the error hook in `createServerApp()`
 
-Elysia's own `ValidationError` body dumps its internal validation state, so it is replaced with the plain `invalidRequestMessage` envelope clients read. A `MailRejectedError` is the sender's fault: it answers the mail relay's rejection status so the relay bounces it, and it is not logged as an error, which keeps spam to unknown addresses out of the error log. An `HttpDeadlineError` is our own budget running out, an upstream timeout rather than a malformed request, so it answers 504. A request the worker did not answer in time throws the same error, so it answers 504 too (ADR 0012).
+Elysia's own `ValidationError` body dumps its internal validation state, so it is replaced with the plain `invalidRequestMessage` envelope clients read. A `MailRejectedError` is the sender's fault: it answers the mail relay's rejection status so the relay bounces it, and it is not logged as an error, which keeps spam to unknown addresses out of the error log. An `HttpDeadlineError` is our own budget running out, an upstream timeout rather than a malformed request, so it answers 504. A request the worker did not answer in time throws the same error, so it answers 504 too (ADR 0012). An error on a request whose client already went away, such as a preview the add-feed dialog dropped for a newer one, answers 499 and is not logged as unhandled; the slow-request log still records it with that status.
 
 ### Retry-After on a deferral is clamped to an hour
 
