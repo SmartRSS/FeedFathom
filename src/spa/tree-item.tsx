@@ -135,7 +135,10 @@ export function TreeItem(props: { node: ListNode; rows: TreeRows }) {
           props.rows.onContext(event.clientX, event.clientY, props.node);
         }}
         onKeyDown={handleKeyDown}
-        {...longPress}
+        onTouchCancel={longPress.onTouchCancel}
+        onTouchEnd={longPress.onTouchEnd}
+        onTouchMove={longPress.onTouchMove}
+        onTouchStart={longPress.onTouchStart}
         role="treeitem"
         tabindex={props.rows.isFocused(nodeKey()) ? 0 : -1}
         onFocus={() => props.rows.onFocus(props.node)}
