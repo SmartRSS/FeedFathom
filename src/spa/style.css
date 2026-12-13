@@ -1607,6 +1607,11 @@ a {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Opaque, as .article-list and .reader are: at DPR 1 Chrome composites a
+     scroller only when its background is opaque (else it would lose LCD
+     text), so an opened article or a selection repaints its own pane and
+     not the 223-row tree with it. The colour is body's, so nothing shows. */
+  background: var(--white);
   overscroll-behavior: contain;
   /* No reserved gutter (the default scrollbar-gutter): a short tree's rows,
      and their selection, reach the pane edge. A classic scrollbar takes its
@@ -2576,6 +2581,7 @@ img.skeleton-row {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  background: var(--white);
   overscroll-behavior: contain;
 }
 /* #933: the empty-state message is a sibling, not a child, of the listbox
@@ -2675,6 +2681,7 @@ img.skeleton-row {
     --reader-measure: 65ch;
 
     overflow: auto;
+    background: var(--white);
     overscroll-behavior: contain;
     padding: var(--space-6)
       max(var(--space-8), (100% - var(--reader-measure)) / 2);
