@@ -11,6 +11,7 @@ import {
   answerWorkerRequest,
   listenForWorkerRequestCancels,
   workerRequestEventsMaxLength,
+  workerRequestEventsOptions,
   WorkerRequests,
 } from "#platform/worker-requests.ts";
 import { SourceEnqueuer } from "#features/feeds/source-enqueue.ts";
@@ -69,6 +70,35 @@ const source = {
   websubSubscribeAttemptedAt: null,
   websubTopicUrl: null,
 };
+
+test("the request event reader sees a reply posted before it started reading", async () => {
+  const queueName = `requests-early-${suffix}`;
+  const queue = new Queue(queueName, { connection });
+  const worker = new Worker(queueName, async () => "answer", {
+    connection: workerConnection,
+  });
+  const lateConnection = new Redis(redisUrl, { maxRetriesPerRequest: null });
+  const { promise: answered, resolve: answer } = Promise.withResolvers<void>();
+  worker.on("completed", () => answer());
+  const job = await queue.add("ping", {});
+  await answered;
+
+  const late = new QueueEvents(queueName, {
+    connection: lateConnection,
+    ...workerRequestEventsOptions,
+  });
+  const seen = await new Promise((resolve) => {
+    late.on("completed", ({ jobId, returnvalue }) => {
+      if (jobId === job.id) resolve(returnvalue);
+    });
+  });
+
+  expect(seen).toBe("answer");
+  await Promise.all([late.close(), worker.close()]);
+  await queue.obliterate({ force: true });
+  await queue.close();
+  await lateConnection.quit();
+});
 
 const config = strictFake<AppConfig>({
   CLEANUP_INTERVAL: 20,

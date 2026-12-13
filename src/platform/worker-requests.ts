@@ -10,6 +10,7 @@ export const workerRequestQueueName = "requests";
 export const workerRequestCancelChannel = "requests:cancel";
 export const workerRequestTimeoutMs = 60_000;
 export const workerRequestEventsMaxLength = 500;
+export const workerRequestEventsOptions = { lastEventId: "0-0" };
 const listenerGraceMs = 1_000;
 
 export const workerRequestJobOptions = {
