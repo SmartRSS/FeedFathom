@@ -773,6 +773,7 @@ function respond(event: FetchEvent, url: URL): Promise<Response> | undefined {
   }
   if (url.pathname === "/api/options/opml") return undefined;
   if (url.pathname === "/api/events") return undefined;
+  if (url.pathname === "/api/websub") return undefined;
   if (url.pathname === "/api/article")
     return recentArticleFirst(event, request);
   if (url.pathname.startsWith("/api/")) return networkFirst(event, request);

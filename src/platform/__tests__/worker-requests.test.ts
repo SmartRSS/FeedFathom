@@ -21,7 +21,7 @@ const answering = (reply: unknown, added: unknown[][] = []) =>
     {
       add: async (...args) => {
         added.push(args);
-        return { waitUntilFinished: async () => reply };
+        return { remove: async () => {}, waitUntilFinished: async () => reply };
       },
     },
     events,
@@ -65,6 +65,7 @@ test("a request nobody answers fails as a deadline once the timeout passes", asy
   const waits: (number | undefined)[] = [];
   const queue: WorkerRequestQueue = {
     add: async () => ({
+      remove: async () => {},
       waitUntilFinished: async (_events, ttl) => {
         waits.push(ttl);
         return never;
@@ -93,25 +94,59 @@ test("a request whose job cannot even be queued fails as a deadline", async () =
   await expect(request).rejects.toBeInstanceOf(HttpDeadlineError);
 });
 
-test("a client that goes away rejects the request and cancels its job", async () => {
+const cancelling = (added: Promise<void>) => {
+  const removed: string[] = [];
   const published: string[][] = [];
   const queue: WorkerRequestQueue = {
-    add: async () => ({ id: "7", waitUntilFinished: async () => never }),
+    add: async () => {
+      await added;
+      return {
+        id: "7",
+        remove: async () => {
+          removed.push("7");
+          throw new Error("Job 7 is locked by a worker");
+        },
+        waitUntilFinished: async () => never,
+      };
+    },
   };
   const cancels: WorkerRequestCancels = {
     publish: async (channel, jobId) => published.push([channel, jobId]),
   };
+  return {
+    published,
+    removed,
+    requests: new WorkerRequests(queue, events, cancels),
+  };
+};
+
+test("a client that goes away rejects the request, removes its job and cancels it", async () => {
+  const { published, removed, requests } = cancelling(Promise.resolve());
   const client = new AbortController();
 
-  const request = new WorkerRequests(queue, events, cancels).request(
-    "NAME",
-    {},
-    client.signal,
-  );
+  const request = requests.request("NAME", {}, client.signal);
   await Bun.sleep(0);
   client.abort(new Error("gone"));
 
   await expect(request).rejects.toThrow("gone");
+  await Bun.sleep(0);
+  expect(removed).toEqual(["7"]);
+  expect(published).toEqual([[workerRequestCancelChannel, "7"]]);
+});
+
+test("a client that goes away while its job is being added cancels the job once it is in", async () => {
+  const added = Promise.withResolvers<void>();
+  const { published, removed, requests } = cancelling(added.promise);
+  const client = new AbortController();
+
+  const request = requests.request("NAME", {}, client.signal);
+  client.abort(new Error("gone"));
+  await expect(request).rejects.toThrow("gone");
+  expect(published).toEqual([]);
+
+  added.resolve();
+  await Bun.sleep(0);
+  expect(removed).toEqual(["7"]);
   expect(published).toEqual([[workerRequestCancelChannel, "7"]]);
 });
 

@@ -17,6 +17,7 @@ import {
   previewResponse,
   subscriptionResponse,
   successResponse,
+  webSubProbeResponse,
 } from "#shared/contracts/responses.ts";
 import { classifyFetchFailure } from "#shared/util/fetch-failure.ts";
 import {
@@ -328,6 +329,20 @@ const signedInRoutes = (services: FeedRouteServices) =>
         );
         if ("invalid" in reply) return jsonError("Invalid feed url", 400);
         return json(foundFeedsResponse, reply.feeds);
+      },
+    )
+    .get(
+      "/api/websub",
+      { query: previewQuery },
+      async ({ query, request, user }) => {
+        await services.outboundFetchBudget.consume(user.id);
+        return json(
+          webSubProbeResponse,
+          await services.feedRequests.probeWebSub(
+            query.feedUrl,
+            request.signal,
+          ),
+        );
       },
     )
     .get(

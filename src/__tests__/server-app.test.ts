@@ -58,6 +58,7 @@ test.each([
 test.each([
   ["GET", "/api/preview?feedUrl=https%3A%2F%2Ffeed.example%2Frss"],
   ["GET", "/api/find?link=https%3A%2F%2Fsite.example%2F"],
+  ["GET", "/api/websub?feedUrl=https%3A%2F%2Ffeed.example%2Frss"],
   ["GET", "/api/article?article=1"],
   ["GET", "/api/tree"],
   ["GET", "/api/events"],
@@ -159,6 +160,83 @@ test("logs a slow request with its route pattern, never the raw query string", a
     expect(line).not.toContain("/7");
   } finally {
     log.mockRestore();
+  }
+});
+
+test("a request its client abandoned is not logged as an unhandled error", async () => {
+  const dependencies = createDependencies();
+  authenticated(dependencies);
+  dependencies.config.SLOW_REQUEST_MS = 0;
+  const { promise: waiting, resolve: wait } = Promise.withResolvers<void>();
+  dependencies.worker.feedParser.preview = () => {
+    wait();
+    return new Promise(() => {});
+  };
+  const app = await appFor(dependencies);
+  app.listen(0);
+  const { promise: logged, resolve: logLine } =
+    Promise.withResolvers<unknown>();
+  const log = spyOn(console, "log").mockImplementation(logLine);
+  const error = spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    const client = new AbortController();
+    const answer = fetch(
+      `http://127.0.0.1:${app.server?.port}/api/preview?feedUrl=https%3A%2F%2Ffeed.example%2Frss`,
+      { headers: { cookie: "sid=test" }, signal: client.signal },
+    ).catch(() => undefined);
+    await waiting;
+    client.abort();
+    await answer;
+
+    expect(await logged).toMatch(/^GET \/api\/preview 499 \d+$/);
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+    await app.stop();
+  }
+});
+
+test("an unrelated error in a request its client abandoned is still logged", async () => {
+  const dependencies = createDependencies();
+  dependencies.config.SLOW_REQUEST_MS = 0;
+  const { promise: reached, resolve: reach } = Promise.withResolvers<void>();
+  const { promise: left, resolve: leave } = Promise.withResolvers<void>();
+  dependencies.usersDataService.authenticate = async () => {
+    reach();
+    await left;
+    throw new Error("database down");
+  };
+  const app = await appFor(dependencies);
+  app.onRequest(({ request }) => {
+    request.signal.addEventListener("abort", () => leave());
+  });
+  app.listen(0);
+  const { promise: logged, resolve: logLine } =
+    Promise.withResolvers<unknown>();
+  const log = spyOn(console, "log").mockImplementation(logLine);
+  const error = spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    const client = new AbortController();
+    const answer = fetch(
+      `http://127.0.0.1:${app.server?.port}/api/preview?feedUrl=https%3A%2F%2Ffeed.example%2Frss`,
+      { headers: { cookie: "sid=test" }, signal: client.signal },
+    ).catch(() => undefined);
+    await reached;
+    client.abort();
+    await answer;
+
+    expect(await logged).toMatch(/^GET \/api\/preview 500 \d+$/);
+    expect(error).toHaveBeenCalledWith(
+      "Unhandled error on /api/preview:",
+      new Error("database down"),
+    );
+  } finally {
+    log.mockRestore();
+    error.mockRestore();
+    await app.stop();
   }
 });
 

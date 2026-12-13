@@ -279,6 +279,13 @@ test.each([
       get(app, "/api/find?link=https%3A%2F%2Fsite.example%2F", { auth: true }),
   },
   {
+    name: "WebSub probe",
+    request: (app: App) =>
+      get(app, "/api/websub?feedUrl=https%3A%2F%2Ffeed.example%2Frss", {
+        auth: true,
+      }),
+  },
+  {
     name: "subscribe",
     request: (app: App) =>
       subscribe(app, {
@@ -415,12 +422,33 @@ test.each([
 
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual([
-      { title, url: feedUrl, websub: true },
+      { title, url: feedUrl, websub: false },
     ]);
     expect(fetched).toEqual([requestedUrl]);
-    expect(probed).toEqual([feedUrl]);
+    expect(probed).toEqual([]);
   },
 );
+
+test("a WebSub probe answers whether the feed advertises a hub", async () => {
+  const dependencies = createDependencies();
+  authenticated(dependencies);
+  const probed: string[] = [];
+  dependencies.worker.feedParser.parseUrl = async (url) => {
+    probed.push(url);
+    return parsedFeed(url, "https://hub.example/");
+  };
+  const app = await appFor(dependencies);
+
+  const response = await get(
+    app,
+    "/api/websub?feedUrl=https%3A%2F%2Fsite.example%2Ffeed.xml",
+    { auth: true },
+  );
+
+  expect(response.status).toBe(200);
+  expect(await response.json()).toEqual({ websub: true });
+  expect(probed).toEqual(["https://site.example/feed.xml"]);
+});
 
 const privatelyResolvingClient = (dispatched: string[]) =>
   new HttpClient(createFakeHttpRedis(), {

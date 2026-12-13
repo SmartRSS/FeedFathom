@@ -137,9 +137,9 @@ The body is copied so the caller never sees Buffer's shared pool. The `Uint8Arra
 
 ### A failed cache lock release is ignored
 
-**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.releaseCacheLock()`
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.acquireCacheLock()`, `HttpCacheStore.releaseCacheLock()`
 
-Release deletes the per-URL lock only while its token still matches. A failure to release is swallowed because the lock expires shortly after the request deadline anyway.
+Release deletes the per-URL lock only while its token still matches. A failure to release is swallowed because the lock expires shortly after the request deadline anyway. A request that gives up while its `SET NX` is in flight releases the lock if Redis granted it after all: nobody else releases it, and every fetch of that URL would wait out the 35-second expiry, which a preview cancelled and retried in the add-feed dialog would hit.
 
 ## Request identity
 

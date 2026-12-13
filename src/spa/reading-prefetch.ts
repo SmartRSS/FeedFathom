@@ -19,14 +19,21 @@ export function neighbours<T>(
 }
 
 type ArticleRequest = (id: number, signal: AbortSignal) => Promise<Article>;
-type ArticleFetch = { controller: AbortController; request: Promise<Article> };
+type ArticleFetch = {
+  controller: AbortController;
+  failed?: boolean;
+  request: Promise<Article>;
+  startedAt: number;
+};
+type Ahead = { fetch: ArticleFetch; id: number; owned: boolean };
 
 const hoverDelayMs = 150;
+const aheadFreshMs = 60_000;
 
 export class ArticleFetches {
   readonly #request: ArticleRequest;
   readonly #inFlight = new Map<number, ArticleFetch>();
-  #press: AbortController | undefined;
+  #ahead: Ahead | undefined;
   #hoverTimer: ReturnType<typeof setTimeout> | undefined;
 
   constructor(request: ArticleRequest) {
@@ -34,8 +41,21 @@ export class ArticleFetches {
   }
 
   open(id: number): ArticleFetch {
-    this.#press = undefined;
+    const ahead = this.#ahead;
+    this.#ahead = undefined;
+    if (
+      ahead?.id === id &&
+      !ahead.fetch.failed &&
+      !ahead.fetch.controller.signal.aborted &&
+      Date.now() - ahead.fetch.startedAt < aheadFreshMs
+    )
+      return ahead.fetch;
     return this.#fetch(id);
+  }
+
+  fetchAhead(id: number): void {
+    const owned = !this.#inFlight.has(id);
+    this.#ahead = { fetch: this.#fetch(id), id, owned };
   }
 
   prefetch(id: number, openedId: number | undefined): void {
@@ -58,16 +78,16 @@ export class ArticleFetches {
   }
 
   press(event: PointerEvent, id: number, openedId: number | undefined): void {
-    this.#press = undefined;
+    this.#ahead = undefined;
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey)
       return;
-    if (saveData() || openedId === id || this.#inFlight.has(id)) return;
-    this.#press = this.#fetch(id).controller;
+    if (saveData() || openedId === id) return;
+    this.fetchAhead(id);
   }
 
   cancelPress(): void {
-    this.#press?.abort();
-    this.#press = undefined;
+    if (this.#ahead?.owned) this.#ahead.fetch.controller.abort();
+    this.#ahead = undefined;
   }
 
   hover(id: number, openedId: number | undefined): void {
@@ -87,10 +107,16 @@ export class ArticleFetches {
     const existing = this.#inFlight.get(id);
     if (existing && !existing.controller.signal.aborted) return existing;
     const controller = new AbortController();
-    const entry = { controller, request: this.#request(id, controller.signal) };
+    const entry: ArticleFetch = {
+      controller,
+      request: this.#request(id, controller.signal),
+      startedAt: Date.now(),
+    };
     this.#inFlight.set(id, entry);
     void entry.request
-      .catch(() => {})
+      .catch(() => {
+        entry.failed = true;
+      })
       .finally(() => {
         if (this.#inFlight.get(id) === entry) this.#inFlight.delete(id);
       });

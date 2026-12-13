@@ -139,6 +139,12 @@ The snapshot is read before any await, so a reload restores the state the tab le
 
 While a restore is in progress nothing records over the stored snapshot and the scroll-past observer stays off, so the programmatic scroll that applies it is never taken for the user scrolling past rows (#718). A plain `#active` field mirrors the `restoring` signal because a signal write shows in its reads only after Solid's next flush, and `select()` cancels and records in one go. After `finish()`, the observer's first pass only takes note of the rows on screen; they become eligible once they leave and re-enter the viewport.
 
+### A restore fetches its open article beside the tree
+
+**Where:** `src/spa/dashboard.tsx`, `boot()`; `src/spa/session-restore.ts`, `restoredArticleId()`; `src/spa/reading-prefetch.ts`, `ArticleFetches.fetchAhead()`
+
+The article a restored session will open is known from the snapshot before anything loads, so `boot()` requests it next to the tree and the reader's open adopts that request, as a click adopts its press's. Fetched after the list, its answer waited behind the task that renders the tree and list and behind the scroll-restore frame, and the reader painted one or two frames after the list. A multiple selection opens nothing, so nothing is fetched; when the restore abandons or the article has left the list, the one early GET is wasted. Under Save Data it is skipped like any other prefetch, and the reader fetches the article when the restore opens it.
+
 ### The reading session is one versioned blob in two storages
 
 **Where:** `src/spa/reading-session.ts`, `parseReadingSession()`, `ReadingSessionStore`
@@ -341,11 +347,11 @@ Pressing a row starts the article GET before the click lands, and opening awaits
 
 **Where:** `src/spa/reading-prefetch.ts`, `ArticleFetches`, `neighbours()`
 
-A press, a hover and the click that follows share one request per article id, because the service worker caches a response only once it lands and a second GET started earlier would hit the network too. Each request has its own controller: an open adopts the in-flight request so a late `pointercancel` cannot abort it, while the reader can still cancel the body when moving on; a plain primary press starts the click's own request early, outside the prefetch opt-in, and a press that turns into a scroll drops it. Opt-in prefetch (#716, #988) fetches the next article before the previous one because reading moves forward far more often, hovers count only on fine pointers, and a failed prefetch is ignored because opening the article reports its own failure.
+A press, a hover and the click that follows share one request per article id, because the service worker caches a response only once it lands and a second GET started earlier would hit the network too. Each request has its own controller: an open adopts the in-flight request so a late `pointercancel` cannot abort it, while the reader can still cancel the body when moving on; a plain primary press starts the click's own request early, outside the prefetch opt-in, and a press that turns into a scroll drops it. The press keeps its request after it settles, until the next press or open: the click usually lands after the response (the press lasts longer than the SW's cache answer), and re-requesting it then cost a whole frame, because even a Cache Storage answer arrives after the highlight's frame. Only the matching open adopts it, and only within a minute of the fetch, the window in which the service worker would answer from its cache anyway: a restore that never opened its article would otherwise hand a click minutes later the body from boot. A failed press is retried, and cancelling aborts only a request the press started itself. Opt-in prefetch (#716, #988) fetches the next article before the previous one because reading moves forward far more often, hovers count only on fine pointers, and a failed prefetch is ignored because opening the article reports its own failure.
 
 ### Prefetch honours Save Data
 
-**Where:** `src/spa/reading-prefetch.ts`, `saveData()`
+**Where:** `src/spa/reading-prefetch.ts`, `saveData()`; `src/spa/dashboard.tsx`, `boot()`
 
 Save Data is the user telling every site to send fewer bytes, and a prefetch is exactly what they asked not to receive. Browsers without `navigator.connection` (Safari, Firefox) read as unconstrained. The member exists in Chromium but not in TypeScript's DOM library, so it is read through a narrow type assertion.
 
@@ -473,9 +479,11 @@ A nested folder list also matches `.tree` and can pick up its scroll-container t
 
 ### Skeleton shimmer animates a transform
 
-**Where:** `src/spa/style.css`, `.skeleton-text::after`, `@keyframes skeleton-sweep`; `tests/browser/spa.spec.ts`, "sweeps the skeleton by transform, and not at all under reduced motion"
+**Where:** `src/spa/style.css`, `.skeleton-text::after`, `@keyframes skeleton-sweep`; `src/spa/dashboard.tsx`, `shimmerSoon`; `tests/browser/spa.spec.ts`, "sweeps the skeleton by transform, and not at all under reduced motion"
 
 The loading skeleton renders about 190 bars (#881). Sliding each bar's pseudo-element by `transform` stays on the compositor, while animating the bar's own `background-position` repaints every bar on every frame. The sweep is off under reduced motion.
+
+The sweep waits until a skeleton has been up for 120 ms, and then starts 120 ms into its cycle, where the bar still shows only the gradient's plain end, so it looks as if it had run from the first frame. A fast start replaces the skeleton before then and never builds the 190 animated gradient layers; on a reload that took 11–16% off the time to a usable dashboard and a quarter of the renderer's instructions.
 
 ## New-article signal
 
@@ -619,7 +627,7 @@ The row is a real link, and the browser's menu on any pointer carries "open in a
 
 **Where:** `src/spa/context-menu.tsx`, `ContextMenu`, `longPressHandlers()`
 
-App-specific actions need a custom menu (#721). It opens nudged off the pointer so a stray pointerup cannot activate the first item, and it is clamped to the viewport once it has a real size, because a long-press near a screen edge is the common touch case. Escape dismisses and returns focus to the invoker; an outside press dismisses without restoring focus; Tab closes the menu and returns focus first so the browser's own Tab moves on from the invoker (WAI-ARIA menu pattern); an item's action runs after the menu closes so panes and dialogs it opens do not fight the menu for focus. Long-press cancels on movement, which is a scroll, and swallows the click the release would produce.
+App-specific actions need a custom menu (#721). It opens nudged off the pointer so a stray pointerup cannot activate the first item, and it is clamped to the viewport once it has a real size, because a long-press near a screen edge is the common touch case. Escape dismisses and returns focus to the invoker; an outside press dismisses without restoring focus; Tab closes the menu and returns focus first so the browser's own Tab moves on from the invoker (WAI-ARIA menu pattern); an item's action runs after the menu closes so panes and dialogs it opens do not fight the menu for focus. Long-press cancels on movement, which is a scroll, and swallows the click the release would produce. Tree rows bind its four handlers one by one rather than spreading them: a spread makes Solid assign every prop of every row at runtime instead of compiling the bindings, which cost each start 3-8% of its instructions with a few hundred feeds.
 
 ### In-app dialogs replace native prompt() and confirm()
 

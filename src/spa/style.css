@@ -1607,6 +1607,11 @@ a {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  /* Opaque, as .article-list and .reader are: at DPR 1 Chrome composites a
+     scroller only when its background is opaque (else it would lose LCD
+     text), so an opened article or a selection repaints its own pane and
+     not the 223-row tree with it. The colour is body's, so nothing shows. */
+  background: var(--white);
   overscroll-behavior: contain;
   /* No reserved gutter (the default scrollbar-gutter): a short tree's rows,
      and their selection, reach the pane edge. A classic scrollbar takes its
@@ -2305,9 +2310,22 @@ img.skeleton-row {
   top: 0;
   bottom: 0;
   left: 0;
-  width: 400%;
-  background-image: var(--skeleton-shimmer);
-  animation: skeleton-sweep 1.4s ease infinite;
+  width: 100%;
+  background: var(--grey-20);
+}
+/* The sweep starts once a skeleton has been up for 120 ms (the shimmer class,
+   added by shimmerSoon() in dashboard.tsx), 120 ms into its cycle. Until
+   about 190 ms into a cycle the bar's window shows only the gradient's plain
+   --grey-20 end, which is what the bar paints before that, so the sweep looks
+   the same; a skeleton that a fast start replaces sooner never builds its
+   190 gradient layers and animations at all. */
+@media (prefers-reduced-motion: no-preference) {
+  .shimmer :is(.skeleton-row, .skeleton-text)::after,
+  .skeleton-text.shimmer::after {
+    width: 400%;
+    background: var(--skeleton-shimmer);
+    animation: skeleton-sweep 1.4s ease -120ms infinite;
+  }
 }
 /* Shorter than the line box and centered on it, so the bar spans roughly
    ascender-top to baseline instead of the full ascender-to-descender line
@@ -2352,6 +2370,12 @@ img.skeleton-row {
     gap: var(--icon-gap);
     font-size: var(--fs-row);
     line-height: var(--row-lh);
+    /* Off-screen rows skip layout and paint, as article rows do: a start
+       otherwise lays out every one of a few hundred feeds. Every row is
+       exactly --row-h tall in each density (one nowrap line, no vertical
+       padding), so the placeholder is exact and scroll offsets stay put. */
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--row-h);
   }
   /* The name gives way first, with an ellipsis, so the unread count and the
      snoozed badge always stay inside the row. */
@@ -2576,6 +2600,7 @@ img.skeleton-row {
   flex: 1;
   min-height: 0;
   overflow: auto;
+  background: var(--white);
   overscroll-behavior: contain;
 }
 /* #933: the empty-state message is a sibling, not a child, of the listbox
@@ -2675,6 +2700,7 @@ img.skeleton-row {
     --reader-measure: 65ch;
 
     overflow: auto;
+    background: var(--white);
     overscroll-behavior: contain;
     padding: var(--space-6)
       max(var(--space-8), (100% - var(--reader-measure)) / 2);

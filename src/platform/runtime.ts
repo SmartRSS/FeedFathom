@@ -9,6 +9,7 @@ import { WorkerJobs } from "#platform/worker-jobs.ts";
 import {
   WorkerRequests,
   workerRequestEventsMaxLength,
+  workerRequestEventsOptions,
   workerRequestQueueName,
 } from "#platform/worker-requests.ts";
 
@@ -46,7 +47,10 @@ const workerRequestQueue = new Queue(workerRequestQueueName, {
 let workerRequestEvents: { connection: Redis; events: QueueEvents } | undefined;
 const openWorkerRequestEvents = () => {
   const connection = createSubscriber();
-  const events = new QueueEvents(workerRequestQueueName, { connection });
+  const events = new QueueEvents(workerRequestQueueName, {
+    connection,
+    ...workerRequestEventsOptions,
+  });
   events.on("error", (error) => {
     console.error("Worker request events failed:", error);
   });

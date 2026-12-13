@@ -351,9 +351,8 @@ test("sweeps the skeleton by transform, and not at all under reduced motion", as
       bar: getComputedStyle(element).animationName,
       overlay: getComputedStyle(element, "::after").animationName,
     }));
-  const moving = await sweep();
-  expect(moving.bar).toBe("none");
-  expect(moving.overlay).not.toBe("none");
+  await expect.poll(async () => (await sweep()).overlay).not.toBe("none");
+  expect((await sweep()).bar).toBe("none");
 
   await page.emulateMedia({ reducedMotion: "reduce" });
   expect(await sweep()).toEqual({ bar: "none", overlay: "none" });
@@ -2055,6 +2054,27 @@ test("marks a found feed that advertises WebSub, and only that one", async ({
   await expect(result).toBeVisible();
   await expect(result).toHaveText("WebSub");
   await expect(page.locator(".websub-badge")).toHaveCount(1);
+});
+
+test("a click on a found feed cancels the WebSub probes still to go", async ({
+  page,
+}) => {
+  const state = await openApp(
+    page,
+    { holdWebSubProbes: true, websubFeed: true },
+    "/preview",
+  );
+  await page.getByLabel("Website").fill("https://preview.example/");
+  await page.getByRole("button", { name: "Find feeds" }).click();
+  await expect.poll(() => state.webSubProbes.length).toBe(1);
+
+  const cancelled = page.waitForEvent(
+    "requestfailed",
+    (request) => new URL(request.url()).pathname === "/api/websub",
+  );
+  await page.getByRole("button", { name: /Tech Preview/ }).click();
+  await cancelled;
+  expect(state.webSubProbes).toEqual(["https://preview.example/feed.xml"]);
 });
 
 test("keeps the newest discovery preview response", async ({ page }) => {

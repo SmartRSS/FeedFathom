@@ -246,7 +246,12 @@ export const scanPage = (address: string, page: ScannerPage): FeedData[] => {
   return feedDataList;
 };
 
+const openRssOrigin = "https://openrss.org/";
+
 export const openRssSuggestion = (address: string): FeedData => ({
   title: "Attempt to use OpenRSS",
-  url: `https://openrss.org/${address.replace(/^https?:\/\//, "")}`,
+  url: `${openRssOrigin}${address.replace(/^https?:\/\//, "")}`,
 });
+
+export const isOpenRssSuggestion = (url: string): boolean =>
+  url.startsWith(openRssOrigin);

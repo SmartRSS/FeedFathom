@@ -37,6 +37,7 @@ import {
   treeResponse,
   updatedFolderResponse,
   updatedSourceResponse,
+  webSubProbeResponse,
   type Article,
   type ArticleSummary,
   type TreeNode,
@@ -201,6 +202,7 @@ type ApiFixtureState = {
   treeRequests: number;
   updatedFolder: { name: string } | undefined;
   updatedSource: { name: string; parentId: null | number } | undefined;
+  webSubProbes: string[];
 };
 
 export async function installApiFixture(
@@ -214,6 +216,7 @@ export async function installApiFixture(
     failing?: { daysSinceSuccess: number; reason: string };
     folderCreateFailure?: boolean;
     foldersFailure?: boolean;
+    holdWebSubProbes?: boolean;
     longArticle?: boolean;
     mailDomain?: string;
     manyArticles?: boolean;
@@ -252,6 +255,7 @@ export async function installApiFixture(
     treeRequests: 0,
     updatedFolder: undefined,
     updatedSource: undefined,
+    webSubProbes: [],
   };
 
   await page.route("**/api/**", async (route) => {
@@ -614,10 +618,28 @@ export async function installApiFixture(
               {
                 title: "Tech Preview",
                 url: "https://preview.example/feed.xml",
-                websub: Boolean(options.websubFeed),
+                websub: false,
               },
+              ...(options.websubFeed
+                ? [
+                    {
+                      title: "Tech Comments",
+                      url: "https://preview.example/comments.xml",
+                      websub: false,
+                    },
+                  ]
+                : []),
             ],
       );
+    }
+
+    if (method === "GET" && url.pathname === "/api/websub") {
+      const feedUrl = url.searchParams.get("feedUrl") ?? "";
+      state.webSubProbes.push(feedUrl);
+      if (options.holdWebSubProbes) return;
+      return respond(route, webSubProbeResponse, {
+        websub: Boolean(options.websubFeed) && feedUrl.endsWith("/feed.xml"),
+      });
     }
 
     if (method === "GET" && url.pathname === "/api/preview") {
