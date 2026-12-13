@@ -19,6 +19,7 @@ export const loopbackWorkerRequests = (handlers: () => WorkerRequestHandlers) =>
   new WorkerRequests(
     {
       add: async (name, data) => ({
+        remove: async () => {},
         waitUntilFinished: async () =>
           overRedis(
             await answerWorkerRequest(
@@ -36,6 +37,7 @@ export const unansweredWorkerRequests = (timeoutMs = 20) =>
   new WorkerRequests(
     {
       add: async () => ({
+        remove: async () => {},
         waitUntilFinished: async () => new Promise<never>(() => {}),
       }),
     },

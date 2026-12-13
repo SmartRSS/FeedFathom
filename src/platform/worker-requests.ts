@@ -35,7 +35,7 @@ export type WorkerRequestQueue = {
     name: string,
     data: object,
     options: typeof workerRequestJobOptions,
-  ): Promise<Pick<Job, "id" | "waitUntilFinished">>;
+  ): Promise<Pick<Job, "id" | "remove" | "waitUntilFinished">>;
 };
 
 export type WorkerRequestCancels = {
@@ -93,30 +93,35 @@ export class WorkerRequests {
     signal?: AbortSignal,
   ): Promise<unknown> {
     const deadline = new RequestDeadline(this.timeoutMs, signal);
-    let jobId: string | undefined;
+    const adding = this.queue.add(name, data, workerRequestJobOptions);
     try {
-      const job = await deadline.run(
-        this.queue.add(name, data, workerRequestJobOptions),
-      );
-      jobId = job.id;
+      const job = await deadline.run(adding);
       const reply: unknown = await deadline.run(
         job.waitUntilFinished(this.events(), this.timeoutMs + listenerGraceMs),
       );
       return unwrap(name, reply);
     } catch (error) {
-      if (signal?.aborted && jobId !== undefined) this.cancel(jobId);
+      if (signal?.aborted) this.cancel(adding);
       throw error;
     } finally {
       deadline.dispose();
     }
   }
 
-  private cancel(jobId: string) {
-    this.cancels
-      .publish(workerRequestCancelChannel, jobId)
-      .catch((error: unknown) => {
-        console.error(`Cancelling worker request ${jobId} failed:`, error);
-      });
+  private cancel(adding: ReturnType<WorkerRequestQueue["add"]>) {
+    void adding.then(
+      (job) => {
+        const jobId = job.id;
+        if (jobId === undefined) return;
+        job.remove().catch(() => undefined);
+        this.cancels
+          .publish(workerRequestCancelChannel, jobId)
+          .catch((error: unknown) => {
+            console.error(`Cancelling worker request ${jobId} failed:`, error);
+          });
+      },
+      () => undefined,
+    );
   }
 }
 
