@@ -58,6 +58,7 @@ test.each([
 test.each([
   ["GET", "/api/preview?feedUrl=https%3A%2F%2Ffeed.example%2Frss"],
   ["GET", "/api/find?link=https%3A%2F%2Fsite.example%2F"],
+  ["GET", "/api/websub?feedUrl=https%3A%2F%2Ffeed.example%2Frss"],
   ["GET", "/api/article?article=1"],
   ["GET", "/api/tree"],
   ["GET", "/api/events"],

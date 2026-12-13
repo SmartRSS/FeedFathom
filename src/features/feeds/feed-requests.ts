@@ -13,8 +13,8 @@ import {
 import {
   foundFeedsResponse,
   previewResponse,
+  webSubProbeResponse,
 } from "#shared/contracts/responses.ts";
-import type { FeedData } from "#shared/scanners/feed-data-type.ts";
 import { openRssSuggestion } from "#shared/scanners/scanner.ts";
 import { decodeHtml } from "#shared/util/decode-body.ts";
 import { plainText } from "#shared/validation/arktype-policy.ts";
@@ -32,6 +32,7 @@ import { parseOpml } from "#features/feeds/opml-parser.ts";
 
 enum FeedRequestName {
   Find = "FIND_FEEDS",
+  ProbeWebSub = "PROBE_WEBSUB",
   ImportSnapshot = "IMPORT_SNAPSHOT",
   ParseOpml = "PARSE_OPML",
   Preview = "PREVIEW_FEED",
@@ -62,6 +63,8 @@ const findReply = type({ "+": "reject", feeds: foundFeedsResponse }, "|", {
   "+": "reject",
   invalid: "true",
 }).onDeepUndeclaredKey("reject");
+
+const webSubProbeRequest = type({ "+": "reject", feedUrl: "string" });
 
 const importSnapshotRequest = type({
   "+": "reject",
@@ -143,34 +146,12 @@ const parseOpmlUpload = async (data: unknown) => {
   return { contentHash, tree };
 };
 
-type DiscoveredFeed = FeedData & { websub: boolean };
-
 export type WebSubProbe = {
   parseUrl(
     url: string,
     options?: { metadataOnly?: boolean; signal?: AbortSignal | undefined },
   ): Promise<{ websub?: unknown }>;
 };
-
-export async function markWebSubAvailability(
-  feeds: readonly FeedData[],
-  probe: WebSubProbe,
-  signal?: AbortSignal,
-): Promise<DiscoveredFeed[]> {
-  const discovered: DiscoveredFeed[] = [];
-  /* eslint-disable no-await-in-loop -- Each probe waits for the host the previous one used. */
-  for (const feed of feeds) {
-    let websub = false;
-    try {
-      websub =
-        (await probe.parseUrl(feed.url, { metadataOnly: true, signal }))
-          .websub !== undefined;
-    } catch {}
-    discovered.push({ title: feed.title, url: feed.url, websub });
-  }
-  /* eslint-enable no-await-in-loop */
-  return discovered;
-}
 
 export class FeedRequests {
   constructor(
@@ -208,6 +189,18 @@ export class FeedRequests {
     );
   }
 
+  async probeWebSub(feedUrl: string, signal?: AbortSignal) {
+    return checked(
+      webSubProbeResponse,
+      await this.workerRequests.request(
+        FeedRequestName.ProbeWebSub,
+        { feedUrl },
+        signal,
+      ),
+      "WebSub probe reply",
+    );
+  }
+
   async importSnapshot(sourceId: number, feedUrl: string, snapshot: string) {
     return checked(
       importSnapshotReply,
@@ -241,7 +234,7 @@ export class FeedRequests {
 
 export type FeedRequestHandlerServices = {
   articleImporter: Pick<ArticleImporter, "recordFetch">;
-  feedParser: Pick<FeedParser, "parseUrl" | "preview">;
+  feedParser: Pick<FeedParser, "preview"> & WebSubProbe;
   feedPreviewCache: Pick<FeedPreviewCache, "get" | "save">;
   httpClient: {
     get(
@@ -315,11 +308,28 @@ export function createFeedRequestHandlers({
           feeds: [{ ...openRssSuggestion(response.url), websub: false }],
         };
       return {
-        feeds: await markWebSubAvailability(feeds, feedParser, signal),
+        feeds: feeds.map(({ title, url }) => ({ title, url, websub: null })),
       };
     } catch (error: unknown) {
       if (isNoAnswerError(error)) throw error;
       return { invalid: true };
+    }
+  };
+
+  const probeWebSub = async (data: unknown, signal?: AbortSignal) => {
+    const { feedUrl } = checked(
+      webSubProbeRequest,
+      data,
+      "WebSub probe request",
+    );
+    try {
+      const metadata = await feedParser.parseUrl(feedUrl, {
+        metadataOnly: true,
+        signal,
+      });
+      return { websub: metadata.websub !== undefined };
+    } catch {
+      return { websub: false };
     }
   };
 
@@ -343,6 +353,7 @@ export function createFeedRequestHandlers({
 
   return [
     [FeedRequestName.Find, find],
+    [FeedRequestName.ProbeWebSub, probeWebSub],
     [FeedRequestName.ImportSnapshot, importSnapshot],
     [FeedRequestName.ParseOpml, parseOpmlUpload],
     [FeedRequestName.Preview, preview],

@@ -8,6 +8,7 @@ import {
   createFeedRequestHandlers,
   type FeedRequestHandlerServices,
   FeedRequests,
+  type WebSubProbe,
 } from "#features/feeds/feed-requests.ts";
 import {
   mapFeedToPreview,
@@ -72,11 +73,39 @@ test("find reads feed titles in the page's own charset", async () => {
     ...ascii('"></head></html>'),
   ]);
 
-  const { found } = await find(html, "text/html; charset=windows-1251");
+  const { found, probed } = await find(html, "text/html; charset=windows-1251");
 
   expect(found).toEqual([
-    { title: "Новости", url: "https://site.example/rss", websub: false },
+    { title: "Новости", url: "https://site.example/rss", websub: null },
   ]);
+  expect(probed).toEqual([]);
+});
+
+const probeWebSub = (parseUrl: WebSubProbe["parseUrl"]) =>
+  requestsFor({
+    feedParser: strictFake<FeedRequestHandlerServices["feedParser"]>({
+      parseUrl,
+    }),
+  }).probeWebSub("https://site.example/rss");
+
+test("a WebSub probe reports the hub a feed advertises", async () => {
+  expect(
+    await probeWebSub(async () => ({
+      websub: { hubUrl: "https://hub.example/" },
+    })),
+  ).toEqual({ websub: true });
+});
+
+test("a WebSub probe reports none for a feed without a hub or one that fails", async () => {
+  expect(await probeWebSub(async () => ({ websub: undefined }))).toEqual({
+    websub: false,
+  });
+  expect(await probeWebSub(async () => ({}))).toEqual({ websub: false });
+  expect(
+    await probeWebSub(async () => {
+      throw new Error("404");
+    }),
+  ).toEqual({ websub: false });
 });
 
 test("find suggests OpenRSS for a page with no feeds without contacting it", async () => {

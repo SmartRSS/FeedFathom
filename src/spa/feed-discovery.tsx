@@ -15,6 +15,7 @@ import {
   subscriptionResponse,
   successResponse,
   updatedSourceResponse,
+  webSubProbeResponse,
   type Folder,
   type FoundFeed,
   type PreviewArticle,
@@ -72,6 +73,9 @@ export function FeedDiscovery(props: {
   const [folderId, setFolderId] = createSignal("");
   const [folders, setFolders] = createSignal<Folder[]>([]);
   const [feeds, setFeeds] = createSignal<FoundFeed[]>([]);
+  const [webSubFeeds, setWebSubFeeds] = createSignal<ReadonlySet<string>>(
+    new Set(),
+  );
   const [articles, setArticles] = createSignal<PreviewArticle[]>([]);
   const [truncated, setTruncated] = createSignal(false);
   const [selectedIndex, setSelectedIndex] = createSignal<number>();
@@ -153,6 +157,7 @@ export function FeedDiscovery(props: {
     if (!websiteIsValid()) return;
     const signal = startRequest();
     setProgress("Finding feeds…");
+    setWebSubFeeds(new Set<string>());
     try {
       const found = await api(
         `/find?link=${encodeURIComponent(normalizedLink)}`,
@@ -162,11 +167,32 @@ export function FeedDiscovery(props: {
       if (signal.aborted) return;
       setFeeds(found);
       setMessage("");
+      void probeWebSub(found, signal);
     } catch (cause) {
       if (!signal.aborted) reportError(cause, "Could not look for feeds.");
     } finally {
       if (!signal.aborted) setProgress("");
     }
+  }
+
+  async function probeWebSub(found: FoundFeed[], signal: AbortSignal) {
+    /* eslint-disable no-await-in-loop -- Each probe waits for the host the previous one used, and a click on a feed cancels the rest. */
+    for (const feed of found) {
+      if (feed.websub !== null) continue;
+      try {
+        const { websub } = await api(
+          `/websub?feedUrl=${encodeURIComponent(feed.url)}`,
+          webSubProbeResponse,
+          { raceWhenStalled: false, signal },
+        );
+        if (signal.aborted) return;
+        if (websub) setWebSubFeeds((urls) => new Set(urls).add(feed.url));
+      } catch (cause) {
+        if (!signal.aborted) handleUnauthorized(cause);
+        return;
+      }
+    }
+    /* eslint-enable no-await-in-loop */
   }
 
   async function preview(url = feedUrl()) {
@@ -374,7 +400,7 @@ export function FeedDiscovery(props: {
                     >
                       <strong>
                         {item.title}
-                        <Show when={item.websub}>
+                        <Show when={webSubFeeds().has(item.url)}>
                           <span
                             class="websub-badge"
                             title="This feed pushes updates instantly via WebSub instead of waiting to be polled."

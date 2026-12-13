@@ -137,6 +137,7 @@ discovery service, and splitting the migration engine out of `src/migrator.ts`
 so a co-located test does not have to import an entrypoint.
 
 **Status, 2026-09-02.** The first two landed: `HttpDeferredError` is mapped in
-`server-app.ts`, and the discovery fan-out is
-`markWebSubAvailability()` in `src/features/feeds/feed-requests.ts`. Splitting `src/migrator.ts` is still
+`server-app.ts`, and the discovery fan-out was
+`markWebSubAvailability()` in `src/features/feeds/feed-requests.ts` until the add-feed dialog took over
+the WebSub probes (ADR 0008). Splitting `src/migrator.ts` is still
 open.

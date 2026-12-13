@@ -2056,6 +2056,27 @@ test("marks a found feed that advertises WebSub, and only that one", async ({
   await expect(page.locator(".websub-badge")).toHaveCount(1);
 });
 
+test("a click on a found feed cancels the WebSub probes still to go", async ({
+  page,
+}) => {
+  const state = await openApp(
+    page,
+    { holdWebSubProbes: true, websubFeed: true },
+    "/preview",
+  );
+  await page.getByLabel("Website").fill("https://preview.example/");
+  await page.getByRole("button", { name: "Find feeds" }).click();
+  await expect.poll(() => state.webSubProbes.length).toBe(1);
+
+  const cancelled = page.waitForEvent(
+    "requestfailed",
+    (request) => new URL(request.url()).pathname === "/api/websub",
+  );
+  await page.getByRole("button", { name: /Tech Preview/ }).click();
+  await cancelled;
+  expect(state.webSubProbes).toEqual(["https://preview.example/feed.xml"]);
+});
+
 test("keeps the newest discovery preview response", async ({ page }) => {
   const state = await openApp(page, { discoveryRace: true }, "/preview");
   await page.getByLabel("Website").fill("https://preview.example/");

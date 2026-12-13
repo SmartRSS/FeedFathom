@@ -1363,6 +1363,15 @@ test("logging out drops the removals waiting to replay, and the API cache", asyn
   expect([...sw.apiEntries().keys()]).toEqual([]);
 });
 
+test("a WebSub probe goes to the network without the worker", async () => {
+  const sw = loadServiceWorker(() => Response.json({ websub: true }));
+  await sw.dispatch(
+    new Request(`${ORIGIN}/api/websub?feedUrl=https%3A%2F%2Fa.example%2Ffeed`),
+  ).background;
+  expect(sw.requests).toEqual([]);
+  expect([...sw.apiEntries().keys()]).toEqual([]);
+});
+
 test("the event stream passes through the worker untouched", async () => {
   const sw = loadServiceWorker(
     () =>
