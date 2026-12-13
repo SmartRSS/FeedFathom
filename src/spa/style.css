@@ -2357,6 +2357,12 @@ img.skeleton-row {
     gap: var(--icon-gap);
     font-size: var(--fs-row);
     line-height: var(--row-lh);
+    /* Off-screen rows skip layout and paint, as article rows do: a start
+       otherwise lays out every one of a few hundred feeds. Every row is
+       exactly --row-h tall in each density (one nowrap line, no vertical
+       padding), so the placeholder is exact and scroll offsets stay put. */
+    content-visibility: auto;
+    contain-intrinsic-block-size: auto var(--row-h);
   }
   /* The name gives way first, with an ellipsis, so the unread count and the
      snoozed badge always stay inside the row. */
