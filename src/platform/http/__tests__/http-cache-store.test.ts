@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
 import { Readable } from "node:stream";
 import { HttpClient } from "#platform/http/http-client.ts";
-import { maximumFeedBodyBytes } from "#platform/http/http-cache-store.ts";
+import {
+  HttpCacheStore,
+  type HttpRedis,
+  maximumFeedBodyBytes,
+} from "#platform/http/http-cache-store.ts";
+import { RequestDeadline } from "#platform/http/request-deadline.ts";
 import { createFakeHttpRedis } from "#platform/http/__tests__/fake-http-redis.ts";
 import {
   type NativeHttpResponse,
@@ -107,4 +112,32 @@ test("deletes oversized Redis wire and base64 cache entries before decoding", as
     expect(fakeRedis.deleted).toContain(key);
   }
   /* eslint-enable no-await-in-loop */
+});
+
+test("a cache lock Redis grants after the request gave up is released at once", async () => {
+  const fake = redis();
+  const granted = Promise.withResolvers<void>();
+  const slowRedis: HttpRedis = {
+    ...fake,
+    async set(key, value, ...options) {
+      await granted.promise;
+      return fake.set(key, value, ...options);
+    },
+  };
+  const client = new AbortController();
+  const deadline = new RequestDeadline(30_000, client.signal);
+
+  const acquiring = new HttpCacheStore(slowRedis, 30_000).acquireCacheLock(
+    "https://feed.example/rss",
+    deadline,
+  );
+  client.abort(new Error("gone"));
+  await expect(acquiring).rejects.toThrow("gone");
+  granted.resolve();
+  await Bun.sleep(0);
+  deadline.dispose();
+
+  expect(
+    [...fake.values.keys()].filter((key) => key.startsWith("http-cache-lock:")),
+  ).toEqual([]);
 });

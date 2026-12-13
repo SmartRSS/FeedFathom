@@ -63,20 +63,30 @@ export class HttpCacheStore {
     url: string,
     deadline: RequestDeadline,
   ): Promise<{ key: string; token: string }> {
-    const key = `${cacheLockPrefix}${this.cacheKey(url)}`;
-    const token = Bun.randomUUIDv7();
+    const lock = {
+      key: `${cacheLockPrefix}${this.cacheKey(url)}`,
+      token: Bun.randomUUIDv7(),
+    };
     /* eslint-disable no-await-in-loop -- The lock must be acquired before the cache is read. */
     for (;;) {
-      const acquired = await deadline.run(
-        this.redis.set(
-          key,
-          token,
-          "PX",
-          (this.deadlineMs + 5_000).toString(),
-          "NX",
-        ),
+      const setting = this.redis.set(
+        lock.key,
+        lock.token,
+        "PX",
+        (this.deadlineMs + 5_000).toString(),
+        "NX",
       );
-      if (acquired === "OK") return { key, token };
+      try {
+        if ((await deadline.run(setting)) === "OK") return lock;
+      } catch (error) {
+        void setting.then(
+          (late) => {
+            if (late === "OK") this.sendRelease(lock).catch(() => undefined);
+          },
+          () => undefined,
+        );
+        throw error;
+      }
       await deadline.sleep(25);
     }
     /* eslint-enable no-await-in-loop */
@@ -87,15 +97,17 @@ export class HttpCacheStore {
     deadline: RequestDeadline,
   ): Promise<void> {
     try {
-      await deadline.run(
-        this.redis.send("EVAL", [
-          releaseCacheLockScript,
-          "1",
-          lock.key,
-          lock.token,
-        ]),
-      );
+      await deadline.run(this.sendRelease(lock));
     } catch {}
+  }
+
+  private sendRelease(lock: { key: string; token: string }): Promise<unknown> {
+    return this.redis.send("EVAL", [
+      releaseCacheLockScript,
+      "1",
+      lock.key,
+      lock.token,
+    ]);
   }
 
   async getCached(
