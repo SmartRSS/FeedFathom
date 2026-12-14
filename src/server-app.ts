@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { Elysia, NotFound, ValidationError } from "elysia";
+import { Elysia, NotFound, ParseError, ValidationError } from "elysia";
 import {
   type AuthRouteServices,
   createAuthRoutes,
@@ -167,6 +167,9 @@ export async function createServerApp(
     }
     if (error instanceof ValidationError) {
       return jsonError(invalidRequestMessage, 422);
+    }
+    if (error instanceof ParseError) {
+      return jsonError(invalidRequestMessage, 400);
     }
     if (error instanceof HttpDeferredError) {
       return deferredResponse(error);

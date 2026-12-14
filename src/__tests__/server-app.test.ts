@@ -138,6 +138,33 @@ test.each([
   expect(response.status).toBe(status);
 });
 
+test.each([
+  ["malformed JSON", "application/json", '{"email":'],
+  ["an empty JSON body", "application/json", ""],
+  ["JSON sent as multipart", "multipart/form-data", '{"email":"a@b.c"}'],
+])("answers %s on a JSON route with 400", async (_, contentType, body) => {
+  const app = await appFor(createDependencies());
+  const error = spyOn(console, "error").mockImplementation(() => {});
+
+  try {
+    const response = await app.handle(
+      new Request("http://localhost/api/login", {
+        body,
+        headers: { "content-type": contentType },
+        method: "POST",
+      }),
+    );
+
+    expect([response.status, await response.json()]).toEqual([
+      400,
+      { error: "Invalid request." },
+    ]);
+    expect(error).not.toHaveBeenCalled();
+  } finally {
+    error.mockRestore();
+  }
+});
+
 test("logs a slow request with its route pattern, never the raw query string", async () => {
   const dependencies = createDependencies();
   authenticated(dependencies);
