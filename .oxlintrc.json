@@ -42,7 +42,10 @@
     "import/no-dynamic-require": "error",
     "import/no-mutable-exports": "error",
     "import/no-named-default": "error",
-    "import/no-unassigned-import": ["warn", { "allow": ["**/*.css"] }],
+    "import/no-unassigned-import": [
+      "warn",
+      { "allow": ["**/*.css", "elysia/compiled"] }
+    ],
     "logical-assignment-operators": "error",
     "max-depth": ["error", 5],
     "max-nested-callbacks": ["error", 4],

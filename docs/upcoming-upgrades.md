@@ -5,7 +5,7 @@ Researched 2026-08-16, versions rechecked 2026-09-07; Solid rows 2026-11-17.
 | Package           | We use       | `latest` | `next` / prerelease |
 | ----------------- | ------------ | -------- | ------------------- |
 | bun               | 1.5.0        | 1.5.0    | —                   |
-| elysia            | 2.0.0-rc.1   | 1.4.30   | 2.0.0-rc.0          |
+| elysia            | 2.0.0-rc.10  | 1.4.33   | 2.0.0-rc.10         |
 | solid-js          | 2.0.0        | 2.0.0    | —                   |
 | @solidjs/vite-plugin | 3.0.1     | 3.0.1    | —                   |
 | arktype           | 3.0.2        | 3.0.2    | —                   |
@@ -52,27 +52,13 @@ beta.14 on 2026-09-07 with no source changes, and beta.14 to rc.0 on
 registered after them, so `server-app.ts` registers them before its `.use()`
 calls.
 
-rc.6 changed one behaviour. With the TypeBox schemas of the time, `normalize`
-(default `exactMirror`) stripped undeclared fields from a body schema that
-rejected them, so `POST /api/articles` with an extra field answered 200 where
-rc.1 answered 422. `normalize: false` on the whole app restored rc.1's answers
-on 3,590 recorded requests but broke two unit tests that rely on
-normalization, so the setting would have to be per route. The schemas are
-arktype now, each declaring `"+": "reject"` or `"+": "delete"` itself, so
-re-run that comparison before moving the pin past rc.1. Apart from that, rc.6
-answered every recorded request byte for byte as rc.1 did.
+rc.1 to rc.10 on 2026-12-19 needed no source changes and answered 1,051
+recorded requests exactly as rc.1 did.
 
-Worth evaluating once stable, both opt-in and both currently unused here:
+Build-time route compilation (`elysia/plugin/aot/bun`) is in use since the same
+day; ADR 0015 records how and why. Worth evaluating once stable, and unused
+here:
 
-- **AOT compilation** — `elysia/plugin/aot/bun` moves route compilation to
-  build time. Measured in November 2026 on rc.6 with the plugin bundle
-  compiled by Bun's `--aot`, it was the only setup that beat production on
-  every route: memory after load 137→84 MiB, cold start 153→23 ms, the
-  article routes 10–22% faster. The plugin imports `src/server.ts` to capture
-  `app`, and `server.ts` blocks in `waitForMigration`, so the build needs a
-  migrated PostgreSQL and a Redis reachable through `DATABASE_URL` and
-  `REDIS_URL`, or it hangs. The owner waits for stable Elysia 2.0 and a stable
-  Bun AOT before adopting it.
 - **`defer`** — run work after the response flushes. Would suit the
   fire-and-forget paths that today call `.catch(console.error)` on a floating
   promise.

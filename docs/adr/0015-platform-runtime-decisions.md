@@ -103,6 +103,16 @@ Bun 1.5 compiles both to machine code. Measured in December 2026 on x64 with one
 
 `tsconfig.aot.json` turns type checks off because the ArkType plugin rewrites validators into code that has lost its types; `bun run lint` checks the real sources. The SPA is read from disk, not embedded.
 
+### Elysia's routes compile at build time
+
+**Where:** `bin/build-bundle.ts`, `server`; `bin/server-routes.ts`; `src/server.ts`, `elysia/compiled`
+
+Elysia otherwise generates each route's handler from a string at run time, which an AOT program can only interpret. Its build plugin writes those handlers into the bundle instead. Measured in December 2026 on x64 with one CPU, against 2.0.0-rc.1 without the plugin: 30% less CPU for a single article, 24% for the session check, 6% for an article list and 7% for the feed tree, with memory and startup unchanged and the same answers to 1,051 recorded requests. Part of the gain on small routes comes from 2.0.0-rc.10 itself.
+
+The plugin imports a module to read the routes from it. `src/server.ts` would wait for PostgreSQL and Redis there, so `bin/server-routes.ts` builds the same app with no services; a route whose shape depended on a service or on any setting but `production` would break that. `elysia/compiled` is an empty module until the plugin replaces it, and it has to load before the app is created. `strip: true` fails the build when a route still needs the run-time generator, and leaves that generator out of the program.
+
+A recorded layout order (`aotOrder`) and minifying changed nothing measurable. A standalone executable (`bun compile`) saved another 8% on the article list and 10% on the feed tree, and `--trim` added nothing to that: it removes 0.5 MB of 102, because msgpackr, ioredis and others load code at run time. Each release would then download about four times as much per image, so the images keep sharing one Bun.
+
 ### Release images run Bun with --no-addons
 
 **Where:** `Dockerfile`, `release`, `BUN_OPTIONS`
