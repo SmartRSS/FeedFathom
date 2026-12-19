@@ -13,6 +13,9 @@ const redis = () => ({
   async get() {
     return null;
   },
+  async getBuffer() {
+    return null;
+  },
   async send() {
     return null;
   },

@@ -10,15 +10,6 @@ export const cachedMeta = type({
   url: webUrl,
 });
 
-export const cachedResponse = type({
-  "+": "reject",
-  body: "string",
-  expiresAt: "number",
-  headers: type(["string", "string"]).array(),
-  status: "200",
-  url: webUrl,
-});
-
 export type CachedResponse = typeof cachedMeta.infer & {
   body: Buffer;
 };

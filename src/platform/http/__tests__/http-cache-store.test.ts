@@ -48,70 +48,54 @@ function queuedTransport(responses: NativeHttpResponse[]): NativeHttpTransport {
   };
 }
 
-test("deletes malformed cached response projections before use", async () => {
-  const url = "https://1.1.1.1/feed";
-  const key = `http-cache:${Buffer.from(url).toString("base64url")}`;
-  const valid = {
-    body: Buffer.from("cached").toString("base64"),
-    expiresAt: Date.now() + 60_000,
-    headers: [["cache-control", "max-age=60"]],
-    status: 200,
-    url,
-  };
-  const malformedEntries = [
-    { ...valid, body: "not-base64" },
-    { ...valid, expiresAt: null },
-    { ...valid, headers: [["missing-value"]] },
-    { ...valid, status: null },
-    { ...valid, body: "", status: 304 },
-    { ...valid, url: "file:///tmp/feed" },
-    { ...valid, extra: true },
-  ];
+const url = "https://1.1.1.1/feed";
+const suffix = Buffer.from(url).toString("base64url");
+const metaKey = `http-cache-meta:${suffix}`;
+const bodyKey = `http-cache-body:${suffix}`;
+const validMeta = {
+  expiresAt: Date.now() + 3_600_000,
+  headers: [["cache-control", "max-age=3600"]],
+  status: 200,
+  url,
+};
 
-  await Promise.all(
-    malformedEntries.map(async (entry) => {
-      const fakeRedis = redis();
-      fakeRedis.values.set(key, JSON.stringify(entry));
-      const client = new HttpClient(fakeRedis, {
-        transport: queuedTransport([
-          nativeResponse("fresh", {
-            headers: { "cache-control": "max-age=60" },
-          }),
-        ]),
-      });
+function cachedIn(meta: unknown, body: Uint8Array<ArrayBuffer> | undefined) {
+  const fakeRedis = redis();
+  if (meta !== undefined) fakeRedis.values.set(metaKey, JSON.stringify(meta));
+  if (body !== undefined) fakeRedis.buffers.set(bodyKey, body);
+  const client = new HttpClient(fakeRedis, {
+    transport: queuedTransport([nativeResponse("fresh")]),
+  });
+  return { client, fakeRedis };
+}
 
-      expect(text(await client.get(url))).toBe("fresh");
-      expect(fakeRedis.deleted).toEqual([key]);
-    }),
-  );
+const cachedBody = new TextEncoder().encode("cached");
+
+test("answers from a valid cached entry", async () => {
+  const { client, fakeRedis } = cachedIn(validMeta, cachedBody);
+  expect(text(await client.get(url))).toBe("cached");
+  expect(fakeRedis.deleted).toEqual([]);
 });
 
-test("deletes oversized Redis wire and base64 cache entries before decoding", async () => {
-  const url = "https://1.1.1.1/feed";
-  const key = `http-cache:${Buffer.from(url).toString("base64url")}`;
-  const entries = [
-    "☃".repeat(2_400_000),
-    JSON.stringify({
-      body: Buffer.alloc(maximumFeedBodyBytes + 1).toString("base64"),
-      expiresAt: Date.now() + 60_000,
-      headers: [],
-      status: 200,
-      url,
-    }),
-  ];
-
-  /* eslint-disable no-await-in-loop -- Cache cases reuse a large fixture one at a time. */
-  for (const entry of entries) {
-    const fakeRedis = redis();
-    fakeRedis.values.set(key, entry);
-    const client = new HttpClient(fakeRedis, {
-      transport: queuedTransport([nativeResponse("fresh")]),
-    });
-
-    expect(text(await client.get(url))).toBe("fresh");
-    expect(fakeRedis.deleted).toContain(key);
-  }
-  /* eslint-enable no-await-in-loop */
+test.each([
+  ["no expiry", { ...validMeta, expiresAt: null }, cachedBody],
+  ["a malformed header", { ...validMeta, headers: [["x"]] }, cachedBody],
+  ["no status", { ...validMeta, status: null }, cachedBody],
+  ["a status other than 200", { ...validMeta, status: 304 }, cachedBody],
+  ["a URL that isn't http", { ...validMeta, url: "file:///x" }, cachedBody],
+  ["an unknown field", { ...validMeta, extra: true }, cachedBody],
+  ["no body", validMeta, undefined],
+  ["no metadata", undefined, cachedBody],
+  [
+    "oversized metadata",
+    { ...validMeta, headers: [["x", "y".repeat(64 * 1024)]] },
+    cachedBody,
+  ],
+  ["an oversized body", validMeta, new Uint8Array(maximumFeedBodyBytes + 1)],
+])("drops a cached entry with %s and fetches", async (_name, meta, body) => {
+  const { client, fakeRedis } = cachedIn(meta, body);
+  expect(text(await client.get(url))).toBe("fresh");
+  expect(fakeRedis.deleted.slice(0, 2)).toEqual([metaKey, bodyKey]);
 });
 
 test("a cache lock Redis grants after the request gave up is released at once", async () => {
