@@ -29,30 +29,12 @@ browser extension, which makes the release sign a new extension version.
 1.5.0 needed one type change, for the wider `RedisClient.publish`. Against 1.4.4 on the same load, the worker used
 about 14% less CPU once warm and the server's article list about 16% less.
 
-### Bun AOT: waiting for a stable release
+### Bun AOT
 
-`bun build --compile --aot --trim` works for the server, worker and migrator
-on Bun canaries, and the owner wants to ship it on a near-`scratch` base once
-a stable Bun has it. The binaries need only glibc 2.17 or later, and DNS and
-TLS work without a distribution because Bun embeds its own CA roots. The gain
-is memory and image size, not throughput. Measured on canaries in October and
-November 2026, each container capped at one CPU:
-
-- Worker: idle memory 46→12 MiB, peak under load roughly halved, CPU for the
-  same 8,819 sanitize requests about 30% lower, start ~335→~155 ms. The
-  canary without `--aot` matched 1.4.4, so the gain is AOT itself.
-- Server: memory 44→12 MiB, compressed image 61→43 MB, static assets about
-  30% faster, but JSON and database routes 10–15% slower because of Elysia's
-  `new Function` handler JIT. Elysia's AOT plugin removes that; see
-  "Elysia 2.0" below.
-
-The only source change needed is that `server.ts` passes
-`` spaDirectory: `${import.meta.dir}/spa` ``, because the SPA is embedded with
-`--asset spa` and a cwd-relative `Bun.file("spa/…")` does not see embedded
-files. The AOT build type-checks against the strict tsconfig, so it reports
-errors such as TS4111 on `process.env.X` that the normal build does not.
-`bun --version` on a canary prints the stable version; `bun --revision` tells
-them apart.
+The server and worker ship as AOT programs since 1.5.0; ADR 0015 records the
+numbers and why they run on the stock Bun image. A standalone executable on a
+near-`scratch` base would drop the Bun binary from the image. What stands in
+the way is the healthcheck in `compose.yml`, which runs that binary.
 
 ## Elysia 2.0
 
