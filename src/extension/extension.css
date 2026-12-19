@@ -95,6 +95,9 @@ form {
   display: grid;
   gap: 0.5rem;
 }
+form[hidden] {
+  display: none;
+}
 .form-container {
   max-width: 32rem;
 }

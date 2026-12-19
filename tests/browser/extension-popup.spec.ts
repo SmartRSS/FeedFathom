@@ -88,3 +88,31 @@ test("mobile popup shows an empty state with no cached feeds", async ({
     popupPage.getByText("No feeds found on this page."),
   ).toBeVisible();
 });
+
+test("options page keeps an address typed while the settings load", async ({
+  extension,
+}) => {
+  const { context, id: extensionId } = extension;
+  const optionsPage = await context.newPage();
+  await optionsPage.goto(`chrome-extension://${extensionId}/options.html`);
+  await optionsPage.evaluate(
+    async () => await chrome.storage.sync.set({ showOpenRss: true }),
+  );
+
+  await optionsPage.addInitScript(() => {
+    const { sync } = chrome.storage;
+    const readNow = sync.get.bind(sync);
+    Object.assign(sync, {
+      get: async (keys: null) => {
+        await new Promise((resolve) => setTimeout(resolve, 500));
+        return await readNow(keys);
+      },
+    });
+  });
+  await optionsPage.reload();
+
+  const input = optionsPage.getByLabel("Instance");
+  await input.fill("https://feeds.example.com");
+  await expect(optionsPage.getByLabel("Suggest an OpenRSS feed")).toBeChecked();
+  await expect(input).toHaveValue("https://feeds.example.com");
+});
