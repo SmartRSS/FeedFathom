@@ -4,7 +4,6 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 
 const pluginPath = resolve(import.meta.dir, "../oxlint-plugin.js");
-const oxlintBin = resolve(import.meta.dir, "../../node_modules/.bin/oxlint");
 let directory = "";
 
 const config = {
@@ -30,7 +29,7 @@ function diagnosticCodes(stdout: string, stderr: string): string[] {
     parsed = JSON.parse(stdout);
   } catch {
     throw new Error(
-      `oxlint did not emit JSON.\nstdout: ${stdout}\nstderr: ${stderr}`,
+      `bun lint did not emit JSON.\nstdout: ${stdout}\nstderr: ${stderr}`,
     );
   }
   if (typeof parsed !== "object" || parsed === null) return [];
@@ -47,7 +46,9 @@ function diagnosticCodes(stdout: string, stderr: string): string[] {
 async function lintFile(relativePath: string): Promise<string[]> {
   const child = Bun.spawn({
     cmd: [
-      oxlintBin,
+      process.execPath,
+      "lint",
+      "--no-script",
       "-c",
       join(directory, ".oxlintrc.json"),
       "--format",

@@ -12,7 +12,7 @@
   "scripts": {
     "dev": "bun ./bin/dev.ts",
     "dev:down": "bun ./bin/dev.ts --down",
-    "build-extension": "bun ./bin/generate-packages.ts && bunx web-ext build --source-dir ext/build-ch --artifacts-dir ext --filename feedfathom_ch.zip --overwrite-dest && bunx web-ext build --source-dir ext/build-ff --artifacts-dir ext --filename feedfathom_ff.zip --overwrite-dest",
+    "build-extension": "bun ./bin/generate-packages.ts",
     "build-cloudflare-email-worker": "bun build ./src/features/mail-ingest/email-worker.ts --outfile ./build/cloudflare-email-worker.js --target=browser",
     "build-server": "bun run build-spa && bun run build-server-bundle",
     "build-server-bundle": "bun ./bin/build-bundle.ts server",
@@ -28,12 +28,10 @@
     "test:browser": "bun run build-extension && playwright test --config tests/browser/playwright.config.ts",
     "test:smoke": "bun -e 'if (!process.env.PLAYWRIGHT_BASE_URL) throw new Error(\"PLAYWRIGHT_BASE_URL is required\")' && playwright test --config tests/browser/playwright.config.ts tests/browser/production-smoke.spec.ts",
     "quality": "bun run test:unit && bun run test:browser && bun run lint && bun run build-project",
-    "format": "oxfmt --check .",
-    "format:fix": "oxfmt .",
-    "lint": "bun run format && bun run oxlint && bun run knip",
-    "lint:fix": "bun run format:fix && bun run oxlint:fix",
-    "oxlint": "oxlint",
-    "oxlint:fix": "oxlint --fix",
+    "format": "bun fmt --check .",
+    "format:fix": "bun fmt .",
+    "lint": "bun run format && bun lint --no-script && bun run knip",
+    "lint:fix": "bun run format:fix && bun lint --no-script --fix",
     "knip": "knip",
     "generate-migrations": "drizzle-kit generate --config drizzle/config.json && bun run format:fix"
   },
@@ -60,22 +58,17 @@
     "vite": "^8.3.5"
   },
   "devDependencies": {
-    "@oxlint/plugins": "1.94.0",
     "@playwright/test": "1.64.1",
     "@types/chrome": "^0.3.7",
-    "bun-types": "^1.4.4",
+    "bun-types": "^1.5.0",
     "drizzle-kit": "^0.31.11",
     "knip": "^6.44.1",
-    "oxfmt": "^0.79.0",
-    "oxlint": "^1.94.0",
-    "tsrs": "^0.25.0-ts7.1.0-beta",
-    "typescript": "^7.0.2",
-    "web-ext": "10.8.0"
+    "typescript": "^7.0.2"
   },
   "overrides": {
     "linkedom": "file:./vendor/linkedom-shim"
   },
-  "packageManager": "bun@1.4.4",
+  "packageManager": "bun@1.5.0",
   "knip": {
     "$schema": "https://unpkg.com/knip@6/schema.json",
     "entry": [
@@ -98,8 +91,7 @@
       "vendor/**/__tests__/*.ts"
     ],
     "ignoreDependencies": [
-      "linkedom",
-      "tsrs"
+      "linkedom"
     ]
   }
 }

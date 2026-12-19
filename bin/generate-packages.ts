@@ -1,4 +1,4 @@
-import { copyFile, rm, writeFile } from "node:fs/promises";
+import { copyFile, readdir, rm, writeFile } from "node:fs/promises";
 import path from "node:path";
 import manifestTemplate from "../src/extension/manifest.json";
 
@@ -17,6 +17,10 @@ const runtimePages = ["popup.html"];
 const targetDirectories: Record<BrowserTarget, string> = {
   chromium: path.join(root, "ext/build-ch"),
   firefox: path.join(root, "ext/build-ff"),
+};
+const archives: Record<BrowserTarget, string> = {
+  chromium: path.join(root, "ext/feedfathom_ch.zip"),
+  firefox: path.join(root, "ext/feedfathom_ff.zip"),
 };
 
 const portableExtensionVersion = /^(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){0,3}$/;
@@ -139,6 +143,13 @@ async function buildTarget(
   await writeFile(
     path.join(directory, "manifest.json"),
     `${JSON.stringify(projectExtensionManifest(manifestTemplate, target, options), null, 2)}\n`,
+  );
+  const packaged: Record<string, Blob> = {};
+  for (const file of (await readdir(directory)).toSorted())
+    packaged[file] = Bun.file(path.join(directory, file));
+  await Bun.write(
+    archives[target],
+    new Bun.Archive(packaged, { format: "zip" }),
   );
 }
 

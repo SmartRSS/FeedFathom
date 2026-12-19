@@ -31,11 +31,11 @@ article-extractor only makes standard DOM calls and runs only in the browser (`s
 
 ## Lint plugin
 
-### The oxlint plugin is JavaScript and resets per-file state in before()
+### The lint plugin is plain JavaScript and resets per-file state in before()
 
 **Where:** `tools/oxlint-plugin.js`, `createOnce`, `before()`
 
-The plugin is JavaScript, not TypeScript, because oxlint's bin runs under `#!/usr/bin/env node` and the VS Code Oxc extension brings its own Node, so a .ts plugin fails on any Node before 22.18/20.19. Every rule uses `createOnce`, which runs once per lint run, not per file, so per-file state resets in `before()` and never in the `createOnce` body. Node type names are ESTree-standard (`MemberExpression`, not `StaticMemberExpression`).
+`bun lint` reads `.oxlintrc.json` and runs the plugin through the oxlint plugin API, so both keep oxlint's names although oxlint is no longer installed. A rule is a plain object: `definePlugin` and `defineRule` from `@oxlint/plugins` only add types, so the package is not a dependency. Every rule uses `createOnce`, which runs once per lint run, not per file, so per-file state resets in `before()` and never in the `createOnce` body. Node type names are ESTree-standard (`MemberExpression`, not `StaticMemberExpression`).
 
 ### no-barrel-file catches named re-exports
 
@@ -43,11 +43,11 @@ The plugin is JavaScript, not TypeScript, because oxlint's bin runs under `#!/us
 
 The built-in `oxc/no-barrel-file` counts only `export * from`, which this repo does not use. The local rule catches the named re-export form too, so the built-in cannot replace it.
 
-### oxlint plugin tests run the real binary against temp fixtures
+### Lint plugin tests run `bun lint` against temp fixtures
 
-**Where:** `tools/__tests__/oxlint-plugin.test.ts`, `oxlintBin`
+**Where:** `tools/__tests__/oxlint-plugin.test.ts`
 
-oxlint's own `RuleTester` needs raw-transfer support, which Bun does not provide, so the tests run the real linter against fixtures written to a temp directory. That also exercises plugin loading end to end and keeps the deliberately broken fixtures out of the repo's own lint run. The binary is resolved by absolute path, because with `cwd` in a temp directory `bunx` cannot see the project's node_modules and would fetch its own copy of oxlint.
+The tests run the real linter against fixtures written to a temp directory. That exercises plugin loading end to end and keeps the deliberately broken fixtures out of the repo's own lint run.
 
 ## Lint configuration
 
@@ -93,11 +93,11 @@ The tools that load these configs and the Cloudflare Workers runtime require a d
 
 The five `typescript/no-unsafe-*` rules are off because tests assert directly on untyped values, such as response bodies and `page.evaluate` results: the `expect` call is the check, so narrowing the value first would only repeat it.
 
-### `bun run lint` is the only typecheck
+### `bun run lint` is the only typecheck, and Bun is the whole lint toolchain
 
-**Where:** `.oxlintrc.json`, `options.typeAware`, `options.typeCheck`; `package.json`, `devDependencies.tsrs`
+**Where:** `.oxlintrc.json`, `options.typeAware`, `options.typeCheck`; `package.json`, `scripts.format`, `scripts.lint`
 
-oxlint's type-aware pass already builds the whole program for its type-aware rules, and with `typeCheck` it also reports the compiler's errors, so there is no separate `tsc`, `tsgo` or `bun check` step. A second type engine adds no coverage and can fail CI on code the editor accepts. A replacement must run every type-aware rule in `.oxlintrc.json` on a type engine that agrees with the editor's: `bun lint` produced byte-identical output on a Bun canary in October 2026, but no stable Bun ships it yet. oxlint detects the installed `tsrs` package and runs its Rust type engine in place of tsgolint, with no config change; on this tree in November 2026 that took 0.5 s and 0.5 GB against tsgolint's 1.4 s and 1.3 GB, with identical output. The `tsrs-lint` launcher makes its stdout blocking through a Node-only API, so when Bun runs it the native binary fails once its output passes 64 KiB, and oxlint reports only `Error running tsgolint: exit status 1`. A clean tree stays far below that limit, but linting with Bun and no Node needs a patched launcher or an upstream fix first.
+`bun lint`'s type-aware pass already builds the whole program for its type-aware rules, and with `typeCheck` it also reports the compiler's errors, so there is no separate `tsc` or `bun check` step. Bun 1.5 replaced oxlint, oxfmt, `@oxlint/plugins` and `tsrs`: the linter's version now moves with the runtime's, and 348 files take 0.2 s instead of 0.5 s. Before the switch, both linters ran on this tree with its 51 files of suppressions removed and a file of planted violations added. They agreed on 198 of 200 findings. `bun lint` reports `unicorn/prefer-regexp-test` only where the match is itself the condition, not one operand of an `||`, and it reports a `[0]` after `filter()` through `typescript/prefer-find` alone. `bun lint` has no language server, so an editor shows type errors but not lint errors. `--no-script` is needed because this package has a script named `lint`, which `bun lint` would otherwise run.
 
 ## Dev and packaging scripts
 
@@ -112,6 +112,12 @@ oxlint's type-aware pass already builds the whole program for its type-aware rul
 **Where:** `bin/generate-packages.ts`, `runtimePages`
 
 No manifest entry names `popup.html`: `background-event.ts` sets it as the toolbar popup at runtime on browsers without a `contextMenus` API (ADR 0019). The packager lists it separately so it is not dropped as unused.
+
+### The extension zips come from Bun.Archive
+
+**Where:** `bin/generate-packages.ts`, `buildTarget()`
+
+`web-ext build` only zipped the directory `generate-packages.ts` had just written. `Bun.Archive` writes a zip with the same files and contents. Signing talks to AMO directly through `bin/amo-sign.ts`, so nothing else used `web-ext`.
 
 ## Libraries not adopted
 
@@ -183,7 +189,7 @@ The version is the year minus 1900, then the day of the year plus 100, the minut
 
 **Where:** `Dockerfile`, `installer`, `builder-base`, `release`; `deploy/docker-bake.hcl`; `.github/workflows/release.yml`, `build_images`; `.github/workflows/release-smoke.yml`
 
-`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.4.4-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker buildx bake` on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs.
+`installer` and `builder-base` run on `$BUILDPLATFORM`, and the final `oven/bun:1.5.0-distroless` stage executes no `RUN` instructions (`--no-addons`, pure JS and SQL copies only). Building all three targets for `linux/amd64,linux/arm64` in a single `docker buildx bake` on `ubuntu-latest` invokes zero QEMU emulation, deduplicates `installer` and `builder-base` in one BuildKit daemon, and pushes multi-arch manifests directly with no intermediate digest artifacts or separate manifest-assembly jobs.
 
 ### Image builds use no GitHub Actions layer cache
 

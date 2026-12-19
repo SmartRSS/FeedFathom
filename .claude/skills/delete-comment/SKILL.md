@@ -12,7 +12,7 @@ behind. ADR 0023 records why.
 ## 1. List the comments
 
 - **TS, TSX, linted JS:** remove the files' entries from the `budget` of
-  `feedfathom/no-comments` in `.oxlintrc.json`, then run `bun run oxlint`.
+  `feedfathom/no-comments` in `.oxlintrc.json`, then run `bun lint --no-script`.
   The rule now reports every comment in those files.
 - **Everything else** (CSS, YAML, Dockerfile, shell, JSONC, HTML, and the
   files `.oxlintrc.json` ignores): read the files.
