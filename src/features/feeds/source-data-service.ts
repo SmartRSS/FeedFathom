@@ -105,10 +105,8 @@ export class SourcesDataService {
           reservedBy?: undefined;
           url: string;
         },
-    db: Pick<
-      BunSQLDatabase<typeof schema>,
-      "insert" | "select"
-    > = this.drizzleConnection,
+    db: Pick<BunSQLDatabase<typeof schema>, "insert" | "select"> = this
+      .drizzleConnection,
   ): Promise<Source> {
     const inserted = (
       await db

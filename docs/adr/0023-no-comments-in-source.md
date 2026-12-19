@@ -53,7 +53,7 @@ audit for any part of the tree.
   name it.
 - A lint directive's `-- reason` is the only explanation that sits next to
   the code, so it has to stand alone on one line.
-- The rule covers only the files oxlint lints. `tools/oxlint-plugin.js`, the
+- The rule covers only the files `bun lint` lints. `tools/oxlint-plugin.js`, the
   vendor shims (`**/*.js` is ignored), `bin/**` and `vite.config.ts` lost their
   comments in the same pass but are not checked. Files in other languages are
   outside the rule and still carry comments: the two stylesheets (788 lines),

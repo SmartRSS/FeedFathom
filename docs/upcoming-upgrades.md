@@ -1,10 +1,10 @@
-# Upcoming major upgrades: Bun 1.4, Elysia 2.0, Solid 2.0, Drizzle 1.0
+# Upcoming major upgrades: Bun 1.5, Elysia 2.0, Solid 2.0, Drizzle 1.0
 
 Researched 2026-08-16, versions rechecked 2026-09-07; Solid rows 2026-11-17.
 
 | Package           | We use       | `latest` | `next` / prerelease |
 | ----------------- | ------------ | -------- | ------------------- |
-| bun               | 1.4.4        | 1.4.4    | —                   |
+| bun               | 1.5.0        | 1.5.0    | —                   |
 | elysia            | 2.0.0-rc.1   | 1.4.30   | 2.0.0-rc.0          |
 | solid-js          | 2.0.0        | 2.0.0    | —                   |
 | @solidjs/vite-plugin | 3.0.1     | 3.0.1    | —                   |
@@ -15,18 +15,19 @@ Researched 2026-08-16, versions rechecked 2026-09-07; Solid rows 2026-11-17.
 is on. Bumping elysia is a deliberate edit, not something to accept from
 `ncu -u`.
 
-## Bun 1.4
+## Bun 1.5
 
-Released, and we're on it — 1.4.4 as of 2026-10-22. The version is pinned in
+Released, and we're on it — 1.5.0 as of 2026-12-19. The version is pinned in
 three places: `packageManager` (CI reads this via `oven-sh/setup-bun`'s
-`bun-version-file`), `devDependencies["bun-types"]`, and 4 `oven/bun:` tags in
+`bun-version-file`), `devDependencies["bun-types"]`, and 3 `oven/bun:` tags in
 the `Dockerfile`. All three move together, and the suite is run against a
 matching binary before the pin lands: a Bun release has changed test outcomes
 in this repo before, so bumping the pin without running on it is not a bump,
-it is a guess.
+it is a guess. A Bun bump can also change the bytes `Bun.build` writes for the
+browser extension, which makes the release sign a new extension version.
 
-The headline for us is `Bun.XML` — a native SIMD XML parser and serializer
-that replaces `fast-xml-parser`. See "XML parsing" below.
+1.5.0 needed one type change, for the wider `RedisClient.publish`. Against 1.4.4 on the same load, the worker used
+about 14% less CPU once warm and the server's article list about 16% less.
 
 ### Bun AOT: waiting for a stable release
 

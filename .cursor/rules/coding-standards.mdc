@@ -18,15 +18,15 @@ alwaysApply: true
 - String quotes: Double quotes
 - Always include semicolons and trailing commas
 - Use `??` operator for nullish coalescing instead of `||`
-- Follow Oxfmt and Oxlint configurations without exceptions
+- Follow `bun fmt` and `bun lint` configurations without exceptions
 
-## Conventions oxlint cannot check
+## Conventions `bun lint` cannot check
 These are enforced by review, not tooling. Everything else in this file that
 *can* be a lint rule already is one in `.oxlintrc.json` -- prefer adding a
 rule over adding a bullet here.
 
 - **Import grouping**: package imports first, then relative imports. Currently
-  holds in every file in `src/`. Oxlint has no `import/order` rule.
+  holds in every file in `src/`. No `import/order` rule is enabled.
 - **File naming**: kebab-case (enforced), and relative imports always carry
   their `.ts`/`.tsx` extension (enforced).
 - **Route modules** (`src/routes/**`): each file exports handlers named

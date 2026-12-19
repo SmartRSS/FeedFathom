@@ -1,4 +1,4 @@
-FROM oven/bun:1.4.4-alpine AS dev
+FROM oven/bun:1.5.0-alpine AS dev
 WORKDIR /app
 COPY package.json bun.lock /app/
 COPY vendor/ /app/vendor/
@@ -7,7 +7,7 @@ COPY tsconfig.json /app/
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/bun"]
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.4.4-slim AS installer
+FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim AS installer
 WORKDIR /app
 COPY package.json bun.lock /app/
 COPY vendor/ /app/vendor/
@@ -37,7 +37,7 @@ RUN bun run build-worker
 FROM builder-base AS builder-migrator
 RUN bun run build-migrator
 
-FROM oven/bun:1.4.4-distroless AS release
+FROM oven/bun:1.5.0-distroless AS release
 WORKDIR /app
 ENV NODE_ENV=production
 USER 65532:65532

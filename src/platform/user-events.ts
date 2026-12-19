@@ -1,5 +1,3 @@
-import type { RedisClient } from "bun";
-
 export const userEventsChannel = "feedfathom:user-events";
 
 export type UserEvent = { userId: number };
@@ -20,7 +18,11 @@ export function parseUserEvent(message: string): UserEvent | undefined {
 }
 
 export class UserEventPublisher {
-  constructor(private readonly redis: Pick<RedisClient, "publish">) {}
+  constructor(
+    private readonly redis: {
+      publish(channel: string, message: string): Promise<number>;
+    },
+  ) {}
 
   public publish(userId: number): void {
     this.redis

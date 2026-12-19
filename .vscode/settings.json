@@ -1,5 +1,4 @@
 {
   "editor.formatOnSave": true,
-  "oxc.enable": true,
   "typescript.tsdk": "node_modules/typescript/lib"
 }

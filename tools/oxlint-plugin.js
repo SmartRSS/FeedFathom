@@ -1,7 +1,6 @@
 import { readFileSync } from "node:fs";
-import { definePlugin, defineRule } from "@oxlint/plugins";
 
-const awaitAsyncExpect = defineRule({
+const awaitAsyncExpect = {
   meta: {
     messages: {
       floating:
@@ -29,9 +28,9 @@ const awaitAsyncExpect = defineRule({
       },
     };
   },
-});
+};
 
-const noBarrelFile = defineRule({
+const noBarrelFile = {
   meta: {
     messages: {
       barrel:
@@ -97,7 +96,7 @@ const noBarrelFile = defineRule({
       },
     };
   },
-});
+};
 
 /**
  * @param {string} filename
@@ -188,7 +187,7 @@ function describeLayer(layer) {
   return `the ${layer.kind} layer`;
 }
 
-const layerBoundaries = defineRule({
+const layerBoundaries = {
   meta: {
     messages: {
       forbidden:
@@ -243,7 +242,7 @@ const layerBoundaries = defineRule({
       ImportExpression: check,
     };
   },
-});
+};
 
 const directivePatterns = [
   /^\s*(?:eslint|oxlint)-(?:disable|enable)/,
@@ -274,7 +273,7 @@ function isDirective(comment) {
   );
 }
 
-const noComments = defineRule({
+const noComments = {
   meta: {
     messages: {
       comment:
@@ -325,9 +324,9 @@ const noComments = defineRule({
       },
     };
   },
-});
+};
 
-const noUnknownDoubleAssertion = defineRule({
+const noUnknownDoubleAssertion = {
   meta: {
     messages: {
       doubleAssertion:
@@ -348,9 +347,9 @@ const noUnknownDoubleAssertion = defineRule({
       },
     };
   },
-});
+};
 
-export default definePlugin({
+export default {
   meta: { name: "feedfathom" },
   rules: {
     "await-async-expect": awaitAsyncExpect,
@@ -359,4 +358,4 @@ export default definePlugin({
     "no-comments": noComments,
     "no-unknown-double-assertion": noUnknownDoubleAssertion,
   },
-});
+};
