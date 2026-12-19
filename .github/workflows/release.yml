@@ -21,15 +21,23 @@ env:
 
 jobs:
   build_images:
-    name: Build, smoke and publish images
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
+    name: Build and smoke images (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
     permissions:
       contents: read
       packages: write
     outputs:
       version: ${{ steps.metadata.outputs.version }}
     env:
+      ARCH_TAG: ${{ github.sha }}-${{ matrix.arch }}
       FEEDFATHOM_TAG: ${{ github.sha }}
     steps:
       - name: Checkout repository
@@ -58,8 +66,8 @@ jobs:
             bin/ci-background.sh start chrome google-chrome --headless --dump-dom about:blank
           fi
           bin/ci-background.sh start infrastructure docker compose -f compose.yml -f deploy/compose.smoke.yml pull redis postgres
-          bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --set '*.platform=linux/amd64' --load --provenance=false
-          bin/ci-background.sh start publish docker buildx bake -f deploy/docker-bake.hcl --push --provenance=false
+          bin/ci-background.sh start images docker buildx bake -f deploy/docker-bake.hcl --load --provenance=false
+          bin/ci-background.sh start publish env FEEDFATHOM_TAG="$ARCH_TAG" docker buildx bake -f deploy/docker-bake.hcl --push --provenance=false
 
       - name: Set up Bun project
         uses: ./.github/actions/bun-project
@@ -79,11 +87,10 @@ jobs:
           pids=()
           for target in feedfathom-server feedfathom-worker feedfathom-migrator; do
             (
-              image="${IMAGE_PREFIX}/${target}:${FEEDFATHOM_TAG}"
-              published=$(docker buildx imagetools inspect "$image" --format '{{json .Image}}' \
-                | jq -c '.["linux/amd64"] | {layers: .rootfs.diff_ids, env: .config.Env, cmd: .config.Cmd}')
-              smoked=$(docker image inspect "$image" --format '{{json .}}' \
-                | jq -c '{layers: .RootFS.Layers, env: .Config.Env, cmd: .Config.Cmd}')
+              published=$(docker buildx imagetools inspect "${IMAGE_PREFIX}/${target}:${ARCH_TAG}" --format '{{json .Image}}' \
+                | jq -c '{arch: .architecture, layers: .rootfs.diff_ids, env: .config.Env, entrypoint: .config.Entrypoint, cmd: .config.Cmd}')
+              smoked=$(docker image inspect "${IMAGE_PREFIX}/${target}:${FEEDFATHOM_TAG}" --format '{{json .}}' \
+                | jq -c '{arch: .Architecture, layers: .RootFS.Layers, env: .Config.Env, entrypoint: .Config.Entrypoint, cmd: .Config.Cmd}')
               if [[ "$published" != "$smoked" ]]; then
                 printf '::error::%s was published with different contents than were smoked\n' "$target"
                 printf 'published: %s\nsmoked: %s\n' "$published" "$smoked"
@@ -99,6 +106,31 @@ jobs:
             fi
           done
           exit "$status"
+
+  publish:
+    name: Publish multi-arch manifests
+    needs: build_images
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      actions: read
+      contents: read
+      packages: write
+    steps:
+      - name: Log in to GitHub Container Registry
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Join the smoked images of both architectures
+        run: |
+          set -euo pipefail
+          for target in feedfathom-server feedfathom-worker feedfathom-migrator; do
+            image="${IMAGE_PREFIX}/${target}:${GITHUB_SHA}"
+            docker buildx imagetools create --tag "$image" "${image}-amd64" "${image}-arm64"
+          done
 
       - name: Wait for older merges to finish
         env:
@@ -124,7 +156,7 @@ jobs:
 
   promote:
     name: Promote verified manifests to latest
-    needs: build_images
+    needs: publish
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -201,7 +233,7 @@ jobs:
 
   deploy:
     name: Deploy to production
-    needs: build_images
+    needs: publish
     uses: ./.github/workflows/deploy-production.yml
     with:
       deploy_tag: ${{ github.sha }}

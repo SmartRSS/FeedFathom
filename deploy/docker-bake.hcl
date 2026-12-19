@@ -11,7 +11,7 @@ variable "FEEDFATHOM_BUILD" {
 }
 
 variable "PLATFORMS" {
-  default = "linux/amd64,linux/arm64"
+  default = BAKE_LOCAL_PLATFORM
 }
 
 group "default" {

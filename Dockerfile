@@ -7,12 +7,12 @@ COPY tsconfig.json /app/
 USER 65532:65532
 ENTRYPOINT ["/usr/local/bin/bun"]
 
-FROM --platform=$BUILDPLATFORM oven/bun:1.5.0-slim AS installer
+FROM oven/bun:1.5.0-slim AS installer
 WORKDIR /app
 COPY package.json bun.lock /app/
 COPY vendor/ /app/vendor/
 RUN bun install --frozen-lockfile --production
-COPY tsconfig.json /app/
+COPY tsconfig.json tsconfig.aot.json /app/
 
 FROM installer AS builder-spa
 COPY bin/build-spa.ts /app/bin/
@@ -43,18 +43,20 @@ ENV NODE_ENV=production
 USER 65532:65532
 ARG FEEDFATHOM_BUILD=""
 ENV FEEDFATHOM_BUILD=$FEEDFATHOM_BUILD
-ENTRYPOINT ["/usr/local/bin/bun", "--no-addons"]
+ENV BUN_OPTIONS=--no-addons
+ENTRYPOINT ["/usr/local/bin/bun", "--aot-program-file"]
 
 FROM release AS feedfathom-server
 COPY --chown=65532:65532 --from=builder-spa /app/build/ /app/
 COPY --chown=65532:65532 --from=builder-server /app/build/ /app/
-CMD ["index.js"]
+CMD ["server.aot"]
 
 FROM release AS feedfathom-worker
 COPY --chown=65532:65532 --from=builder-worker /app/build/ /app/
-CMD ["worker.js"]
+CMD ["worker.aot"]
 
 FROM release AS feedfathom-migrator
 COPY --chown=65532:65532 drizzle/ /app/drizzle/
 COPY --chown=65532:65532 --from=builder-migrator /app/build/ /app/
+ENTRYPOINT ["/usr/local/bin/bun"]
 CMD ["migrator.js"]
