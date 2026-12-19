@@ -93,11 +93,21 @@ The address host is wherever inbound mail is routed, a separate deployment decis
 
 The SPA's compiler, `@solidjs/compiler`, ships no musl binary, and its WASI fallback does not load under Bun, so the build stages use the slim Debian image rather than Alpine. Only the build output reaches the release images.
 
+### The server and worker run as AOT programs on the stock Bun image
+
+**Where:** `bin/build-bundle.ts`, `program()`; `Dockerfile`, `release`, `feedfathom-server`, `feedfathom-worker`; `tsconfig.aot.json`
+
+Bun 1.5 compiles both to machine code. Measured in December 2026 on x64 with one CPU against the same code on the JIT: the worker idles at 15 MiB instead of 50 and uses 43% less CPU on its first 240 feeds and 14% less once warm; the server holds 32 MiB after load instead of 96. The server's warm feed tree costs 16% more CPU and static assets 9% more, which its traffic does not notice. The migrator runs once and exits, so it stays a JavaScript bundle.
+
+`runtime: false` writes only the program, and `bun --aot-program-file` runs it with the image's own Bun, which must be the exact version that compiled it. A standalone executable makes the server's small routes faster still, but leaves no `bun` in the image: the healthcheck in `compose.yml` runs `/usr/local/bin/bun`, so a compose file and an image from either side of that change would not work together, and a rollback pairs exactly those.
+
+`tsconfig.aot.json` turns type checks off because the ArkType plugin rewrites validators into code that has lost its types; `bun run lint` checks the real sources. The SPA is read from disk, not embedded.
+
 ### Release images run Bun with --no-addons
 
-**Where:** `Dockerfile`, `release`, `ENTRYPOINT`
+**Where:** `Dockerfile`, `release`, `BUN_OPTIONS`
 
-No server, worker or migrator bundle loads a native addon (bullmq's msgpackr falls back to its JavaScript codec), so denying `process.dlopen` and `bun:ffi`'s `cc()` costs nothing and takes a code-execution primitive away from any injected JavaScript. The `dev` stage keeps them, because Vite pulls in lightningcss, which is a real addon.
+No server, worker or migrator program loads a native addon (bullmq's msgpackr falls back to its JavaScript codec), so denying `process.dlopen` and `bun:ffi`'s `cc()` costs nothing and takes a code-execution primitive away from any injected JavaScript. The flag sits in `BUN_OPTIONS` because `--aot-program-file` must be Bun's first argument. The `dev` stage keeps addons, because Vite pulls in lightningcss, which is a real addon.
 
 ## Compose and Swarm
 

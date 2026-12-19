@@ -20,8 +20,15 @@ permissions:
 
 jobs:
   smoke:
-    name: Smoke test
-    runs-on: ubuntu-latest
+    name: Smoke test (${{ matrix.arch }})
+    strategy:
+      matrix:
+        include:
+          - arch: amd64
+            runner: ubuntu-latest
+          - arch: arm64
+            runner: ubuntu-24.04-arm
+    runs-on: ${{ matrix.runner }}
     timeout-minutes: ${{ inputs.build_locally && 30 || 15 }}
     env:
       FEEDFATHOM_TAG: ${{ inputs.feedfathom_tag }}
@@ -53,7 +60,6 @@ jobs:
         env:
           BUILD_LOCALLY: ${{ inputs.build_locally }}
           FEEDFATHOM_BUILD: ${{ inputs.feedfathom_tag }}
-          PLATFORMS: linux/amd64
         run: |
           if command -v google-chrome >/dev/null 2>&1; then
             pipeline/bin/ci-background.sh start chrome google-chrome --headless --dump-dom about:blank

@@ -134,19 +134,18 @@ test("a release version from now sorts above every version the two-digit year is
 });
 
 test("a release deploys and promotes only after its smoke and its turn", () => {
-  const names = (releaseWorkflow.jobs["build_images"]?.steps ?? []).map(
-    (step) => step.name,
-  );
-  const smoke = names.indexOf("Smoke the images under test");
-  const check = names.indexOf(
-    "Require the published images to be the smoked ones",
-  );
-  const turn = names.indexOf("Wait for older merges to finish");
+  const names = (job: string) =>
+    (releaseWorkflow.jobs[job]?.steps ?? []).map((step) => step.name);
+  const build = names("build_images");
+  const smoke = build.indexOf("Smoke the images under test");
   expect(smoke).toBeGreaterThan(-1);
-  expect(check).toBeGreaterThan(smoke);
-  expect(turn).toBe(names.length - 1);
-  expect(needsOf(releaseWorkflow, "deploy")).toEqual(["build_images"]);
-  expect(needsOf(releaseWorkflow, "promote")).toEqual(["build_images"]);
+  expect(
+    build.indexOf("Require the published images to be the smoked ones"),
+  ).toBeGreaterThan(smoke);
+  expect(needsOf(releaseWorkflow, "publish")).toEqual(["build_images"]);
+  expect(names("publish").at(-1)).toBe("Wait for older merges to finish");
+  expect(needsOf(releaseWorkflow, "deploy")).toEqual(["publish"]);
+  expect(needsOf(releaseWorkflow, "promote")).toEqual(["publish"]);
 });
 
 test("extension signing runs in its own workflow and overlaps AMO signing with Chromium packing", () => {
