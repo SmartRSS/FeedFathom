@@ -16,6 +16,7 @@ const toggles = [
 ] as const;
 
 void (async () => {
+  const form = document.querySelector("form");
   const instanceInput = document.querySelector("#instance");
   const instanceError = document.querySelector("#instance-error");
   const connectionStatus = document.querySelector("#connection-status");
@@ -23,6 +24,7 @@ void (async () => {
   if (
     !(instanceInput instanceof HTMLInputElement) ||
     !(testButton instanceof HTMLButtonElement) ||
+    !form ||
     !instanceError ||
     !connectionStatus
   )
@@ -93,4 +95,5 @@ void (async () => {
   const storedValue = settings.instance ?? "";
   showValue(canonicalizeInstance(storedValue) ?? storedValue);
   for (const { input, key } of toggleInputs) input.checked = settings[key];
+  form.hidden = false;
 })();
