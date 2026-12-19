@@ -1,3 +1,4 @@
+import "elysia/compiled";
 import {
   close,
   drizzleConnection,
