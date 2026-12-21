@@ -191,9 +191,9 @@ Measured against Redis 7 with an idle worker, the refresh route spends 0.25 ms i
 
 ### Permanent redirects update the source; temporary ones live briefly in Redis
 
-**Where:** `src/features/feeds/feed-parser.ts`, `FeedParser.parseUrl()`
+**Where:** `src/features/feeds/feed-parser.ts`, `FeedParser.rememberRedirect()`, `FeedParser.forgetRedirect()`
 
-A 301 or 308 is persisted onto the source's URL; a 302, 303 or 307 goes only into the short-lived `RedirectMap`. A mapping is written only when this fetch redirected, because the fetched URL is already substituted from the cache and refreshing on a non-redirect would keep a stale mapping alive forever. A failed Redis write is logged and ignored: that cache only saves a hop and must not cost this fetch's articles.
+A 301 or 308 is persisted onto the source's URL; a 302, 303 or 307 goes only into the short-lived `RedirectMap`. Either is written only once the target parsed as a feed: a removed feed or a parked domain often answers 301 to a home page, and moving the source there would lose its address for good. When another source already holds the new URL, the redirect is mapped instead, so both share one cache entry and the hop is not repeated on every poll. A URL reached through a mapping never moves the original source, since the mapped hop was temporary. A mapping whose target fails or stops being a feed is dropped, because a temporary target such as a signed URL can expire long before the mapping does. A mapping is written only when this fetch redirected, because the fetched URL is already substituted from the cache and refreshing on a non-redirect would keep a stale mapping alive forever. A failed Redis write is logged and ignored: that cache only saves a hop and must not cost this fetch's articles.
 
 ### Redirects are listed with SCAN, not KEYS
 

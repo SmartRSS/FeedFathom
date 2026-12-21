@@ -67,3 +67,138 @@ test("metadataOnly discovers WebSub hubs without parsing feed items", async () =
   });
   expect(result.feed.items).toEqual([]);
 });
+
+const rss =
+  "<rss><channel><title>Feed</title><item><guid>a</guid><link>https://new.example/a</link></item></channel></rss>";
+
+type Answer = { body?: string; location?: string; status: number };
+
+function redirectingParser(
+  answers: Record<string, Answer>,
+  mapped: Record<string, string> = {},
+  update: "conflict" | "updated" = "updated",
+) {
+  const map = new Map(Object.entries(mapped));
+  const updates: [string, string][] = [];
+  const failures: string[] = [];
+  const parser = new FeedParser(
+    strictFake<ArticleImporter>({ recordFetch: async () => 0 }),
+    new HttpClient(createFakeHttpRedis(), {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: async (url) => {
+        const answer = answers[url]!;
+        return {
+          body: Readable.from([new TextEncoder().encode(answer.body ?? "")]),
+          destroy() {},
+          headers: new Headers(
+            answer.location === undefined ? {} : { location: answer.location },
+          ),
+          status: answer.status,
+          url,
+        };
+      },
+    }),
+    strictFake<SourcesDataService>({
+      failSource: async (_id, reason) => {
+        failures.push(reason ?? "");
+      },
+      updateSourceUrl: async (from, to) => {
+        updates.push([from, to]);
+        return update;
+      },
+    }),
+    strictFake<WebSubSubscriber>({ wants: () => false }),
+    strictFake<RedirectMap>({
+      removeRedirect: async (url) => {
+        map.delete(url);
+      },
+      resolveUrl: async (url) => map.get(url) ?? url,
+      setRedirect: async (from, to) => {
+        map.set(from, to);
+      },
+    }),
+  );
+  return { failures, map, parser, updates };
+}
+
+const oldUrl = "https://old.example/feed";
+const newUrl = "https://new.example/feed";
+const movedTo = (location: string, status = 301): Answer => ({
+  location,
+  status,
+});
+
+test("a permanent redirect moves the source once its target parses as a feed", async () => {
+  const { parser, updates } = redirectingParser({
+    [newUrl]: { body: rss, status: 200 },
+    [oldUrl]: movedTo(newUrl),
+  });
+
+  await parser.parseSource({ id: 1, url: oldUrl });
+
+  expect(updates).toEqual([[oldUrl, newUrl]]);
+});
+
+test("a permanent redirect to a page that is no feed leaves the source's URL alone", async () => {
+  using _ = spyOn(console, "error").mockImplementation(() => {});
+  const { failures, map, parser, updates } = redirectingParser({
+    [newUrl]: { body: "<html><p>Parked</p></html>", status: 200 },
+    [oldUrl]: movedTo(newUrl),
+  });
+
+  await parser.parseSource({ id: 1, url: oldUrl });
+
+  expect(failures).toHaveLength(1);
+  expect(updates).toEqual([]);
+  expect(map.size).toBe(0);
+});
+
+test("a source whose new URL another source holds skips the redirect from then on", async () => {
+  const { map, parser } = redirectingParser(
+    {
+      [newUrl]: { body: rss, status: 200 },
+      [oldUrl]: movedTo(newUrl),
+    },
+    {},
+    "conflict",
+  );
+
+  await parser.parseSource({ id: 1, url: oldUrl });
+
+  expect([...map]).toEqual([[oldUrl, newUrl]]);
+});
+
+test("a permanent hop behind a temporary redirect does not move the source", async () => {
+  const middle = "https://middle.example/feed";
+  const { map, parser, updates } = redirectingParser(
+    {
+      [middle]: movedTo(newUrl),
+      [newUrl]: { body: rss, status: 200 },
+    },
+    { [oldUrl]: middle },
+  );
+
+  await parser.parseSource({ id: 1, url: oldUrl });
+
+  expect(updates).toEqual([[middle, newUrl]]);
+  expect(map.get(oldUrl)).toBe(newUrl);
+});
+
+test.each<[string, Answer]>([
+  ["an error", { status: 403 }],
+  ["a page that is no feed", { body: "<html></html>", status: 200 }],
+])(
+  "a remembered redirect whose target answers with %s is dropped",
+  async (_case, answer) => {
+    using _ = spyOn(console, "error").mockImplementation(() => {});
+    const { failures, map, parser } = redirectingParser(
+      { [newUrl]: answer },
+      { [oldUrl]: newUrl },
+    );
+
+    await parser.parseSource({ id: 1, url: oldUrl });
+
+    expect(failures).toHaveLength(1);
+    expect(map.size).toBe(0);
+  },
+);
