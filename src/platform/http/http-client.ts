@@ -272,7 +272,7 @@ export class HttpClient {
         }
         result.response.destroy();
       } catch (error) {
-        result?.response.destroy(error instanceof Error ? error : undefined);
+        result?.response.destroy();
         if (
           error instanceof HttpDeferredError ||
           error instanceof HttpPolicyError ||

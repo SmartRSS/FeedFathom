@@ -409,6 +409,47 @@ test("fails closed and destroys bodies for missing, malformed, and unsafe redire
   /* eslint-enable no-await-in-loop */
 });
 
+test("a response dropped before its body is read emits no unhandled stream error", async () => {
+  const body = new PassThrough();
+  const streamErrors: Error[] = [];
+  body.on("error", (error) => streamErrors.push(error));
+  const store = redis();
+  const client = new HttpClient(
+    {
+      ...store,
+      async send(command: string, args: string[]) {
+        if (args.includes("http-blocked:1.1.1.1"))
+          throw new Error("redis is down");
+        return store.send(command, args);
+      },
+      async set(key, value, ...options) {
+        if (key === "http-blocked:1.1.1.1") throw new Error("redis is down");
+        return store.set(key, value, ...options);
+      },
+    },
+    {
+      transport: async (url) => ({
+        body,
+        destroy: (error) => void body.destroy(error),
+        headers: new Headers({
+          "ratelimit-remaining": "0",
+          "ratelimit-reset": "60",
+        }),
+        status: 200,
+        url,
+      }),
+    },
+  );
+
+  await expect(
+    client.get("https://1.1.1.1/feed", { priority: "background" }),
+  ).rejects.toThrow("redis is down");
+  await Bun.sleep(0);
+
+  expect(body.destroyed).toBe(true);
+  expect(streamErrors).toEqual([]);
+});
+
 test("destroys discarded retry bodies", async () => {
   let destroyed = 0;
   const client = new HttpClient(redis(), {
