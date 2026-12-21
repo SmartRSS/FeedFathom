@@ -90,6 +90,19 @@ export class WebSubStateService {
       .where(eq(sources.id, sourceId));
   }
 
+  public async lapseWebSub(sourceId: number) {
+    await this.drizzleConnection
+      .update(sources)
+      .set({ kind: "feed", websubStatus: "pending" })
+      .where(
+        and(
+          eq(sources.id, sourceId),
+          eq(sources.websubStatus, "verified"),
+          lte(sources.websubLeaseExpiresAt, sql`NOW()`),
+        ),
+      );
+  }
+
   public async findSourceByWebSubCallbackToken(
     token: string,
   ): Promise<Source | undefined> {

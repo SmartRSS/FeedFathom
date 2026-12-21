@@ -164,6 +164,7 @@ describe("requestHubSubscription", () => {
     expect(result).toEqual({
       error: "Hub URL is not a public http or https URL",
       ok: false,
+      refused: true,
     });
     expect(calls).toHaveLength(0);
   });
@@ -190,8 +191,15 @@ describe("requestHubSubscription", () => {
     expect(body?.get("hub.verify")).toBe("async");
   });
 
-  test("treats a non-2xx hub response as failure", async () => {
-    const { poster } = recordingPoster(async () => ({ status: 500 }));
+  test.each([
+    [302, true],
+    [400, true],
+    [404, true],
+    [429, false],
+    [500, false],
+    [503, false],
+  ])("a hub's %d is a failure, refused: %p", async (status, refused) => {
+    const { poster } = recordingPoster(async () => ({ status }));
     const result = await requestHubSubscription({
       callbackToken: "token",
       hubPoster: poster,
@@ -201,8 +209,9 @@ describe("requestHubSubscription", () => {
       topicUrl: "https://example.com/feed",
     });
     expect(result).toEqual({
-      error: "Hub responded with 500",
+      error: `Hub responded with ${status}`,
       ok: false,
+      refused,
     });
   });
 
@@ -218,6 +227,6 @@ describe("requestHubSubscription", () => {
       secret: "x",
       topicUrl: "https://example.com/feed",
     });
-    expect(result).toEqual({ error: "boom", ok: false });
+    expect(result).toEqual({ error: "boom", ok: false, refused: false });
   });
 });

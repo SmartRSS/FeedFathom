@@ -370,7 +370,13 @@ Without a public origin no hub can reach a callback, so an undefined `publicOrig
 
 **Where:** `src/features/feeds/websub.ts`, `requestHubSubscription()`
 
-A 2xx only means the hub accepted the request; it must still GET the callback with a challenge, so this never marks a source verified. It sends `hub.verify=async`, deprecated since 0.4, because WordPress.com's pushpress hub rejects requests without it. It does not follow redirects, because the target is hub-controlled and following would be an SSRF surface. The request goes through `HttpClient.post`, so a hub's back-off arrives as a deferral, which counts as a failed subscribe rather than escaping into `parseSource`.
+A 2xx only means the hub accepted the request; it must still GET the callback with a challenge, so this never marks a source verified. It sends `hub.verify=async`, deprecated since 0.4, because WordPress.com's pushpress hub rejects requests without it. It does not follow redirects, because the target is hub-controlled and following would be an SSRF surface. The request goes through `HttpClient.post`, so a hub's back-off arrives as a deferral, which `subscribe` handles rather than letting it escape into `parseSource`.
+
+### Only a refusal ends a subscription; a hub that cannot answer now is asked again
+
+**Where:** `src/features/feeds/websub.ts`, `isRefusal()`; `src/features/feeds/websub-subscriber.ts`, `WebSubSubscriber.renewDue()`; `src/features/feeds/websub-state-service.ts`, `lapseWebSub()`
+
+A 3xx, a 4xx or a hub URL the outbound policy rejects marks the subscription `failed`, which is never retried. A 5xx, a timeout, a network error or a deferral leaves it as it is: a pending one is retried daily, and a verified one keeps its lease. Once that lease has run out no push can arrive, so the source returns to kind `feed` and status `pending`, and its next poll subscribes again. Renewals go to one hub in turn. Every YouTube channel shares one hub, and sent together all but the first thirty or so missed the deadline on the limiter's one-second gap.
 
 ### Hub discovery reads atom:link and holds discovered URLs to the outbound policy
 
