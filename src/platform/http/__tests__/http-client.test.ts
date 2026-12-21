@@ -187,6 +187,69 @@ test("skipCache sends validators and a 304 prevents another request while fresh"
   expect(sentHeaders).toHaveLength(1);
 });
 
+test("validators go only to the URL whose response they came from", async () => {
+  const sent: [string, null | string][] = [];
+  const targets = ["https://8.8.8.8/1", "https://8.8.8.8/2"];
+  const client = new HttpClient(redis(), {
+    intervalMs: { background: 0, interactive: 0 },
+    transport: async (url, headers) => {
+      const since = headers.get("if-modified-since");
+      sent.push([url, since]);
+      if (url === "https://1.1.1.1/latest")
+        return nativeResponse("", {
+          headers: { location: targets[0]! },
+          status: 302,
+          url,
+        });
+      return since === null
+        ? nativeResponse(`issue ${url.at(-1)}`, {
+            headers: { "last-modified": "Thu, 10 Dec 2026 00:00:00 GMT" },
+            url,
+          })
+        : nativeResponse("", { status: 304, url });
+    },
+  });
+  const url = "https://1.1.1.1/latest";
+
+  expect(text(await client.get(url))).toBe("issue 1");
+  expect(text(await client.get(url))).toBe("issue 1");
+  targets.shift();
+  expect(text(await client.get(url))).toBe("issue 2");
+
+  expect(sent).toEqual([
+    [url, null],
+    ["https://8.8.8.8/1", null],
+    [url, null],
+    ["https://8.8.8.8/1", "Thu, 10 Dec 2026 00:00:00 GMT"],
+    [url, null],
+    ["https://8.8.8.8/2", null],
+  ]);
+});
+
+test("a 304 reached through a permanent redirect reports the redirect", async () => {
+  const client = new HttpClient(redis(), {
+    intervalMs: { background: 0, interactive: 0 },
+    transport: async (url, headers) => {
+      if (url === "https://1.1.1.1/old")
+        return nativeResponse("", {
+          headers: { location: "https://8.8.8.8/new" },
+          status: 301,
+          url,
+        });
+      return headers.has("if-none-match")
+        ? nativeResponse("", { status: 304, url })
+        : nativeResponse("feed", { headers: { etag: '"v1"' }, url });
+    },
+  });
+
+  await client.get("https://1.1.1.1/old");
+  const again = await client.get("https://1.1.1.1/old");
+
+  expect(again.cached).toBe(true);
+  expect(again.redirectedPermanently).toBe(true);
+  expect(again.url).toBe("https://8.8.8.8/new");
+});
+
 test("a 304 with nothing cached fails, stores nothing, and the next request is unconditional", async () => {
   const sentHeaders: Headers[] = [];
   const store = redis();

@@ -135,11 +135,17 @@ An already-stale response is worth storing when it carries a validator, because 
 
 Extends ADR 0003. The hub's signature, its cache directives and its Date describe the push, not the feed document, so only the headers the parser reads are stored with the seeded body.
 
+### Validators go only to the URL that issued them
+
+**Where:** `src/platform/http/redirect-policy.ts`, `RedirectPolicy.follow()`; `src/platform/http/http-client.ts`, `validatorsOf()`
+
+An ETag or a Last-Modified describes one resource. Sent to every hop, the Last-Modified of an old redirect target makes a new target answer 304, and the old target's body is served as the new one's. A 304 from any other URL than the stored one is treated as a 304 with nothing cached.
+
 ### A cache hit never reports a permanent redirect
 
 **Where:** `src/platform/http/http-client.ts`, the cache-hit response mapping
 
-A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect.
+A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect. A 304 is a fresh answer, so it does report one: a feed first fetched by a preview has no source row to persist the redirect on yet.
 
 ### The feed body cap is one global ceiling sized off the largest real feed
 

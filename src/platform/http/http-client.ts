@@ -37,6 +37,8 @@ import {
 import {
   type FetchResult,
   RedirectPolicy,
+  sameUrl,
+  type Validators,
 } from "#platform/http/redirect-policy.ts";
 
 const requestDeadlineMs = 30_000;
@@ -200,13 +202,6 @@ export class HttpClient {
       "user-agent",
       buildUserAgent(this.userAgentPrefix, options.subscribers),
     );
-    if (cached) {
-      const cachedHeaders = new Headers(cached.headers);
-      const etag = cachedHeaders.get("etag");
-      const lastModified = cachedHeaders.get("last-modified");
-      if (etag) headers.set("if-none-match", etag);
-      if (lastModified) headers.set("if-modified-since", lastModified);
-    }
 
     const { permanent, response } = await this.fetchWithRetry(
       url,
@@ -214,8 +209,13 @@ export class HttpClient {
       hostname,
       options.priority ?? "interactive",
       deadline,
+      cached && validatorsOf(cached),
     );
-    if (response.status === notModifiedStatus && cached) {
+    if (
+      response.status === notModifiedStatus &&
+      cached &&
+      sameUrl(response.url || url, cached.url)
+    ) {
       response.destroy();
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
@@ -226,10 +226,11 @@ export class HttpClient {
         retain ? refreshed : { ...refreshed, expiresAt: Date.now() },
       );
       deadline.assertActive();
-      return result;
+      return { ...result, redirectedPermanently: permanent };
     }
     if (response.status === notModifiedStatus) {
       response.destroy();
+      await this.cacheStore.delete(url, deadline);
       throw new HttpPolicyError("Origin answered 304 with nothing cached");
     }
 
@@ -258,12 +259,19 @@ export class HttpClient {
     hostname: string,
     priority: Priority,
     deadline: RequestDeadline,
+    validators: undefined | Validators,
   ): Promise<FetchResult> {
     /* eslint-disable no-await-in-loop -- Each retry depends on its response and on re-reserving the host. */
     for (let attempt = 0; ; attempt++) {
       let result: FetchResult | undefined;
       try {
-        result = await this.redirects.follow(url, headers, priority, deadline);
+        result = await this.redirects.follow(
+          url,
+          headers,
+          priority,
+          deadline,
+          validators,
+        );
         const answeringHost =
           URL.parse(result.response.url)?.hostname ?? hostname;
         await this.deferIfLimited(answeringHost, result.response, deadline);
@@ -363,6 +371,16 @@ export class HttpClient {
       throw error;
     }
   }
+}
+
+function validatorsOf(cached: CachedResponse): Validators {
+  const stored = new Headers(cached.headers);
+  const headers = new Headers();
+  const etag = stored.get("etag");
+  const lastModified = stored.get("last-modified");
+  if (etag) headers.set("if-none-match", etag);
+  if (lastModified) headers.set("if-modified-since", lastModified);
+  return { headers, url: cached.url };
 }
 
 function copyBody(body: Buffer): ArrayBuffer {
