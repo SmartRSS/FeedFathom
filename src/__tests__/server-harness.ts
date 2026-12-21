@@ -77,6 +77,7 @@ type WorkerDependencies = {
   feedPreviewCache: FeedPreviewCache;
   httpClient: FeedRequestHandlerServices["httpClient"] &
     SourceJobHandlerServices["httpClient"];
+  redirectMap: SourceJobHandlerServices["redirectMap"];
   sourceEnqueuer: SourceJobHandlerServices["sourceEnqueuer"];
 };
 
@@ -275,6 +276,7 @@ export function createDependencies(): Dependencies {
         { async seedCache() {} },
         "workerHttpClient",
       ),
+      redirectMap: { resolveUrl: async (url) => url },
       sourceEnqueuer: strictFake<SourceEnqueuer>(
         { async enqueueSource() {}, async enqueueWebSubDiscovery() {} },
         "sourceEnqueuer",
