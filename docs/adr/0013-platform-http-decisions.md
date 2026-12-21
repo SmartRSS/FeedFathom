@@ -153,6 +153,12 @@ An ETag or a Last-Modified describes one resource. Sent to every hop, the Last-M
 
 A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect. A 304 is a fresh answer, so it does report one: a feed first fetched by a preview has no source row to persist the redirect on yet.
 
+### Metadata is written last and removed first
+
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`
+
+The entry is two keys. New metadata beside an old body would revalidate the old body with the new ETag, get 304 from then on and stick the feed, as in #1078. Written in this order, a failure part-way leaves an entry with no metadata, which is dropped on the next read. Both keys outlive the freshness by a week, so an entry with a long max-age can still be revalidated.
+
 ### The feed body cap is one global ceiling sized off the largest real feed
 
 **Where:** `src/platform/http/http-cache-store.ts`, `maximumFeedBodyBytes`

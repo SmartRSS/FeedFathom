@@ -125,7 +125,8 @@ export class HttpCacheStore {
     deadline: RequestDeadline,
   ): Promise<void> {
     const [metaKey, bodyKey] = this.entryKeys(url);
-    const ttlMs = Math.max(cacheRetentionMs, response.expiresAt - Date.now());
+    const ttlMs =
+      Math.max(0, response.expiresAt - Date.now()) + cacheRetentionMs;
     const { body, ...meta } = response;
     const metaJson = JSON.stringify(meta);
     if (
@@ -135,12 +136,9 @@ export class HttpCacheStore {
       await this.delete(url, deadline);
       return;
     }
-    await deadline.run(
-      Promise.all([
-        this.redis.set(metaKey, metaJson, "PX", ttlMs),
-        this.redis.set(bodyKey, body, "PX", ttlMs),
-      ]),
-    );
+    await deadline.run(this.redis.del(metaKey));
+    await deadline.run(this.redis.set(bodyKey, body, "PX", ttlMs));
+    await deadline.run(this.redis.set(metaKey, metaJson, "PX", ttlMs));
   }
 
   async delete(url: string, deadline: RequestDeadline): Promise<void> {
