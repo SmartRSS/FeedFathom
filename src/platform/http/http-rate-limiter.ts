@@ -111,15 +111,9 @@ export class HttpRateLimiter {
     priority: Priority,
     deadline: RequestDeadline,
   ): Promise<void> {
-    const until = await this.blockedUntil(hostname, deadline);
-    if (until > Date.now()) {
-      if (priority === "background" || until >= deadline.endsAt) {
-        throw new HttpDeferredError(until);
-      }
-      await deadline.sleep(until - Date.now());
-    }
-
     if (priority === "background") {
+      const until = await this.blockedUntil(hostname, deadline);
+      if (until > Date.now()) throw new HttpDeferredError(until);
       const waiters = Number(
         (await deadline.run(
           this.redis.get(`${interactivePrefix}${hostname}`),
@@ -138,6 +132,12 @@ export class HttpRateLimiter {
     try {
       /* eslint-disable no-await-in-loop -- Another waiter can take the clock between attempts. */
       for (;;) {
+        const until = await this.blockedUntil(hostname, deadline);
+        if (until >= deadline.endsAt) throw new HttpDeferredError(until);
+        if (until > Date.now()) {
+          await deadline.sleep(until - Date.now());
+          continue;
+        }
         const wait = await this.reserveGap(hostname, "interactive", deadline);
         if (wait === 0) return;
         if (Date.now() + wait >= deadline.endsAt) {
@@ -184,7 +184,7 @@ export class HttpRateLimiter {
     );
   }
 
-  async blockedUntil(
+  private async blockedUntil(
     hostname: string,
     deadline: RequestDeadline,
   ): Promise<number> {

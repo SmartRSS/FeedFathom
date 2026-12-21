@@ -143,7 +143,9 @@ describe("HttpRateLimiter.reserve for an interactive caller", () => {
     const redis = createFakeHttpRedis();
     redis.seed("http-blocked:feeds.example.com", String(Date.now() + 200), 200);
     const deadline = new RequestDeadline(20_000);
-    using slept = spyOn(deadline, "sleep").mockResolvedValue();
+    using slept = spyOn(deadline, "sleep").mockImplementation(async () => {
+      await redis.del("http-blocked:feeds.example.com");
+    });
 
     try {
       await new HttpRateLimiter(redis).reserve(
@@ -159,6 +161,27 @@ describe("HttpRateLimiter.reserve for an interactive caller", () => {
     const [waited] = slept.mock.calls[0] ?? [];
     expect(waited).toBeGreaterThan(0);
     expect(waited).toBeLessThanOrEqual(200);
+  });
+
+  test("a block that lands while it waits for its turn stops it", async () => {
+    const redis = createFakeHttpRedis();
+    const limiter = new HttpRateLimiter(redis);
+    const deadline = new RequestDeadline(20_000);
+    using _ = spyOn(deadline, "sleep").mockImplementation(async () => {
+      await redis.del("http-last-request:feeds.example.com");
+      await limiter.block("feeds.example.com", Date.now() + 600_000, deadline);
+    });
+
+    try {
+      await limiter.reserve("feeds.example.com", "interactive", deadline);
+      const error = await limiter
+        .reserve("feeds.example.com", "interactive", deadline)
+        .catch((caught: unknown) => caught);
+      expect(error).toBeInstanceOf(HttpDeferredError);
+      expect(error).not.toBeInstanceOf(HttpPacedError);
+    } finally {
+      deadline.dispose();
+    }
   });
 
   test("still defers a block that outlasts the deadline", async () => {

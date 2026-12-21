@@ -21,7 +21,7 @@ Extends ADR 0002. Each priority has its own gap, measured since the last request
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `Priority`, `HttpRateLimiter.reserve()`
 
-Background work is the poller, which has other sources to poll and can come back later, so a blocked or busy host defers it at once instead of holding a worker slot. Interactive work has a person waiting and the SPA has no retry for a deferral, so a block that clears inside the request deadline is slept through. Concurrent interactive waiters on one host take the clock in turn, one interactive gap apart, and keep waiting past the first interval, so the third of three queued requests is served rather than deferred with most of its deadline left. A wait that cannot finish inside the deadline is deferred up front instead of being slept into a deadline error.
+Background work is the poller, which has other sources to poll and can come back later, so a blocked or busy host defers it at once instead of holding a worker slot. Interactive work has a person waiting and the SPA has no retry for a deferral, so a block that clears inside the request deadline is slept through. Concurrent interactive waiters on one host take the clock in turn, one interactive gap apart, and keep waiting past the first interval, so the third of three queued requests is served rather than deferred with most of its deadline left. The block is read again before every turn, because the request a waiter queued behind may be the one that brought it. A wait that cannot finish inside the deadline is deferred up front instead of being slept into a deadline error.
 
 ### The limiter's own pacing has its own error type because it always clears
 
