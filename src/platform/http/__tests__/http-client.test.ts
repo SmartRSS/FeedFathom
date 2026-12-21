@@ -299,6 +299,7 @@ test("pins a validated DNS address while preserving Host and HTTPS SNI", async (
       expect(request.address).toBe("93.184.216.34");
       expect(request.family).toBe(4);
       expect(request.headers.get("host")).toBe("feeds.example.com:8443");
+      expect(request.headers.get("accept-encoding")).toBe("gzip, br");
       expect(request.port).toBe(8443);
       expect(request.servername).toBe("feeds.example.com");
       return nativeResponse("feed", { url: request.url });

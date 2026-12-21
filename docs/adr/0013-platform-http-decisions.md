@@ -85,6 +85,12 @@ Extends ADR 0002. Each hop is its own request to a host of its own, so it is res
 
 The WebSub hub POST reserves the host's interval, honours its block and records a Retry-After it sends back, because a handful of shared hubs carry a large share of all feeds and an import would otherwise fire them back to back. A POST body is not cacheable, and a 3xx target is fully hub-controlled, so a redirecting hub is reported to the caller as its status. The hub URL comes from the feed, so the POST is held to the same private-network guard as `get()`, whatever `requestHubSubscription` checks first. It runs at interactive priority although both callers are the worker, because a subscribe is a one-shot side effect with no retry queue behind it.
 
+### Every request asks for a compressed body
+
+**Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`
+
+`node:http` sends no Accept-Encoding of its own, so without the header an origin sends every feed uncompressed. `deflate` is decoded when an origin sends it but not asked for, because servers disagree on whether it means zlib or raw deflate.
+
 ## HTTP cache
 
 ### The cache stores only 200 responses
