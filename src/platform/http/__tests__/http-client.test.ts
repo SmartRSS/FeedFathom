@@ -219,6 +219,37 @@ test("a 304 with nothing cached fails, stores nothing, and the next request is u
   ]);
 });
 
+test.each([
+  [502, '"v1"'],
+  [403, '"v1"'],
+  [404, null],
+  [410, null],
+])(
+  "after a %d the next request sends If-None-Match %p",
+  async (status, etag) => {
+    const sent: (null | string)[] = [];
+    const responses = [
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+      nativeResponse("error", { status }),
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+    ];
+    const client = new HttpClient(redis(), {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: async (_url, headers) => {
+        sent.push(headers.get("if-none-match"));
+        return responses.shift()!;
+      },
+    });
+    const options = { priority: "background" } as const;
+
+    await client.get("https://1.1.1.1/feed", options);
+    await client.get("https://1.1.1.1/feed", options);
+    await client.get("https://1.1.1.1/feed", options);
+
+    expect(sent).toEqual([null, '"v1"', etag]);
+  },
+);
+
 test("a response's rate-limit headers block the host for later requests", async () => {
   const reset = Math.floor(Date.now() / 1_000) + 60;
   const client = new HttpClient(redis(), {

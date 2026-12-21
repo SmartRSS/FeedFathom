@@ -44,6 +44,8 @@ const retryableStatuses = new Set([408, 425, 500, 502, 503, 504]);
 const rateLimitedStatus = 429;
 const notModifiedStatus = 304;
 
+const statusesReplacingStored = new Set([200, 404, 410]);
+
 const seededCacheHeaders = ["content-type", "link"];
 
 type HttpRequestOptions = {
@@ -232,7 +234,8 @@ export class HttpClient {
     const body = await this.readBody(response, deadline);
     const next = cacheable(response, body, url);
     if (next) await this.cacheStore.saveCached(url, next, deadline);
-    else await this.cacheStore.delete(url, deadline);
+    else if (statusesReplacingStored.has(response.status))
+      await this.cacheStore.delete(url, deadline);
 
     const data = copyBody(body);
     deadline.assertActive();

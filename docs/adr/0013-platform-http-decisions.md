@@ -99,6 +99,12 @@ The WebSub hub POST reserves the host's interval, honours its block and records 
 
 Every caller reads only a 200. A stored 304 has no body to serve and would be refreshed by every later 304, sticking the feed (#1078); a legacy entry with any other status fails the schema read and is deleted. Some CDNs answer an unconditional request with a 304: with nothing cached that is an origin failure (`HttpPolicyError`), not an empty success, and nothing is stored, so the next request goes out unconditional.
 
+### An error response leaves the stored response alone
+
+**Where:** `src/platform/http/http-client.ts`, `statusesReplacingStored`
+
+A 502 or a 403 says nothing about the stored feed, so its validators stay and the next poll is still conditional. Only a 200 that may not be stored, a 404 and a 410 delete the entry.
+
 ### Per-requester responses never enter the shared cache
 
 **Where:** `src/platform/http/http-cache-policy.ts`, `sharedCacheAllowed()`
