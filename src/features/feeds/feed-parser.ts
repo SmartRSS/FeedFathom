@@ -6,6 +6,7 @@ import { type HttpClient } from "#platform/http/http-client.ts";
 import type { Priority } from "#platform/http/http-rate-limiter.ts";
 import {
   HttpDeferredError,
+  HttpPacedError,
   isNoAnswerError,
 } from "#platform/http/http-deferred-error.ts";
 import type { RedirectMap } from "#features/feeds/redirect-map.ts";
@@ -20,6 +21,7 @@ import {
   mapFeedToPreview,
 } from "#features/feeds/feed-mapper.ts";
 import { lastSeenBumpThrottleHours } from "#features/feeds/retention.ts";
+import { pollFloorMs } from "#features/feeds/source-schedule-policy.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { discoverWebSub, hasHeaderWebSubHub } from "#features/feeds/websub.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
@@ -171,7 +173,11 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpDeferredError) throw error_;
+      if (error_ instanceof HttpPacedError) throw error_;
+      if (error_ instanceof HttpDeferredError)
+        throw new HttpDeferredError(
+          Math.max(error_.retryAt, Date.now() + pollFloorMs),
+        );
       console.error(`parseSource failed for ${source.url}`, error_);
 
       const message = error_ instanceof Error ? error_.message : String(error_);

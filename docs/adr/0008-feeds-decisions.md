@@ -157,7 +157,7 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 **Where:** `src/features/feeds/source-schedule-policy.ts`, `pollFloorMs`
 
-No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle.
+No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
 ### A new source is due at once through not_before's default
 

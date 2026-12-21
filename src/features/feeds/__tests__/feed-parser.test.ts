@@ -6,6 +6,7 @@ import type { RedirectMap } from "#features/feeds/redirect-map.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
 import { HttpClient } from "#platform/http/http-client.ts";
+import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import { createFakeHttpRedis } from "#platform/http/__tests__/fake-http-redis.ts";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
 
@@ -202,3 +203,29 @@ test.each<[string, Answer]>([
     expect(map.size).toBe(0);
   },
 );
+
+test("a refusal with Retry-After: 0 still waits out the poll floor", async () => {
+  const parser = new FeedParser(
+    strictFake<ArticleImporter>({}),
+    new HttpClient(createFakeHttpRedis(), {
+      transport: async (url) => ({
+        body: Readable.from([""]),
+        destroy() {},
+        headers: new Headers({ "retry-after": "0" }),
+        status: 429,
+        url,
+      }),
+    }),
+    strictFake<SourcesDataService>({}),
+    strictFake<WebSubSubscriber>({ wants: () => false }),
+    sameUrl,
+  );
+  const before = Date.now();
+
+  const error = await parser
+    .parseSource({ id: 1, url: oldUrl })
+    .catch((caught: unknown) => caught);
+
+  if (!(error instanceof HttpDeferredError)) throw error;
+  expect(error.retryAt).toBeGreaterThanOrEqual(before + 5 * 60_000);
+});
