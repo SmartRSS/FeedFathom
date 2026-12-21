@@ -1,6 +1,7 @@
 import {
   cacheable,
   type CachedResponse,
+  expiresAt,
   refresh,
   sharedCacheAllowed,
 } from "#platform/http/http-cache-policy.ts";
@@ -219,12 +220,10 @@ export class HttpClient {
       response.destroy();
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
-      const retain = sharedCacheAllowed(refreshedHeaders);
-      if (retain) await this.cacheStore.saveCached(url, refreshed, deadline);
+      if (sharedCacheAllowed(refreshedHeaders))
+        await this.cacheStore.saveCached(url, refreshed, deadline);
       else await this.cacheStore.delete(url, deadline);
-      const result = this.fromCached(
-        retain ? refreshed : { ...refreshed, expiresAt: Date.now() },
-      );
+      const result = this.fromCached(refreshed);
       deadline.assertActive();
       return { ...result, redirectedPermanently: permanent };
     }
@@ -241,11 +240,12 @@ export class HttpClient {
       await this.cacheStore.delete(url, deadline);
 
     const data = copyBody(body);
+    const freshUntil = next?.expiresAt ?? expiresAt(response.headers) ?? 0;
     deadline.assertActive();
     return {
       cached: false,
       data,
-      freshUntil: next && next.expiresAt > Date.now() ? next.expiresAt : null,
+      freshUntil: freshUntil > Date.now() ? freshUntil : null,
       headers: response.headers,
       redirectedPermanently: permanent,
       status: response.status,

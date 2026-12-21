@@ -14,11 +14,12 @@ export type CachedResponse = typeof cachedMeta.infer & {
   body: Buffer;
 };
 
+const maximumDeltaSeconds = 2 ** 31;
+
 export function deltaSeconds(value: string): number | undefined {
   const match = /^(?:"(\d+)"|(\d+))$/.exec(value.trim());
   if (!match) return undefined;
-  const parsed = Number(match[1] ?? match[2]);
-  return Number.isSafeInteger(parsed) ? parsed : undefined;
+  return Math.min(Number(match[1] ?? match[2]), maximumDeltaSeconds);
 }
 
 export function currentAge(headers: Headers, receivedAt: number): number {

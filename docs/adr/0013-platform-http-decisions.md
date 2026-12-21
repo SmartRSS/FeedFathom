@@ -121,7 +121,13 @@ The cache is shared by every user of the instance. A response carrying `no-store
 
 **Where:** `src/platform/http/http-cache-policy.ts`, `deltaSeconds()`, `currentAge()`, `expiresAt()`, `refresh()`
 
-A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
+A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age, and is capped at 2^31 as RFC 9111 1.2.2 asks; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
+
+### Freshness is reported even when the response is not stored
+
+**Where:** `src/platform/http/http-client.ts`, `HttpResponse.freshUntil`
+
+`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with a cookie forbids the store, not the hour, so the poller still waits it out.
 
 ### A stale response with a validator is still cached, under its final URL
 

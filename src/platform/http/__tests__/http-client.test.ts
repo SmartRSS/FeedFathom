@@ -187,6 +187,33 @@ test("skipCache sends validators and a 304 prevents another request while fresh"
   expect(sentHeaders).toHaveLength(1);
 });
 
+test.each([200, 304])(
+  "a %d that may not be stored still says how long it stays fresh",
+  async (status) => {
+    const store = redis();
+    const responses = [
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+      nativeResponse(status === 200 ? "feed" : "", {
+        headers: {
+          "cache-control": "max-age=3600",
+          "set-cookie": "__cf_bm=1",
+        },
+        status,
+      }),
+    ];
+    const client = new HttpClient(store, {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: queuedTransport(responses),
+    });
+
+    await client.get("https://1.1.1.1/feed");
+    const response = await client.get("https://1.1.1.1/feed");
+
+    expect(response.freshUntil).toBeGreaterThan(Date.now() + 3_590_000);
+    expect(store.buffers.size).toBe(0);
+  },
+);
+
 test("validators go only to the URL whose response they came from", async () => {
   const sent: [string, null | string][] = [];
   const targets = ["https://8.8.8.8/1", "https://8.8.8.8/2"];
