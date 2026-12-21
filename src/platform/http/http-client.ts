@@ -13,6 +13,8 @@ import {
   type HostIntervals,
   HttpRateLimiter,
   type Priority,
+  rateLimitBlockUntil,
+  retryAtOfRefusal,
 } from "#platform/http/http-rate-limiter.ts";
 import {
   HttpPolicyError,
@@ -296,21 +298,23 @@ export class HttpClient {
     response: NativeHttpResponse,
     deadline: RequestDeadline,
   ): Promise<void> {
-    await this.rateLimiter.applyRateLimitHeaders(
-      hostname,
-      response.headers,
-      deadline,
-    );
-    const retryAfter = response.headers.get("retry-after");
+    const { headers, status } = response;
     if (
-      response.status === rateLimitedStatus ||
-      (retryAfter !== null && response.status >= 400)
+      status === rateLimitedStatus ||
+      (headers.has("retry-after") && status >= 400)
     ) {
       response.destroy();
       throw new HttpDeferredError(
-        await this.rateLimiter.block(hostname, retryAfter, deadline),
+        await this.rateLimiter.block(
+          hostname,
+          retryAtOfRefusal(headers),
+          deadline,
+        ),
       );
     }
+    const until = rateLimitBlockUntil(headers);
+    if (until !== undefined)
+      await this.rateLimiter.block(hostname, until, deadline);
   }
 
   private fromCached(response: CachedResponse): HttpResponse {

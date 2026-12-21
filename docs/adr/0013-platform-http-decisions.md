@@ -39,13 +39,19 @@ Each interactive waiter increments a per-host counter whose expiry only ever gro
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `retryAtFrom()`
 
-Retry-After may be delta-seconds, an HTTP date, or nonsense. A missing or unusable value falls back to five minutes, not to "now", so a malformed header cannot turn a 429 into a hot retry loop against a host that has just asked us to stop. A date in the past is honoured as-is, meaning "try again now".
+Retry-After may be delta-seconds, an HTTP date, or nonsense. A refusal that carries rate-limit headers but no Retry-After uses their reset, and one that carries both uses the later. A missing or unusable value falls back to five minutes, not to "now", so a malformed header cannot turn a 429 into a hot retry loop against a host that has just asked us to stop. A date in the past is honoured as-is, meaning "try again now".
 
 ### Origin RateLimit headers stop us at one remaining, in either name form and either reset unit
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `rateLimitBlockUntil()`, `resetEpochThresholdSeconds`
 
-The block starts when one unit remains, not zero, because the request that would spend the last unit is the one worth holding back. Both the RFC 9331 names and the older `X-RateLimit-*` forms are read, since the `X-` forms are still the common ones. RFC 9331 defines the reset as delta-seconds while GitHub and others send a Unix timestamp; the magnitudes do not overlap (1e9 seconds is September 2001 as an epoch and 31 years as a delta), so smaller values are deltas and larger ones epochs. Reading a delta of 60 as an epoch would give 1970 and silently drop the header.
+The block starts when one unit remains, not zero, because the request that would spend the last unit is the one worth holding back. Both the RFC 9331 names and the older `X-RateLimit-*` forms are read, since the `X-` forms are still the common ones. RFC 9331 defines the reset as delta-seconds while GitHub and others send a Unix timestamp; the magnitudes do not overlap (1e9 seconds is September 2001 as an epoch and 31 years as a delta), so smaller values are deltas and larger ones epochs. Reading a delta of 60 as an epoch would give 1970 and silently drop the header. Some origins send the epoch in milliseconds, which is any value from 1e12 up.
+
+### A host's block only grows, and never past a week
+
+**Where:** `src/platform/http/http-rate-limiter.ts`, `blockScript`, `maximumBlockMs`
+
+Requests already in flight can each bring back a block, so the script keeps the latest of them. The week bounds a nonsense value, which would otherwise stop every feed on that host for good: nothing is sent while a block stands, so no later answer could correct it.
 
 ### A deferral or an expired deadline is never blamed on the fetched URL
 

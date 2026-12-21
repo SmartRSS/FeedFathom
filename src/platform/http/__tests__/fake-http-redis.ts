@@ -41,6 +41,12 @@ export function createFakeHttpRedis() {
       expiry.set(key, now + Number(ttl));
       return 0;
     }
+    if (script.includes("longest")) {
+      const longest = Math.max(Number(live(key) ?? "0"), Number(arg));
+      values.set(key, String(longest));
+      expiry.set(key, longest);
+      return longest;
+    }
     if (script.includes("PXAT")) {
       const keyCount = Number(args[1]);
       const keys = args.slice(2, 2 + keyCount);

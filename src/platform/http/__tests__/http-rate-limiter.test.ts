@@ -3,6 +3,7 @@ import {
   HttpRateLimiter,
   rateLimitBlockUntil,
   retryAtFrom,
+  retryAtOfRefusal,
 } from "../http-rate-limiter.ts";
 import {
   HttpDeferredError,
@@ -14,8 +15,7 @@ import { RequestDeadline } from "#platform/http/request-deadline.ts";
 const now = Date.UTC(2026, 0, 1, 12, 0, 0);
 const fiveMinutes = 5 * 60_000;
 
-test.each<[string, number | null | string, number]>([
-  ["an absolute instant", now + 1_000, now + 1_000],
+test.each<[string, null | string, number]>([
   ["a delta in seconds", "120", now + 120_000],
   ["an HTTP date", new Date(now + 90_000).toUTCString(), now + 90_000],
   ["an absent header", null, now + fiveMinutes],
@@ -82,6 +82,11 @@ test.each<[string, Record<string, string>, number | undefined]>([
     now + 60_000,
   ],
   [
+    "a reset in epoch milliseconds",
+    { "x-ratelimit-remaining": "0", "x-ratelimit-reset": String(now + 60_000) },
+    now + 60_000,
+  ],
+  [
     "a delta of zero",
     { "ratelimit-remaining": "0", "ratelimit-reset": "0" },
     undefined,
@@ -98,6 +103,39 @@ test.each<[string, Record<string, string>, number | undefined]>([
   ],
 ])("rateLimitBlockUntil with %s", (_name, entries, expected) => {
   expect(rateLimitBlockUntil(new Headers(entries), now)).toBe(expected);
+});
+
+const spent = { "ratelimit-remaining": "0", "ratelimit-reset": "3600" };
+
+test.each<[string, Record<string, string>, number]>([
+  ["nothing", {}, now + fiveMinutes],
+  ["only a rate-limit reset", spent, now + 3_600_000],
+  ["a shorter Retry-After", { ...spent, "retry-after": "60" }, now + 3_600_000],
+  [
+    "a longer Retry-After",
+    { ...spent, "retry-after": "7200" },
+    now + 7_200_000,
+  ],
+])("retryAtOfRefusal with %s", (_name, entries, expected) => {
+  expect(retryAtOfRefusal(new Headers(entries), now)).toBe(expected);
+});
+
+test("a block never shortens, and one no clock can hold ends in a week", async () => {
+  const limiter = new HttpRateLimiter(createFakeHttpRedis());
+  const deadline = new RequestDeadline(5_000);
+  try {
+    const hour = Date.now() + 3_600_000;
+    expect(await limiter.block("a.example", hour, deadline)).toBe(hour);
+    expect(await limiter.block("a.example", Date.now() + 1_000, deadline)).toBe(
+      hour,
+    );
+
+    const week = Date.now() + 7 * 86_400_000;
+    const capped = await limiter.block("b.example", 1e30, deadline);
+    expect(Math.abs(capped - week)).toBeLessThan(5_000);
+  } finally {
+    deadline.dispose();
+  }
 });
 
 describe("HttpRateLimiter.reserve for an interactive caller", () => {

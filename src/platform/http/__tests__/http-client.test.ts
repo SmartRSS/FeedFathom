@@ -453,10 +453,6 @@ test("a response dropped before its body is read emits no unhandled stream error
           throw new Error("redis is down");
         return store.send(command, args);
       },
-      async set(key, value, ...options) {
-        if (key === "http-blocked:1.1.1.1") throw new Error("redis is down");
-        return store.set(key, value, ...options);
-      },
     },
     {
       transport: async (url) => ({
@@ -636,7 +632,7 @@ test("checks the redirect target against its own block", async () => {
   const deadline = new RequestDeadline(1_000);
   const retryAt = await new HttpRateLimiter(store).block(
     "8.8.8.8",
-    "60",
+    Date.now() + 60_000,
     deadline,
   );
   deadline.dispose();
