@@ -213,11 +213,13 @@ const serializeChildren = (children: readonly unknown[] = []): string => {
   return xml;
 };
 
-const innerHtml = (node: XmlElementNode): string => {
-  const serialized = serializeChildren(node.children).trim();
-  return serialized.includes("&")
-    ? decodeHtmlReferences(serialized)
-    : serialized;
+const innerHtml = (node: XmlElementNode): string =>
+  serializeChildren(node.children).trim();
+
+const htmlContent = (node: XmlElementNode | undefined): string | null => {
+  if (!node) return null;
+  const html = textContent(node).trim();
+  return (hasHtmlTag(html) ? html : decodeHtmlReferences(html)) || null;
 };
 
 const unwrapGrouped = (text: string): string => {
@@ -587,18 +589,18 @@ const parseItem = (
   const contentNode = first("content")?.node;
   const encoded = first("encoded");
   if (!isAtom) {
-    content = encoded?.prefix === "content" ? textOf(encoded) || null : null;
+    content = encoded?.prefix === "content" ? htmlContent(encoded.node) : null;
   } else if (contentNode) {
     const innerDiv =
       getAttr(contentNode.attributes, "type") === "xhtml"
         ? elementChildren(contentNode).find(({ local }) => local === "div")
         : undefined;
-    content = innerDiv
-      ? innerHtml(innerDiv.node)
-      : textContentNormalized(contentNode) || null;
+    content = innerDiv ? innerHtml(innerDiv.node) : htmlContent(contentNode);
   }
 
-  let description = textOf(first(isAtom ? "summary" : "description")) || null;
+  let description = htmlContent(
+    first(isAtom ? "summary" : "description")?.node,
+  );
   if (
     content === null &&
     description === null &&

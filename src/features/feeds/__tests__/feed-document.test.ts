@@ -36,6 +36,45 @@ describe("external feed parser projection", () => {
     ).toThrow("XML entity declarations are not allowed");
   });
 
+  test("keeps a code sample as text and still unwraps a body escaped twice", () => {
+    const sample =
+      "<p>Use <code>&lt;template&gt;</code> &amp; <code>&amp;lt;</code></p>";
+    const cdata = `<![CDATA[${sample}]]>`;
+    const escaped = Bun.escapeHTML(sample);
+    const rssBody = (body: string) =>
+      parseXmlFeed(`<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+        <channel><title>Feed</title><item><title>Post</title>${body}</item></channel></rss>`)
+        .items[0];
+    const atomBody = (body: string) =>
+      parseXmlFeed(
+        `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Post</title>${body}</entry></feed>`,
+      ).items[0];
+
+    for (const body of [cdata, escaped]) {
+      expect(
+        rssBody(`<content:encoded>${body}</content:encoded>`)?.content,
+      ).toBe(sample);
+      expect(rssBody(`<description>${body}</description>`)?.description).toBe(
+        sample,
+      );
+      expect(atomBody(`<content type="html">${body}</content>`)?.content).toBe(
+        sample,
+      );
+      expect(
+        atomBody(`<summary type="html">${body}</summary>`)?.description,
+      ).toBe(sample);
+    }
+    expect(
+      atomBody(
+        `<content type="xhtml"><div xmlns="http://www.w3.org/1999/xhtml">${sample}</div></content>`,
+      )?.content,
+    ).toBe(sample);
+    expect(
+      rssBody("<description><![CDATA[&lt;p&gt;Hi&lt;/p&gt;]]></description>")
+        ?.description,
+    ).toBe("<p>Hi</p>");
+  });
+
   test("rejects malformed consumed fields without modeling unrelated parser data", () => {
     expect(parsedFeedSchema.allows({ ...feed, extra: true })).toBe(true);
     expect(

@@ -456,6 +456,12 @@ It removes text before the first tag, characters XML cannot hold and anything af
 
 Both patterns must stay linear, because the document is hostile input and a pattern blocks the worker's event loop. A lazy `[\s\S]*?-->` inside the repeated prolog group let one comment also match as two, so 26 empty comments (184 bytes) took two seconds and each one more doubled it. An unclosed CDATA section or comment matches to the end of the text, since rescanning from every opener is quadratic and the document cannot parse either way.
 
+### An item body is HTML after one decode, unless it holds no tag
+
+**Where:** `src/features/feeds/xml-feed-parser.ts`, `htmlContent()`, `innerHtml()`
+
+The XML parser has already undone the feed's own escaping, so a second decode turns the text of a code sample (`<code>&lt;template&gt;</code>`) into live tags, which the sanitizer then drops. Some feeds do escape twice, so a body with no tag in it still gets the second decode. The code inherited from feed-parser 2.1.5 decoded every body twice; stopping that changed 82 of the 1,386 golden RSS and Atom articles.
+
 ### parseXmlFeed projects RSS, RDF and Atom in one pass over Bun.XML
 
 **Where:** `src/features/feeds/feed-document.ts`, `parseXmlFeed()`; `src/features/feeds/xml-feed-parser.ts`, `parseXmlFeedTree()`
