@@ -432,7 +432,7 @@ Subscribing again is idempotent at the hub, so retrying `pending` heals a verifi
 
 **Where:** `src/features/feeds/websub.ts`, `resolveLeaseSeconds()`
 
-`hub.lease_seconds` is a query parameter and can be absent, empty, non-numeric, negative or infinite. Anything else falls back to one day rather than a lease that has already expired or never expires.
+`hub.lease_seconds` is a query parameter and can be absent, empty, non-numeric, negative or infinite. Anything else falls back to one day rather than a lease that has already expired or never expires. A longer lease is capped at a year, because a finite number can still be past the last date JavaScript can hold.
 
 ## Parsing and sanitizing
 

@@ -181,10 +181,13 @@ export function verifyHubSignature(
 }
 
 const defaultLeaseSeconds = 24 * 60 * 60;
+const maximumLeaseSeconds = 365 * 24 * 60 * 60;
 
 export function resolveLeaseSeconds(requested: string | undefined): number {
   const parsed = Number(requested);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultLeaseSeconds;
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.min(parsed, maximumLeaseSeconds)
+    : defaultLeaseSeconds;
 }
 
 export function shouldAttemptWebSubSubscribe(
