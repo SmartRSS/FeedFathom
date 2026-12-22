@@ -161,7 +161,7 @@ export const passwordResetConfirmRequest = type({
 );
 export const websubVerificationQuery = type({
   "+": "delete",
-  "hub.challenge": "string > 0",
+  "hub.challenge?": "string > 0",
   "hub.lease_seconds?": "string",
   "hub.mode": "string",
   "hub.topic": "string",

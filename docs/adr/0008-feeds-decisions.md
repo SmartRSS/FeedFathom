@@ -362,6 +362,12 @@ The hub calls the callback, not a signed-in reader. Inside `signedInRoutes` ever
 
 The spec makes 404 the way a hub learns a subscription failed or was deleted. Any other answer to an unknown token, wrong mode or mismatched topic leaves the hub retrying forever.
 
+### A hub's denial ends the subscription
+
+**Where:** `src/features/feeds/routes.ts`, the WebSub callback route
+
+A hub may answer a subscription request, or end a running subscription, with `hub.mode=denied` and no challenge (WebSub 5.2). It counts as a refusal: the source is marked `failed`, returns to polling and is not offered to the hub again. The random callback token authenticates the hub, as it does for a verification.
+
 ### The push body is capped while it streams in
 
 **Where:** `src/features/feeds/routes.ts`, `readCappedPushBody()`
