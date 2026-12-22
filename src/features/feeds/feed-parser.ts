@@ -21,7 +21,11 @@ import {
   mapFeedToPreview,
 } from "#features/feeds/feed-mapper.ts";
 import { lastSeenBumpThrottleHours } from "#features/feeds/retention.ts";
-import { pollFloorMs } from "#features/feeds/source-schedule-policy.ts";
+import { readPollHints } from "#features/feeds/poll-hints.ts";
+import {
+  nextPollAt,
+  pollFloorMs,
+} from "#features/feeds/source-schedule-policy.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { discoverWebSub, hasHeaderWebSubHub } from "#features/feeds/websub.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
@@ -81,7 +85,7 @@ type FetchedFeed = {
   data: ArrayBuffer;
   fetchedUrl: string;
   finalUrl: string;
-  freshUntil: number | null | undefined;
+  freshUntil: number;
   headers: Headers;
   originalUrl: string;
   redirectedPermanently: boolean;
@@ -150,7 +154,7 @@ export class FeedParser {
         await this.rememberRedirect(fetched);
         await this.sourcesDataService.successSource(source.id, {
           cached,
-          notBefore: freshUntil ? new Date(freshUntil) : undefined,
+          notBefore: new Date(freshUntil),
           trigger: source.trigger ?? "poll",
         });
         if (source.trigger === "manual")
@@ -305,7 +309,11 @@ export class FeedParser {
         data: response.data,
         fetchedUrl,
         finalUrl: response.url,
-        freshUntil: response.freshUntil,
+        freshUntil: nextPollAt(
+          response.freshUntil,
+          readPollHints(response.data, response.headers.get("content-type")),
+          Date.now(),
+        ),
         headers: response.headers,
         originalUrl,
         redirectedPermanently: response.redirectedPermanently,

@@ -343,7 +343,7 @@ function parsedFeed(url: string, hubUrl: string): ParsedFeed {
     cached: false,
     feed: { description: null, items: [], title: null, url },
     finalUrl: url,
-    freshUntil: null,
+    freshUntil: 0,
     websub: { hubUrl, topicUrl: url },
   };
 }

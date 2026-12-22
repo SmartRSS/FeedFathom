@@ -210,17 +210,20 @@ test.each<[string, number, Record<string, string>, boolean]>([
   ["a 410 from the source's own URL", 410, {}, true],
   ["a 404", 404, {}, false],
   ["a 410 from a remembered redirect", 410, { [oldUrl]: newUrl }, false],
-])("%s (%d) with redirects %p is gone: %p", async (_case, status, mapped, expected) => {
-  using _ = spyOn(console, "error").mockImplementation(() => {});
-  const { gone, parser } = redirectingParser(
-    { [newUrl]: { status }, [oldUrl]: { status } },
-    mapped,
-  );
+])(
+  "%s (%d) with redirects %p is gone: %p",
+  async (_case, status, mapped, expected) => {
+    using _ = spyOn(console, "error").mockImplementation(() => {});
+    const { gone, parser } = redirectingParser(
+      { [newUrl]: { status }, [oldUrl]: { status } },
+      mapped,
+    );
 
-  await parser.parseSource({ id: 1, url: oldUrl });
+    await parser.parseSource({ id: 1, url: oldUrl });
 
-  expect(gone).toEqual([expected]);
-});
+    expect(gone).toEqual([expected]);
+  },
+);
 
 test("a refusal with Retry-After: 0 still waits out the poll floor", async () => {
   const parser = new FeedParser(

@@ -159,6 +159,14 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
+### The next poll waits for the longest time the server or the feed asks for
+
+**Where:** `src/features/feeds/source-schedule-policy.ts`, `nextPollAt()`; `src/features/feeds/poll-hints.ts`, `readPollHints()`; `src/features/feeds/feed-parser.ts`, `FeedParser.fetchFeed()`
+
+The wait is the longer of the response's freshness and the feed's own hint: `<ttl>` in minutes, or `sy:updatePeriod` divided by `sy:updateFrequency`. It stays between the five-minute floor and a week. A time inside the feed's `skipHours` or `skipDays`, which are GMT, moves to the next hour outside them; a feed that skips every hour or every day is taken as a mistake. With no freshness and no hint the wait is 30 minutes. `max-age=0` and `no-cache` count as no freshness, because they say a stored copy must be revalidated, not how often to ask.
+
+The hints are read from the first 16 KiB of the text, before the first item, on every fetch. The limit also bounds what a hostile feed can cost the patterns that read it. A poll whose body hash is unchanged skips the parse, so hints read by the parser would be missing on most polls or would need a column. Comments and CDATA are removed first, so markup inside a description cannot pose as a hint.
+
 ### A failing feed backs off to a day, a gone one to a week
 
 **Where:** `src/features/feeds/source-data-service.ts`, `failSource()`, `updateSourceUrl()`; `src/features/feeds/source-schedule-policy.ts`, `failureBackoffMaxSteps`, `goneRetryMs`; `src/features/feeds/feed-parser.ts`, `FeedGoneError`
