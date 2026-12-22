@@ -157,7 +157,7 @@ async function lookupAddresses(hostname: string): Promise<LookupAddress[]> {
   });
 }
 
-async function dispatchNativeRequest(
+export async function dispatchNativeRequest(
   pinned: PinnedRequest,
 ): Promise<NativeHttpResponse> {
   const headers: Record<string, string> = {};
