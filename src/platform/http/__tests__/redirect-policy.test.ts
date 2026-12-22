@@ -6,6 +6,10 @@ import {
   HttpPolicyError,
   type NativeHttpResponse,
 } from "#platform/http/http-native-transport.ts";
+import {
+  HttpDeferredError,
+  HttpPacedError,
+} from "#platform/http/http-deferred-error.ts";
 import { RequestDeadline } from "#platform/http/request-deadline.ts";
 
 const nativeResponse = (
@@ -59,6 +63,20 @@ const deadline = () => {
 afterEach(() => {
   for (const created of deadlines.splice(0)) created.dispose();
 });
+
+const pacedAfter = (free: number) => {
+  let reserved = 0;
+  return new RedirectPolicy(
+    {
+      reserve: async () => {
+        if (reserved++ >= free) throw new HttpPacedError(1_000);
+      },
+    },
+    async () => nativeResponse(302, "https://a.test/other"),
+  )
+    .follow("https://a.test/start", new Headers(), "background", deadline())
+    .catch((error: unknown) => error);
+};
 
 describe("RedirectPolicy", () => {
   test("a direct answer with no redirects reports not permanent", async () => {
@@ -129,5 +147,29 @@ describe("RedirectPolicy", () => {
       ),
     ).rejects.toBeInstanceOf(HttpPolicyError);
     expect(requested).toHaveLength(6);
+  });
+
+  test("a redirect back to a visited URL gives up without asking it again", async () => {
+    const { policy: subject, requested } = policy([
+      nativeResponse(302, "https://a.test/other"),
+      nativeResponse(302, "https://a.test/start"),
+    ]);
+
+    await expect(
+      subject.follow(
+        "https://a.test/start",
+        new Headers(),
+        "background",
+        deadline(),
+      ),
+    ).rejects.toBeInstanceOf(HttpPolicyError);
+    expect(requested).toEqual(["https://a.test/start", "https://a.test/other"]);
+  });
+
+  test("only a fetch that has sent nothing yet reports pacing", async () => {
+    expect(await pacedAfter(0)).toBeInstanceOf(HttpPacedError);
+    const afterOneRequest = await pacedAfter(1);
+    expect(afterOneRequest).toBeInstanceOf(HttpDeferredError);
+    expect(afterOneRequest).not.toBeInstanceOf(HttpPacedError);
   });
 });

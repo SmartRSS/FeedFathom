@@ -85,6 +85,12 @@ Retry-After is not a 429-only header (RFC 9110 10.2.3). The client records the h
 
 Extends ADR 0002. Each hop is its own request to a host of its own, so it is reserved against that host's rate limiter inside the loop rather than once per call; this is also what gives a retry its interval, since every attempt re-enters the loop. A resolved chain counts as permanent only if every hop was 301 or 308, because one temporary hop means the URL could change back. Reading the hostname for the reservation is safe because the first URL is validated and every later one is built by `new URL`.
 
+### A redirect hop waits its turn, and a loop stops at the first repeat
+
+**Where:** `src/platform/http/redirect-policy.ts`, `RedirectPolicy.follow()`, `RedirectPolicy.reserveHop()`
+
+A background fetch defers when its host is busy, but only before its first request. A redirect inside one host always finds that host busy, because the first hop has just taken its slot. Deferring there restarted the fetch from the first hop every ten seconds and never reached the feed: one source sent its publisher about 8,900 requests in a day. Later hops therefore wait for the interactive gap inside the request deadline, whatever the priority. If that wait does not fit, the hop raises a plain `HttpDeferredError`, not `HttpPacedError`, so `parseSource` applies its five-minute floor. `HttpPacedError` means that nothing was sent. A redirect to a URL already visited in the same fetch fails at once, because we send no cookies and the same request would get the same answer.
+
 ### post() is paced like get() but never cached or redirect-following
 
 **Where:** `src/platform/http/http-client.ts`, `HttpClient.post()`
