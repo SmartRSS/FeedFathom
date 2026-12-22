@@ -10,6 +10,8 @@ import type { FeedArticle } from "#features/feeds/feed-mapper.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import type { UserSourcesDataService } from "#features/feeds/user-source-data-service.ts";
 
+const withoutNul = (text: string): string => text.replaceAll("\0", "");
+
 export class ArticleImporter {
   constructor(
     private readonly articlesDataService: Pick<
@@ -58,14 +60,16 @@ export class ArticleImporter {
         if (article.expiresAt <= now) continue;
       }
       rows.push({
-        author: article.author,
-        content: extractArticle(article.content, article.contentBaseUrl),
+        author: withoutNul(article.author),
+        content: withoutNul(
+          extractArticle(article.content, article.contentBaseUrl),
+        ),
         enclosures: article.enclosures,
-        guid: article.guid,
+        guid: withoutNul(article.guid),
         publishedAt: article.publishedAt,
         sanitizedVersion: sanitizerVersion,
         sourceId,
-        title: article.title,
+        title: withoutNul(article.title),
         updatedAt: article.updatedAt,
         url: article.url,
       });

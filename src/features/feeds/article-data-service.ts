@@ -1,5 +1,12 @@
-import type { SQL } from "bun";
-import { aliasedTable, and, eq, inArray, sql } from "drizzle-orm";
+import { SQL } from "bun";
+import {
+  aliasedTable,
+  and,
+  DrizzleQueryError,
+  eq,
+  inArray,
+  sql,
+} from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import { articlePageSize, todayWindowHours } from "#shared/contracts/limits.ts";
 import type { Enclosure } from "#shared/contracts/responses.ts";
@@ -58,7 +65,32 @@ const storesNothingNew = (
   new Bun.CryptoHasher("md5").update(payload.content).digest("hex") ===
     stored.contentHash;
 
+const isUnstorableValue = (error: unknown): boolean =>
+  error instanceof DrizzleQueryError &&
+  error.cause instanceof SQL.PostgresError &&
+  /^(?:22|54)/.test(error.cause.errno ?? "");
+
 type StoredRevision = { guid: string; revision: null | string };
+
+async function storeOneByOne(
+  payloads: readonly ArticlePayload[],
+  store: (payloads: ArticlePayload[]) => Promise<StoredRevision[]>,
+): Promise<StoredRevision[]> {
+  const written: StoredRevision[] = [];
+  for (const payload of payloads) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Sequential writes bound database pressure.
+      written.push(...(await store([payload])));
+    } catch (error) {
+      if (!isUnstorableValue(error)) throw error;
+      console.error(
+        `Skipped an article of source ${payload.sourceId} that cannot be stored: ${payload.url}`,
+        error instanceof Error ? error.cause : error,
+      );
+    }
+  }
+  return written;
+}
 
 type UserArticleRow = {
   author: string;
@@ -915,8 +947,14 @@ export class ArticlesDataService {
 
       let written: StoredRevision[] = [];
       if (edited.length > 0) {
-        // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
-        written = await upsert(edited);
+        try {
+          // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
+          written = await upsert(edited);
+        } catch (error) {
+          if (deduped.length === 1 || !isUnstorableValue(error)) throw error;
+          // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
+          written = await storeOneByOne(edited, upsert);
+        }
       }
 
       for (const row of written) {

@@ -71,6 +71,12 @@ The return value counts inserted rows, rows whose content or timestamps changed,
 
 `INSERT … ON CONFLICT DO UPDATE` builds the whole proposed row, including the generated `search_vector`, before it looks for a conflict, so a poll that changed nothing still parsed every article's text into lexemes. The read that precedes the upsert therefore also fetches the stored fields and an MD5 of the content, and identical articles are dropped, or only re-stamped once the throttle says so; that UPDATE leaves the generated column alone. For 50 unchanged articles of 40 KB PostgreSQL's time per poll fell from about 240 ms to 3 ms, and with one new article among them from 230 ms to 12 ms. The check only ever lets more through: the upsert's own conditions still decide what changes, including against a concurrent writer.
 
+### One unstorable article is skipped, not its feed
+
+**Where:** `src/features/feeds/article-data-service.ts`, `isUnstorableValue()`, `batchUpsertArticles()`; `src/features/feeds/article-import.ts`, `withoutNul()`
+
+PostgreSQL refuses text with over 1 MB of distinct lexemes and a guid too long for its index, and one such article failed the batch on every poll, so the feed stopped updating. When a batch fails with a data or limit error (SQLSTATE class 22 or 54), its articles are stored one by one and the refused ones are logged and skipped. A lone article still throws, so a newsletter is retried or bounced rather than lost. NUL characters, which PostgreSQL text cannot hold, are removed before storing.
+
 ### An unchanged article is re-stamped only after the throttle, unless a newer subscription needs it
 
 **Where:** `src/features/feeds/article-data-service.ts`, `batchUpsertArticles()`; `src/features/feeds/retention.ts`, `lastSeenBumpThrottleHours`; `src/features/feeds/feed-parser.ts`, `FeedParser.parseSource()`
