@@ -25,6 +25,7 @@ import {
   updatedSourceResponse,
 } from "#shared/contracts/responses.ts";
 import {
+  cursorPublishedAtHeader,
   deleteTraceHeader,
   replayHeader,
   unreadCountsHeader,
@@ -266,19 +267,35 @@ export const createReaderRoutes = (services: ReaderRouteServices) => {
           body.folder === undefined
         )
           return json(articlesResponse, []);
-        const articles = await articlesDataService.getUserArticlesForSources(
-          body.sources,
-          user.id,
-          body.cursor,
-          body.filter,
-          body.view === "today"
-            ? { allSubscribed: true, publishedWithinHours: todayWindowHours }
-            : body.query
-              ? { allSubscribed: true, query: body.query }
-              : body.folder === undefined
-                ? {}
-                : { folderId: body.folder },
+        const listAfter = async (cursor: number | undefined) =>
+          articlesDataService.getUserArticlesForSources(
+            body.sources,
+            user.id,
+            cursor,
+            body.filter,
+            body.view === "today"
+              ? { allSubscribed: true, publishedWithinHours: todayWindowHours }
+              : body.query
+                ? { allSubscribed: true, query: body.query }
+                : body.folder === undefined
+                  ? {}
+                  : { folderId: body.folder },
+          );
+        let articles = await listAfter(body.cursor);
+        const cursorDate = Date.parse(
+          request.headers.get(cursorPublishedAtHeader) ?? "",
         );
+        if (
+          articles.length === 0 &&
+          body.cursor !== undefined &&
+          !Number.isNaN(cursorDate)
+        ) {
+          const cursor = await articlesDataService.survivingCursor(
+            body.cursor,
+            new Date(cursorDate),
+          );
+          if (cursor !== body.cursor) articles = await listAfter(cursor);
+        }
         const requestUrl = request.url;
         if (body.revision) {
           const payload = articles.map((article) => ({

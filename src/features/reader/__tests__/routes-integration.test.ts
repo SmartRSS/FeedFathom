@@ -1,7 +1,11 @@
 import { afterAll, beforeEach, expect, test } from "bun:test";
 import { SQL } from "bun";
 import { strictFake } from "#shared/__tests__/strict-fake.ts";
-import { unreadCountsHeader } from "#shared/contracts/headers.ts";
+import {
+  cursorPublishedAtHeader,
+  unreadCountsHeader,
+} from "#shared/contracts/headers.ts";
+import { articlesResponse } from "#shared/contracts/responses.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
 import { UsersDataService } from "#features/auth/user-data-service.ts";
@@ -206,4 +210,43 @@ test("removing every loaded article works past the source-list cap", async () =>
   expect(removed.headers.get(unreadCountsHeader)).toBe(
     JSON.stringify({ [sources.other]: 1 }),
   );
+});
+
+test("a list pages on after its last row was pruned", async () => {
+  await client`DELETE FROM articles`;
+  for (const [index, title] of ["newest", "seen", "next", "last"].entries()) {
+    /* eslint-disable no-await-in-loop -- Fixture rows. */
+    await addArticle(sources.subscribed, title);
+    await client`
+      UPDATE articles SET published_at = NOW() - ${index} * INTERVAL '1 hour'
+      WHERE id = ${ids.get(title)!}`;
+    /* eslint-enable no-await-in-loop */
+  }
+  const cursor = ids.get("seen")!;
+  const [seen] = await client<{ published_at: Date }[]>`
+    SELECT published_at FROM articles WHERE id = ${cursor}`;
+  const page = async (headers: Record<string, string>) => {
+    const response = await reader.handle(
+      new Request("http://localhost/api/articles", {
+        body: JSON.stringify({ cursor, sources: [sources.subscribed] }),
+        headers: { "content-type": "application/json", cookie, ...headers },
+        method: "POST",
+      }),
+    );
+    const rows = articlesResponse.assert(await response.json());
+    return rows.map(({ title }) => title);
+  };
+  const publishedAt = {
+    [cursorPublishedAtHeader]: seen!.published_at.toISOString(),
+  };
+  expect(await page(publishedAt)).toEqual(["next", "last"]);
+
+  await client`DELETE FROM articles WHERE id = ${cursor}`;
+  expect(await page(publishedAt)).toEqual(["next", "last"]);
+
+  await client`DELETE FROM articles WHERE id = ${ids.get("newest")!}`;
+  expect(await page(publishedAt)).toEqual(["next", "last"]);
+
+  await client`DELETE FROM articles WHERE id <> ${ids.get("last")!}`;
+  expect(await page(publishedAt)).toEqual(["last"]);
 });

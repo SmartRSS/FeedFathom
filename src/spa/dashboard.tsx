@@ -38,7 +38,7 @@ import {
   snoozeSourceRequest,
   updateFolderRequest,
 } from "#shared/contracts/requests.ts";
-import { cachedTreeQuery, cursorPublishedAtHeader } from "./sw-protocol.ts";
+import { cachedTreeQuery } from "./sw-protocol.ts";
 import { SourceRefreshWaiter } from "./source-refresh-waiter.ts";
 import {
   articleScope,
@@ -95,6 +95,7 @@ import {
 } from "./failure-details.tsx";
 import { deleteTrace } from "./delete-trace.ts";
 import {
+  cursorPublishedAtHeader,
   deleteTraceHeader,
   unreadCountsHeader,
 } from "#shared/contracts/headers.ts";
@@ -106,7 +107,6 @@ import {
   backgroundPoll,
   feedFilterBox,
   markReadPolicy,
-  offlineUnread,
   rememberReadingPosition,
   resolvedTheme,
   todayView,
@@ -336,10 +336,7 @@ export function Dashboard() {
     createSignal<ArticleFilter>("unread");
   const list = new ArticleList((scope, cursor, signal) =>
     api("/articles", articlesResponse, {
-      headers:
-        cursor && offlineUnread.get()
-          ? { [cursorPublishedAtHeader]: cursor.publishedAt }
-          : {},
+      headers: cursor ? { [cursorPublishedAtHeader]: cursor.publishedAt } : {},
       json: {
         filter: articleFilter(),
         ...scope,

@@ -31,9 +31,11 @@ A subscription sees an article when the feed listed it at or after the subscript
 
 ### Article lists page by a keyset cursor that names a row
 
-**Where:** `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `cursorRow`; `src/shared/contracts/requests.ts`, `articlesRequest.cursor`
+**Where:** `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `cursorRow`, `survivingCursor()`; `src/features/reader/routes.ts`; `src/shared/contracts/requests.ts`, `articlesRequest.cursor`
 
 Paging is a keyset over `(published_at, id)` rather than OFFSET, so a folder over hundreds of sources does not rescan every row above each page, and the page-sized LIMIT bounds what the query loads. `id` breaks ties because a feed can publish a batch with one timestamp. The cursor is the id of the previous page's last row and the query reads that row's timestamp back through a self-join: a client's JSON date has lost the microseconds and would land inside the batch it was meant to follow. Extends ADR 0006.
+
+Retention can delete that row while the list is open, and a page after a missing row is empty, which reads as the end of the list. The client therefore also sends the row's date in `cursorPublishedAtHeader`, and an empty page makes the route continue from the nearest newer article that still exists (`survivingCursor()`), or from the top when there is none. Nothing lies between that article and the lost row, so no article is skipped or repeated, except that articles sharing the lost row's millisecond may be.
 
 ### Article listing picks the page from the covering index, then loads its rows
 

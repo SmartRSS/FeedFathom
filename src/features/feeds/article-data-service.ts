@@ -154,6 +154,25 @@ export class ArticlesDataService {
     return rows[0];
   }
 
+  public async survivingCursor(
+    cursor: number,
+    publishedAt: Date,
+  ): Promise<number | undefined> {
+    const [survivor] = await this.drizzleConnection.$client<{ id: number }[]>`
+      SELECT id::double precision AS "id" FROM articles
+      WHERE id = ${cursor}
+        OR id = (
+          SELECT id FROM articles
+          WHERE (published_at, id) > (${publishedAt}, ${cursor})
+          ORDER BY published_at, id
+          LIMIT 1
+        )
+      ORDER BY id = ${cursor} DESC
+      LIMIT 1
+    `;
+    return survivor?.id;
+  }
+
   public async getUserArticlesForSources(
     sourceIds: number[],
     userId: number,
