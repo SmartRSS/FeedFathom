@@ -199,3 +199,114 @@ test("an empty subscription counts zero unread", async () => {
     await client.close();
   }
 });
+
+test("concurrent marks and recounts leave the badge equal to the list", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const drizzleConnection = createDrizzleConnection(databaseUrl);
+  const articlesDataService = new ArticlesDataService(drizzleConnection);
+  const userSourcesDataService = new UserSourcesDataService(
+    drizzleConnection,
+    new SourcesDataService(drizzleConnection),
+  );
+
+  try {
+    await resetDisposableDatabase();
+    const [user] = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      VALUES ('fast@example.test', 'fast', 'x') RETURNING id`;
+    const [source] = await client<{ id: number }[]>`
+      INSERT INTO sources (url, home_url)
+      VALUES ('https://fast.test/feed', 'https://fast.test') RETURNING id`;
+    await client`
+      INSERT INTO user_sources (user_id, source_id, name, created_at)
+      VALUES (${user!.id}, ${source!.id}, 'sub', NOW() - INTERVAL '60 days')`;
+    const rows = await client<{ id: string }[]>`
+      INSERT INTO articles (source_id, guid, author, title, url, content, published_at, last_seen_in_feed_at)
+      SELECT ${source!.id}, 'g' || n, 'a', 't' || n, '', 'body', NOW(), NOW()
+      FROM generate_series(1, 40) n
+      RETURNING id`;
+    const ids = rows.map((row) => Number(row.id));
+
+    for (let round = 0; round < 5; round++) {
+      const marked = ids.slice(round * 6, round * 6 + 6);
+      // eslint-disable-next-line no-await-in-loop -- Each round reads the badge the last one left.
+      await Promise.all([
+        ...marked.map((id) =>
+          articlesDataService.setUserArticlesRead([id], user!.id, true),
+        ),
+        userSourcesDataService.recomputeUnreadCounts([source!.id]),
+        userSourcesDataService.recomputeUnreadCounts([source!.id], user!.id),
+      ]);
+      // eslint-disable-next-line no-await-in-loop -- Each round reads the badge the last one left.
+      const [badge] = await client<{ unread_count: number }[]>`
+        SELECT unread_count FROM user_sources`;
+      expect(badge!.unread_count).toBe(ids.length - (round + 1) * 6);
+    }
+  } finally {
+    await drizzleConnection.$client.close();
+    await client.close();
+  }
+});
+
+test("an article dated in the future stays read once marked, until it is edited", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const drizzleConnection = createDrizzleConnection(databaseUrl);
+  const articlesDataService = new ArticlesDataService(drizzleConnection);
+
+  try {
+    await resetDisposableDatabase();
+    const [user] = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      VALUES ('ahead@example.test', 'ahead', 'x') RETURNING id`;
+    const [source] = await client<{ id: number }[]>`
+      INSERT INTO sources (url, home_url)
+      VALUES ('https://ahead.test/feed', 'https://ahead.test') RETURNING id`;
+    const sourceId = source!.id;
+    await client`
+      INSERT INTO user_sources (user_id, source_id, name, created_at)
+      VALUES (${user!.id}, ${sourceId}, 'sub', NOW() - INTERVAL '60 days')`;
+    const ahead = new Date(Date.now() + 5 * 60 * 60_000);
+    const article = {
+      author: "a",
+      content: "body",
+      guid: "ahead",
+      publishedAt: ahead,
+      sourceId,
+      title: "Ahead",
+      updatedAt: ahead,
+      url: "https://ahead.test/1",
+    };
+    await articlesDataService.batchUpsertArticles([article]);
+    const [row] = await client<{ id: string }[]>`SELECT id FROM articles`;
+    const id = Number(row!.id);
+    const listed = async () =>
+      (
+        await articlesDataService.getUserArticlesForSources(
+          [sourceId],
+          user!.id,
+        )
+      ).length;
+
+    const marked = await articlesDataService.setUserArticlesRead(
+      [id],
+      user!.id,
+      true,
+    );
+    expect(marked.unreadCounts).toEqual({ [sourceId]: 0 });
+    expect(await listed()).toBe(0);
+
+    await articlesDataService.batchUpsertArticles([
+      { ...article, content: "edited" },
+    ]);
+    expect(await listed()).toBe(1);
+
+    await articlesDataService.setUserArticlesRead([id], user!.id, true);
+    await articlesDataService.setUserArticlesRead([id], user!.id, false);
+    expect(await listed()).toBe(1);
+  } finally {
+    await drizzleConnection.$client.close();
+    await client.close();
+  }
+});

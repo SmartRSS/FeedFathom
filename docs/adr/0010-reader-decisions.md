@@ -13,9 +13,9 @@ names the file and symbol it governs; read it before changing that code.
 
 ### Unread badges are recomputed from the store after every read or delete
 
-**Where:** `src/features/reader/routes.ts`, `createReaderRoutes()`, `DELETE` and `PATCH /api/articles`
+**Where:** `src/features/feeds/article-data-service.ts`, `markUserArticles()`; `src/features/feeds/user-source-data-service.ts`, `recomputeUnreadCounts()`
 
-After marking articles read or removing them, the route calls `recomputeUnreadCounts` for every affected source rather than adjusting a count by a delta. A delta kept in the route drifts from the store under concurrent writes; a recount from the store cannot.
+Marking articles read or removing them recounts every affected source from the store rather than adjusting a count by a delta, which drifts under concurrent writes. A recount drifts too unless it is serialized: a statement counts from the snapshot it started with, so of two that overlap, the later one writes a count that misses the other's marks, and the badge stays wrong until the next change. Each recount therefore first locks its `user_sources` rows, in id order so that two cannot deadlock, and counts in a second statement whose snapshot is taken once the lock is held. This relies on READ COMMITTED, PostgreSQL's default.
 
 ### Article deletes are logged with the client-reported trigger
 

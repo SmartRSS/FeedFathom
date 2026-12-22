@@ -906,20 +906,30 @@ export class ArticlesDataService {
       return { articleIds: [], sourceIds: [], unreadCounts: {} };
     }
 
-    const client: SQL = this.drizzleConnection.$client;
     const removing = "deletedAt" in mark;
     const stamp = removing ? mark.deletedAt : mark.readAt;
-    const idArray = client.array(articleIdList, "int8");
 
-    const rows = removing
-      ? await client<
-          {
-            id: number;
-            pausedUntil: Date | null;
-            sourceId: number;
-            unreadCount: number;
-          }[]
-        >`
+    const rows = await this.drizzleConnection.$client.begin(async (client) => {
+      const idArray = client.array(articleIdList, "int8");
+      await client`
+        SELECT us.id
+        FROM user_sources us
+        WHERE us.user_id = ${userId}
+          AND us.source_id IN (
+            SELECT a.source_id FROM articles a WHERE a.id = ANY(${idArray})
+          )
+        ORDER BY us.id
+        FOR NO KEY UPDATE
+      `;
+      return removing
+        ? await client<
+            {
+              id: number;
+              pausedUntil: Date | null;
+              sourceId: number;
+              unreadCount: number;
+            }[]
+          >`
           WITH "authorized" AS (
             SELECT a.guid, a.id, a.source_id
             FROM articles a
@@ -988,16 +998,16 @@ export class ArticlesDataService {
           FROM "authorized" auth
           INNER JOIN "recounted" r ON r."sourceId" = auth.source_id
         `
-      : await client<
-          {
-            id: number;
-            pausedUntil: Date | null;
-            sourceId: number;
-            unreadCount: number;
-          }[]
-        >`
+        : await client<
+            {
+              id: number;
+              pausedUntil: Date | null;
+              sourceId: number;
+              unreadCount: number;
+            }[]
+          >`
           WITH "authorized" AS (
-            SELECT a.guid, a.id, a.source_id
+            SELECT a.guid, a.id, a.source_id, a.updated_at
             FROM articles a
             INNER JOIN user_sources us
               ON us.user_id = ${userId}
@@ -1007,7 +1017,15 @@ export class ArticlesDataService {
           ),
           "upserted" AS (
             INSERT INTO user_articles (deleted_at, guid, read_at, source_id, user_id)
-            SELECT NULL, guid, ${stamp}::timestamptz, source_id, ${userId}
+            SELECT
+              NULL,
+              guid,
+              CASE
+                WHEN ${stamp}::timestamptz IS NOT NULL
+                THEN GREATEST(${stamp}::timestamptz, updated_at)
+              END,
+              source_id,
+              ${userId}
             FROM "authorized"
             ON CONFLICT (user_id, source_id, guid)
             DO UPDATE SET read_at = excluded.read_at
@@ -1064,6 +1082,7 @@ export class ArticlesDataService {
           FROM "authorized" auth
           INNER JOIN "recounted" r ON r."sourceId" = auth.source_id
         `;
+    });
 
     const articleIds: number[] = [];
     const sourceIds: number[] = [];
