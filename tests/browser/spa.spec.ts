@@ -3436,6 +3436,34 @@ test("a failed delete leaves the feed switched to since alone", async ({
   await expectSelectedRow(page, /Tech Preview/);
 });
 
+test("a failed delete returns its own article, not one deleted meanwhile", async ({
+  page,
+}) => {
+  await installApiFixture(page, { multipleArticles: true });
+  let failDelete: (() => void) | undefined;
+  await page.route("**/api/articles", async (route) => {
+    if (route.request().method() !== "DELETE" || failDelete)
+      return await route.fallback();
+    await new Promise<void>((release) => (failDelete = release));
+    await malformed(route, { removed: "malformed" });
+  });
+  await page.goto("/");
+  await selectSource(page);
+  const titles = await articleOptions(page).allTextContents();
+  await articleOptions(page).nth(1).click();
+  await page.keyboard.press("Delete");
+  await expect(articleOptions(page)).toHaveCount(2);
+  await expect.poll(() => failDelete).toBeDefined();
+
+  await articleOptions(page).first().click();
+  await page.keyboard.press("Delete");
+  await expect(page.getByRole("status")).toHaveText("Article deleted.");
+  await expect(articleOptions(page)).toHaveCount(1);
+
+  failDelete!();
+  await expect(articleOptions(page)).toHaveText(titles.slice(1));
+});
+
 test("tree context menu actions target the clicked row", async ({ page }) => {
   const state = await installApiFixture(page);
   await routeTwoSourceTree(page, state);
