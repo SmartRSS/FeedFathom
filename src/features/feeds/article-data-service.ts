@@ -84,7 +84,7 @@ async function storeOneByOne(
     } catch (error) {
       if (!isUnstorableValue(error)) throw error;
       console.error(
-        `Skipped an article of source ${payload.sourceId} that cannot be stored: ${payload.url}`,
+        `Skipped an article of source ${payload.sourceId} that cannot be stored: ${payload.url.slice(0, 200)}`,
         error instanceof Error ? error.cause : error,
       );
     }
