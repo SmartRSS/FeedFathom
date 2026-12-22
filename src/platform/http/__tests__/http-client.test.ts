@@ -9,6 +9,7 @@ import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import {
   createNativeHttpTransport,
   HttpPolicyError,
+  HttpUnreachableError,
   type NativeHttpResponse,
   type NativeHttpTransport,
 } from "#platform/http/http-native-transport.ts";
@@ -492,6 +493,53 @@ test("rejects empty, malformed, or mixed public/private DNS without retrying", a
     expect(dispatches).toBe(0);
   }
   /* eslint-enable no-await-in-loop */
+});
+
+const twoAddresses = async () => [
+  { address: "2606:2800:220:1::1", family: 6 as const },
+  { address: "93.184.216.34", family: 4 as const },
+];
+
+test("an address that never connects gives way to the hostname's next one", async () => {
+  const dispatched: [string, boolean][] = [];
+  const transport = createNativeHttpTransport({
+    async dispatch({ address, connectTimeoutMs, url }) {
+      dispatched.push([address, connectTimeoutMs !== undefined]);
+      if (dispatched.length === 1) throw new HttpUnreachableError("no route");
+      return nativeResponse("feed", { url });
+    },
+    lookup: twoAddresses,
+  });
+
+  const response = await new HttpClient(redis(), { transport }).get(
+    "https://feeds.example.com/feed",
+    { priority: "background" },
+  );
+
+  expect(text(response)).toBe("feed");
+  expect(dispatched).toEqual([
+    ["2606:2800:220:1::1", true],
+    ["93.184.216.34", false],
+  ]);
+});
+
+test("a connection that failed after it opened is not sent to another address", async () => {
+  let dispatches = 0;
+  const transport = createNativeHttpTransport({
+    async dispatch() {
+      dispatches++;
+      throw new Error("socket hang up");
+    },
+    lookup: twoAddresses,
+  });
+
+  await expect(
+    new HttpClient(redis(), { transport }).get(
+      "https://feeds.example.com/feed",
+      { priority: "background" },
+    ),
+  ).rejects.toThrow("socket hang up");
+  expect(dispatches).toBe(1);
 });
 
 test("validates and pins every redirect target", async () => {

@@ -18,6 +18,10 @@ import { httpUrlWithoutCredentials } from "#shared/util/safe-url.ts";
 
 export class HttpPolicyError extends Error {}
 
+export class HttpUnreachableError extends Error {}
+
+const connectTimeoutMs = 5_000;
+
 export type NativeHttpResponse = {
   body: Readable;
   destroy(error?: Error): void;
@@ -41,6 +45,7 @@ type LookupAddress = {
 type PinnedRequest = {
   address: string;
   body: string | undefined;
+  connectTimeoutMs: number | undefined;
   family: 4 | 6;
   headers: Headers;
   path: string;
@@ -92,8 +97,7 @@ export function createNativeHttpTransport(
           } satisfies LookupAddress,
         ]
       : await raceAbort(dependencies.lookup(normalizedHostname), signal);
-    const [selected] = addresses;
-    if (!selected)
+    if (addresses.length === 0)
       throw new HttpPolicyError("Hostname resolved to no addresses");
     for (const address of addresses) {
       if (isIP(address.address) !== address.family) {
@@ -105,10 +109,8 @@ export function createNativeHttpTransport(
     const requestHeaders = new Headers(headers);
     requestHeaders.set("host", url.host);
     requestHeaders.set("accept-encoding", "gzip, br");
-    return dependencies.dispatch({
-      address: selected.address,
+    const request = {
       body,
-      family: selected.family,
       headers: requestHeaders,
       path: `${url.pathname}${url.search}`,
       port: url.port ? Number(url.port) : url.protocol === "https:" ? 443 : 80,
@@ -116,7 +118,25 @@ export function createNativeHttpTransport(
       servername: literalFamily ? undefined : normalizedHostname,
       signal,
       url: url.toString(),
-    });
+    } satisfies Partial<PinnedRequest>;
+    let unreachable: unknown;
+    for (const [index, { address, family }] of addresses.entries()) {
+      try {
+        // eslint-disable-next-line no-await-in-loop -- The next address is tried only when this one never connected.
+        return await dependencies.dispatch({
+          ...request,
+          address,
+          connectTimeoutMs:
+            index < addresses.length - 1 ? connectTimeoutMs : undefined,
+          family,
+        });
+      } catch (error) {
+        if (signal.aborted || !(error instanceof HttpUnreachableError))
+          throw error;
+        unreachable = error;
+      }
+    }
+    throw unreachable;
   };
 }
 
@@ -170,7 +190,27 @@ async function dispatchNativeRequest(
             received,
           )
         : requestHttp(options, received);
-    outgoing.once("error", reject);
+    const { address, connectTimeoutMs: limit } = pinned;
+    let connectTimer: ReturnType<typeof setTimeout> | undefined;
+    outgoing.once("socket", (socket) => {
+      if (limit === undefined || !socket.connecting) return;
+      connectTimer = setTimeout(() => {
+        outgoing.destroy(
+          new HttpUnreachableError(
+            `No connection to ${address} in ${limit} ms`,
+          ),
+        );
+      }, limit);
+      socket.once("connect", () => clearTimeout(connectTimer));
+    });
+    outgoing.once("error", (error: NodeJS.ErrnoException) => {
+      clearTimeout(connectTimer);
+      reject(
+        error.syscall === "connect"
+          ? new HttpUnreachableError(error.message, { cause: error })
+          : error,
+      );
+    });
     outgoing.end(pinned.body);
   });
 }

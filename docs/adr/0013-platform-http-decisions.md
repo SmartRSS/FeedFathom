@@ -103,6 +103,12 @@ A background fetch defers when its host is busy, but only before its first reque
 
 The WebSub hub POST reserves the host's interval, honours its block and records a Retry-After it sends back, because a handful of shared hubs carry a large share of all feeds and an import would otherwise fire them back to back. A POST body is not cacheable, and a 3xx target is fully hub-controlled, so a redirecting hub is reported to the caller as its status. The hub URL comes from the feed, so the POST is held to the same private-network guard as `get()`, whatever `requestHubSubscription` checks first. It runs at interactive priority although both callers are the worker, because a subscribe is a one-shot side effect with no retry queue behind it.
 
+### A hostname's next address is tried only when the last one never connected
+
+**Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`, `HttpUnreachableError`, `connectTimeoutMs`
+
+A host that publishes an unreachable IPv6 address, or one dead address among several, used to fail every poll although another address worked. The addresses are tried in resolver order. Only a failed or timed-out connect moves on, because then no byte of the request was sent, so the host still sees one request and a hub POST cannot run twice. An address gets five seconds to connect while others remain; the last one has the rest of the deadline. A reused socket is already connected and emits no `connect`, so the limit is set only on a socket that is still connecting. Every address of the answer is checked against the private-network guard before the first is dialled.
+
 ### Every request asks for a compressed body
 
 **Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`
