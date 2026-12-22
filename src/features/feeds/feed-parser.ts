@@ -87,6 +87,8 @@ type FetchedFeed = {
   redirectedPermanently: boolean;
 };
 
+class FeedGoneError extends Error {}
+
 const sha256Hex = (data: ArrayBuffer): string =>
   new Bun.CryptoHasher("sha256").update(data).digest("hex");
 
@@ -181,7 +183,11 @@ export class FeedParser {
       console.error(`parseSource failed for ${source.url}`, error_);
 
       const message = error_ instanceof Error ? error_.message : String(error_);
-      await this.sourcesDataService.failSource(source.id, message);
+      await this.sourcesDataService.failSource(
+        source.id,
+        message,
+        error_ instanceof FeedGoneError,
+      );
       if (source.trigger === "manual")
         this.articleEventPublisher?.publish(source.id, 0);
     }
@@ -289,8 +295,11 @@ export class FeedParser {
         skipCache,
         ...(subscribers === undefined ? {} : { subscribers }),
       });
-      if (response.status !== 200)
-        throw new Error(httpStatusFailure(fetchedUrl, response.status));
+      if (response.status !== 200) {
+        const gone = response.status === 410 && fetchedUrl === originalUrl;
+        const Failure = gone ? FeedGoneError : Error;
+        throw new Failure(httpStatusFailure(fetchedUrl, response.status));
+      }
       return {
         cached: response.cached,
         data: response.data,

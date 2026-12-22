@@ -1,6 +1,8 @@
 export const pollFloorMs = 5 * 60_000;
 
-export const failureBackoffMaxSteps = 15;
+export const failureBackoffMaxSteps = 17;
+
+export const goneRetryMs = 7 * 24 * 60 * 60_000;
 
 export const longestSilenceMs = 14 * 24 * 60 * 60_000;
 

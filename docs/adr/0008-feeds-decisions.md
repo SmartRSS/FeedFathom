@@ -159,6 +159,12 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
+### A failing feed backs off to a day, a gone one to a week
+
+**Where:** `src/features/feeds/source-data-service.ts`, `failSource()`, `updateSourceUrl()`; `src/features/feeds/source-schedule-policy.ts`, `failureBackoffMaxSteps`, `goneRetryMs`; `src/features/feeds/feed-parser.ts`, `FeedGoneError`
+
+The wait after a failure is five minutes times the square of the failures in a row, up to 17 of them, which is a day. The square keeps the first retries close. After a feed has been down for a day the next try is about eight hours away; doubling would make it most of another day. A feed that answers 410 says it will not come back, so it is asked weekly. The first 410 is retried after five minutes like any failure, which guards against a stray one and lets the reader mark the feed as failing, since that takes two failures in a row (ADR 0010). A 410 from a remembered temporary redirect is about the redirect's target, so it counts as an ordinary failure and the source's own URL is asked next. Changing a failing source's URL makes it due at once, or a corrected address would wait out the old one's backoff.
+
 ### No feed goes unasked for more than two weeks
 
 **Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/source-schedule-policy.ts`, `longestSilenceMs`
