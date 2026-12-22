@@ -62,7 +62,24 @@ test("a batch of sources is one job, and the worker queues each with the refresh
   await jobs.refresh([]);
 
   expect(sent).toEqual(["REFRESH_SOURCES"]);
-  expect(enqueued).toEqual([[{ id: 3 }], [{ id: 5 }], [{ id: 8 }]]);
+  expect(enqueued).toEqual([
+    [{ id: 3 }, "manual", undefined],
+    [{ id: 5 }, "manual", undefined],
+    [{ id: 8 }, "manual", undefined],
+  ]);
+});
+
+test("a new subscription's fetch may use a fresh cached copy", async () => {
+  const enqueued: Enqueued[] = [];
+  const { jobs, sent } = jobsFor({
+    sourceEnqueuer: recordingEnqueuer(enqueued),
+  });
+
+  await jobs.fetchSubscribed([3]);
+  await jobs.fetchSubscribed([]);
+
+  expect(sent).toEqual(["REFRESH_SOURCES"]);
+  expect(enqueued).toEqual([[{ id: 3 }, "manual", false]]);
 });
 
 test("WebSub discovery is queued by the worker", async () => {

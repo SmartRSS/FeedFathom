@@ -225,7 +225,7 @@ async function postSubscribeHandler(
       async () => {
         if (isEmail) return;
         if (snapshot === null) {
-          await sourceJobs.refresh([sourceId]);
+          await sourceJobs.fetchSubscribed([sourceId]);
           return;
         }
         const imported = await feedRequests
@@ -235,7 +235,7 @@ async function postSubscribeHandler(
               `Stored preview import failed for source ${sourceId}; queueing a fetch:`,
               error,
             );
-            await sourceJobs.refresh([sourceId]);
+            await sourceJobs.fetchSubscribed([sourceId]);
             return undefined;
           });
         if (imported && "invalid" in imported)

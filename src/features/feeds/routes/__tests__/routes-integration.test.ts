@@ -144,7 +144,7 @@ test("a subscription the server cannot fill queues one parse and one WebSub disc
     // eslint-disable-next-line no-await-in-loop -- Each source has its own job.
     expect(await queuedParse(sourceUrl)).toEqual({
       id: idOf(sourceUrl),
-      skipCache: true,
+      skipCache: false,
       trigger: "manual",
     });
   }
