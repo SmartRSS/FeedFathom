@@ -194,10 +194,7 @@ test.each([200, 304])(
     const responses = [
       nativeResponse("feed", { headers: { etag: '"v1"' } }),
       nativeResponse(status === 200 ? "feed" : "", {
-        headers: {
-          "cache-control": "max-age=3600",
-          "set-cookie": "__cf_bm=1",
-        },
+        headers: { "cache-control": "no-store, max-age=3600" },
         status,
       }),
     ];

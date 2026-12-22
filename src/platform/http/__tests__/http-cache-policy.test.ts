@@ -6,7 +6,7 @@ import {
   deltaSeconds,
   expiresAt,
   refresh,
-  sharedCacheAllowed,
+  storageAllowed,
 } from "../http-cache-policy.ts";
 
 const second = 1_000;
@@ -36,14 +36,14 @@ test.each<[Record<string, string>, boolean]>([
   [{}, true],
   [{ "cache-control": "max-age=60" }, true],
   [{ "cache-control": "no-store" }, false],
-  [{ "cache-control": "max-age=60, private" }, false],
+  [{ "cache-control": "max-age=60, private" }, true],
   [{ vary: "*" }, false],
   [{ vary: " * " }, false],
   [{ vary: "accept-encoding" }, true],
-  [{ "set-cookie": "sid=1" }, false],
+  [{ "set-cookie": "sid=1" }, true],
   [{ "cache-control": "No-Store" }, false],
-])("sharedCacheAllowed(%p) is %p", (entries, expected) => {
-  expect(sharedCacheAllowed(headers(entries))).toBe(expected);
+])("storageAllowed(%p) is %p", (entries, expected) => {
+  expect(storageAllowed(headers(entries))).toBe(expected);
 });
 
 test.each<[string, Record<string, string>, number]>([
@@ -153,6 +153,14 @@ describe("cacheable", () => {
     expect(entry !== undefined).toBe(stored);
   });
 
+  test("stores a response that sets a cookie, without the cookie", () => {
+    const fields = headers({ etag: '"v1"', "set-cookie": "sid=1" });
+    const entry = cacheable(nativeResponse({ headers: fields }), body, url);
+
+    expect(entry?.headers).toEqual([["etag", '"v1"']]);
+    expect(fields.get("set-cookie")).toBe("sid=1");
+  });
+
   test.each([304, 404, 503])("never stores a %d", (status) => {
     const entry = cacheable(
       nativeResponse({
@@ -215,6 +223,11 @@ describe("refresh", () => {
   test("overwrites stored headers the 304 restates", () => {
     const next = refresh(stored, headers({ etag: '"v2"' }));
     expect(new Headers(next.headers).get("etag")).toBe('"v2"');
+  });
+
+  test("drops a cookie the 304 sets", () => {
+    const next = refresh(stored, headers({ "set-cookie": "sid=1" }));
+    expect(new Headers(next.headers).has("set-cookie")).toBe(false);
   });
 
   test("keeps an Age the 304 did restate", () => {

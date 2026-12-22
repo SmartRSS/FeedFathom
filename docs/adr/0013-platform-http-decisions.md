@@ -111,11 +111,11 @@ Every caller reads only a 200. A stored 304 has no body to serve and would be re
 
 A 502 or a 403 says nothing about the stored feed, so its validators stay and the next poll is still conditional. Only a 200 that may not be stored, a 404 and a 410 delete the entry.
 
-### Per-requester responses never enter the shared cache
+### A private or cookie-setting response is stored, without the cookie
 
-**Where:** `src/platform/http/http-cache-policy.ts`, `sharedCacheAllowed()`
+**Where:** `src/platform/http/http-cache-policy.ts`, `storageAllowed()`, `cacheable()`, `refresh()`
 
-The cache is shared by every user of the instance. A response carrying `no-store`, `private`, `Vary: *` or a `Set-Cookie` belongs to one requester, and replaying it to another user would leak data, so it is never stored.
+Only `no-store` and `Vary: *` keep a response out of the cache. RFC 9111 bars a shared cache from storing `private` because it could hand one requester's data to another, but every request here is anonymous: it carries no cookie, no credentials and nothing about the user, so the origin has one requester, this instance. Feeds behind Cloudflare set a bot-management cookie on every response, and GitHub's say `private`; refusing both meant a full body on every poll of feeds that send an `ETag`. The cookie itself is dropped before the entry is written and is never sent back. If a request ever carries a user's credentials, it must bypass this cache.
 
 ### Freshness rules are conservative toward origins and intermediaries
 
@@ -127,7 +127,7 @@ A delta-seconds value counts only as a bare non-negative integer, optionally quo
 
 **Where:** `src/platform/http/http-client.ts`, `HttpResponse.freshUntil`
 
-`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with a cookie forbids the store, not the hour, so the poller still waits it out.
+`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with `no-store` forbids the copy, not the hour, so the poller still waits it out.
 
 ### A stale response with a validator is still cached, under its final URL
 

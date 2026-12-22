@@ -31,19 +31,14 @@ export function currentAge(headers: Headers, receivedAt: number): number {
   return Math.max(apparentAge, age * 1_000);
 }
 
-export function sharedCacheAllowed(headers: Headers): boolean {
+export function storageAllowed(headers: Headers): boolean {
   const directives = new Set(
     (headers.get("cache-control") ?? "")
       .toLowerCase()
       .split(",")
       .map((directive) => directive.trim().split("=", 1)[0]),
   );
-  return !(
-    directives.has("no-store") ||
-    directives.has("private") ||
-    headers.get("vary")?.trim() === "*" ||
-    headers.has("set-cookie")
-  );
+  return !(directives.has("no-store") || headers.get("vary")?.trim() === "*");
 }
 
 export function expiresAt(
@@ -88,7 +83,7 @@ export function cacheable(
   body: Buffer,
   requestedUrl: string,
 ): CachedResponse | undefined {
-  if (response.status !== 200 || !sharedCacheAllowed(response.headers))
+  if (response.status !== 200 || !storageAllowed(response.headers))
     return undefined;
   const receivedAt = Date.now();
   const expiry = expiresAt(response.headers, receivedAt);
@@ -96,10 +91,12 @@ export function cacheable(
     response.headers.has("etag") || response.headers.has("last-modified");
   if ((expiry === undefined || expiry <= receivedAt) && !hasValidator)
     return undefined;
+  const headers = new Headers(response.headers);
+  headers.delete("set-cookie");
   return {
     body,
     expiresAt: expiry ?? receivedAt,
-    headers: [...response.headers],
+    headers: [...headers],
     status: 200,
     url: response.url || requestedUrl,
   };
@@ -111,6 +108,7 @@ export function refresh(
 ): CachedResponse {
   const merged = new Headers(cached.headers);
   for (const [name, value] of headers) merged.set(name, value);
+  merged.delete("set-cookie");
   if (!headers.has("age")) merged.delete("age");
   if (!headers.has("date")) merged.set("date", new Date().toUTCString());
   return {

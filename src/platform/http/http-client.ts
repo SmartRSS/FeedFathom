@@ -3,7 +3,7 @@ import {
   type CachedResponse,
   expiresAt,
   refresh,
-  sharedCacheAllowed,
+  storageAllowed,
 } from "#platform/http/http-cache-policy.ts";
 import {
   HttpDeadlineError,
@@ -220,7 +220,7 @@ export class HttpClient {
       response.destroy();
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
-      if (sharedCacheAllowed(refreshedHeaders))
+      if (storageAllowed(refreshedHeaders))
         await this.cacheStore.saveCached(url, refreshed, deadline);
       else await this.cacheStore.delete(url, deadline);
       const result = this.fromCached(refreshed);
