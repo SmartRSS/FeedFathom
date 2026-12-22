@@ -28,6 +28,15 @@ const feed = {
   url: "https://example.com/feed.xml",
 };
 
+const rssBody = (body: string) =>
+  parseXmlFeed(`<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+    <channel><title>Feed</title><item><title>Post</title>${body}</item></channel></rss>`)
+    .items[0];
+const atomBody = (body: string) =>
+  parseXmlFeed(
+    `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Post</title>${body}</entry></feed>`,
+  ).items[0];
+
 describe("external feed parser projection", () => {
   test("rejects declared entities before the XML parser can expand them", () => {
     expect(() =>
@@ -41,14 +50,6 @@ describe("external feed parser projection", () => {
       "<p>Use <code>&lt;template&gt;</code> &amp; <code>&amp;lt;</code></p>";
     const cdata = `<![CDATA[${sample}]]>`;
     const escaped = Bun.escapeHTML(sample);
-    const rssBody = (body: string) =>
-      parseXmlFeed(`<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
-        <channel><title>Feed</title><item><title>Post</title>${body}</item></channel></rss>`)
-        .items[0];
-    const atomBody = (body: string) =>
-      parseXmlFeed(
-        `<feed xmlns="http://www.w3.org/2005/Atom"><entry><title>Post</title>${body}</entry></feed>`,
-      ).items[0];
 
     for (const body of [cdata, escaped]) {
       expect(
