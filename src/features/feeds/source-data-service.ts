@@ -377,6 +377,13 @@ export class SourcesDataService {
       .where(eq(sources.id, sourceId));
   }
 
+  public async postponeSource(sourceId: number, until: number) {
+    await this.drizzleConnection
+      .update(sources)
+      .set({ notBefore: new Date(until) })
+      .where(eq(sources.id, sourceId));
+  }
+
   public async failSource(sourceId: number, reason = "", gone = false) {
     const failures = sql`LEAST(${sources.recentFailures} + 1, ${failureBackoffMaxSteps})`;
     const backoffMs = sql`${pollFloorMs} * ${failures} * ${failures}`;

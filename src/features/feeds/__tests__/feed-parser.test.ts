@@ -226,6 +226,7 @@ test.each<[string, number, Record<string, string>, boolean]>([
 );
 
 test("a refusal with Retry-After: 0 still waits out the poll floor", async () => {
+  const postponed: [number, number][] = [];
   const parser = new FeedParser(
     strictFake<ArticleImporter>({}),
     new HttpClient(createFakeHttpRedis(), {
@@ -237,7 +238,11 @@ test("a refusal with Retry-After: 0 still waits out the poll floor", async () =>
         url,
       }),
     }),
-    strictFake<SourcesDataService>({}),
+    strictFake<SourcesDataService>({
+      postponeSource: async (id, until) => {
+        postponed.push([id, until]);
+      },
+    }),
     strictFake<WebSubSubscriber>({ wants: () => false }),
     sameUrl,
   );
@@ -249,4 +254,36 @@ test("a refusal with Retry-After: 0 still waits out the poll floor", async () =>
 
   if (!(error instanceof HttpDeferredError)) throw error;
   expect(error.retryAt).toBeGreaterThanOrEqual(before + 5 * 60_000);
+  expect(postponed).toEqual([[1, error.retryAt]]);
+});
+
+test("a failed write is recorded by its cause, not by the query it carried", async () => {
+  const reasons: string[] = [];
+  using _ = spyOn(console, "error").mockImplementation(() => {});
+  const parser = new FeedParser(
+    strictFake<ArticleImporter>({
+      recordFetch: async () => {
+        throw new DrizzleQueryError(
+          "insert into articles",
+          ["x".repeat(1_000_000)],
+          new Error("deadlock detected"),
+        );
+      },
+    }),
+    servingFeed(rss),
+    strictFake<SourcesDataService>({
+      failSource: async (_id, reason) => {
+        reasons.push(reason ?? "");
+      },
+    }),
+    strictFake<WebSubSubscriber>({ wants: () => false }),
+    strictFake<RedirectMap>({
+      resolveUrl: async (url) => url,
+      setRedirect: async () => {},
+    }),
+  );
+
+  await parser.parseSource({ id: 1, url: oldUrl });
+
+  expect(reasons).toEqual(["deadlock detected"]);
 });

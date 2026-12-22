@@ -185,6 +185,18 @@ The hints are read from the first 16 KiB of the text, before the first item, on 
 
 The wait after a failure is five minutes times the square of the failures in a row, up to 17 of them, which is a day. The square keeps the first retries close. After a feed has been down for a day the next try is about eight hours away; doubling would make it most of another day. A feed that answers 410 says it will not come back, so it is asked weekly. The first 410 is retried after five minutes like any failure, which guards against a stray one and lets the reader mark the feed as failing, since that takes two failures in a row (ADR 0010). A 410 from a remembered temporary redirect is about the redirect's target, so it counts as an ordinary failure and the source's own URL is asked next. Changing a failing source's URL makes it due at once, or a corrected address would wait out the old one's backoff.
 
+### A deferred feed is not due until its retry time
+
+**Where:** `src/features/feeds/source-data-service.ts`, `postponeSource()`; `src/features/feeds/feed-parser.ts`, `FeedParser.parseSource()`
+
+A gather takes the 500 sources attempted longest ago, and a deferral is not an attempt. Feeds waiting on blocked or busy hosts therefore stayed at the front of every gather, and 500 of them would have kept every other feed from being queued. A deferral now moves `not_before` to its retry time, so the feed leaves the gather until then. Its delayed job is what runs it; if that job is lost, the next gather after that time queues it again.
+
+### A failure reason is the root cause's message
+
+**Where:** `src/features/feeds/source-data-service.ts`, `failureReason()`
+
+Drizzle's error message contains the query and every parameter, so a failed article write used to store whole article bodies as the source's failure reason. The driver's error at the end of the `cause` chain says what went wrong. The text is not shortened, because the status `classifyFetchFailure` looks for comes after the URL (ADR 0016).
+
 ### No feed goes unasked for more than two weeks
 
 **Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/source-schedule-policy.ts`, `longestSilenceMs`
@@ -201,7 +213,7 @@ A never-fetched source is due because `not_before` defaults to the Unix epoch. `
 
 **Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/websub-state-service.ts`, `markWebSubVerified()`, `markWebSubFailed()`; `src/features/feeds/source-schedule-policy.ts`, `webSubFallbackPollMs`
 
-A `feed` source is gated only by `notBefore`, which `successSource` and `failSource` write, so nothing is computed at read time. A verified subscription sets kind `websub`, polled once a day by `lastAttempt` as a safety net for dropped pushes; it ignores `notBefore`, which a `Cache-Control` value would otherwise pull inside a day. A failed subscription returns to kind `feed`, because a dead one marked `websub` would be checked only daily with no push to make up for it.
+A `feed` source is gated only by `notBefore`, which `successSource`, `failSource` and `postponeSource` write, so nothing is computed at read time. A verified subscription sets kind `websub`, polled once a day by `lastAttempt` as a safety net for dropped pushes; it ignores `notBefore`, which a `Cache-Control` value would otherwise pull inside a day. A failed subscription returns to kind `feed`, because a dead one marked `websub` would be checked only daily with no push to make up for it.
 
 ### One ParseSource job per source, and a refresh that cannot merge waits on a marker the next run takes
 

@@ -102,7 +102,7 @@ export class FeedParser {
     private readonly httpClient: HttpClient,
     private readonly sourcesDataService: Pick<
       SourcesDataService,
-      "failSource" | "updateSourceUrl"
+      "failSource" | "postponeSource" | "updateSourceUrl"
     > &
       Partial<
         Pick<SourcesDataService, "canSkipUnchangedBody" | "successSource">
@@ -179,10 +179,16 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpPacedError) throw error_;
-      if (error_ instanceof HttpDeferredError)
-        throw new HttpDeferredError(
-          Math.max(error_.retryAt, Date.now() + pollFloorMs),
+      if (error_ instanceof HttpDeferredError) {
+        const deferral =
+          error_ instanceof HttpPacedError
+            ? error_
+            : new HttpDeferredError(
+                Math.max(error_.retryAt, Date.now() + pollFloorMs),
+              );
+        await this.sourcesDataService.postponeSource(
+          source.id,
+          deferral.retryAt,
         );
       console.error(`parseSource failed for ${source.url}`, error_);
 
