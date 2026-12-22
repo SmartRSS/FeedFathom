@@ -177,12 +177,29 @@ test("a second parse of an unchanged feed writes no article row and skips the re
   expect(await unreadCount(userId)).toBe(3);
   const before = await rowVersions();
 
-  await parse(rss(items));
+  await parse(rss(items), await storedSource(), {
+    headers: { link: '<https://hub.example/>; rel="hub"' },
+    wants: () => true,
+  });
 
   expect(await rowVersions()).toEqual(before);
   expect(recounts).toBe(1);
   expect(await unreadCount(userId)).toBe(3);
   expect(published).toEqual([[sourceId, 3]]);
+});
+
+test("a poll that repeats an import cut off before its recount fixes the badge", async () => {
+  const userId = await subscribe(
+    "reader@example.test",
+    client`NOW() - INTERVAL '60 days'`,
+  );
+  await parse(rss(items));
+  await client`UPDATE user_sources SET unread_count = 0`;
+  await client`UPDATE sources SET last_body_hash = NULL`;
+
+  await parse(rss(items), await storedSource());
+
+  expect(await unreadCount(userId)).toBe(3);
 });
 
 test("an edited article is still rewritten and the badge recounted", async () => {

@@ -89,11 +89,11 @@ An unchanged row is written only once its `last_seen_in_feed_at` is an hour old 
 
 A subscription sees an article when `last_seen_in_feed_at` reaches its `created_at`, so both come from `NOW()` and never from a process clock. Mixed clocks fail in two ways. A JS `Date` drops microseconds, so a fetch in the same millisecond as a subscription created with `NOW()` sorts before it and hides every article until the next re-stamp (#1200). The API server and the worker each read their own clock, so a lagging worker hides a new subscriber's articles for the length of the lag. `last_success` takes `NOW()` too, because retention reads an article stamped before `last_success` less the gone-from-feed buffer as dropped. The batches commit before `successSource` runs, so one fetch's articles precede its `last_success` by the import's duration, far inside the buffer's 24-hour floor. An email subscription backdated to its source's `created_at` keeps that stamp. A CAP alert already expired at import time is left out, which matters when the fetch is replayed from a stored preview.
 
-### Unread badges are recounted only when a row changed, an upsert failed, or the import is one-off
+### Unread badges are recounted only when a row changed, an upsert failed, the body is new, or the import is one-off
 
 **Where:** `src/features/feeds/article-import.ts`, `ArticleImporter.recordFetch()`
 
-Most polls change nothing and the recount aggregates every retained article against every subscriber (#897), so it runs only when a row changed. `batchUpsertArticles` commits batch by batch, so after a failure the badges are recounted anyway and the upsert error re-raised, with a recount error only logged. `alwaysRecount` serves one-off imports (subscribe, mail), where a retry after a crash between upsert and recount changes no row but still has a badge to fix.
+Most polls change nothing and the recount aggregates every retained article against every subscriber (#897), so it runs only when a row changed. `batchUpsertArticles` commits batch by batch, so after a failure the badges are recounted anyway and the upsert error re-raised, with a recount error only logged. `alwaysRecount` serves one-off imports (subscribe, mail), where a retry after a crash between upsert and recount changes no row but still has a badge to fix. A poll has the same gap when its worker dies or its recount fails: the articles are stored, and the retry finds nothing to change. `last_body_hash` is written after the recount, so `parseSource` also recounts whenever the body's hash is not the stored one. A feed whose body differs on every poll pays one recount per poll for this.
 
 ### Unread counts are recomputed with one correlated count per subscription
 

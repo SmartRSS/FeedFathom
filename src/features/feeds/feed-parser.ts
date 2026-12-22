@@ -169,6 +169,7 @@ export class FeedParser {
         source.id,
         mapFeedToArticles(feed, source.url, { baseUrl: finalUrl }),
         {
+          alwaysRecount: source.lastBodyHash !== bodyHash,
           bodyHash,
           cached,
           freshUntil,
