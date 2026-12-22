@@ -7,6 +7,10 @@ import {
   type NativeHttpResponse,
   type NativeHttpTransport,
 } from "#platform/http/http-native-transport.ts";
+import {
+  HttpDeferredError,
+  HttpPacedError,
+} from "#platform/http/http-deferred-error.ts";
 import type { RequestDeadline } from "#platform/http/request-deadline.ts";
 
 const redirectStatuses: ReadonlySet<number> = new Set([
@@ -39,13 +43,19 @@ export class RedirectPolicy {
   ): Promise<FetchResult> {
     let next = url;
     let permanent = true;
+    const visited = new Set<string>();
     /* eslint-disable no-await-in-loop -- Each redirect target comes from the previous response, and each is reserved on its own. */
     for (let redirects = 0; redirects <= maximumRedirects; redirects++) {
-      await this.rateLimiter.reserve(
-        new URL(next).hostname,
-        priority,
-        deadline,
-      );
+      const target = new URL(next);
+      if (visited.has(target.href)) {
+        throw new HttpPolicyError("Redirect loops back to an earlier URL");
+      }
+      visited.add(target.href);
+      if (redirects === 0) {
+        await this.rateLimiter.reserve(target.hostname, priority, deadline);
+      } else {
+        await this.reserveHop(target.hostname, deadline);
+      }
       const sent = new Headers(headers);
       if (validators && sameUrl(next, validators.url)) {
         for (const [name, value] of validators.headers) sent.set(name, value);
@@ -73,5 +83,18 @@ export class RedirectPolicy {
     }
     /* eslint-enable no-await-in-loop */
     throw new HttpPolicyError("Too many redirects");
+  }
+
+  private async reserveHop(
+    hostname: string,
+    deadline: RequestDeadline,
+  ): Promise<void> {
+    try {
+      await this.rateLimiter.reserve(hostname, "interactive", deadline);
+    } catch (error) {
+      if (error instanceof HttpPacedError)
+        throw new HttpDeferredError(error.retryAt);
+      throw error;
+    }
   }
 }

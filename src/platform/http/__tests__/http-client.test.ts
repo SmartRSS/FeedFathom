@@ -741,6 +741,30 @@ test("reserves the redirect target's slot, not just the original host's", async 
   }
 });
 
+test("a background fetch follows a redirect within one host", async () => {
+  const sent: string[] = [];
+  const client = new HttpClient(redis(), {
+    intervalMs: { background: 10_000, interactive: 20 },
+    transport: async (url) => {
+      sent.push(url);
+      return url === "https://1.1.1.1/rss.xml"
+        ? nativeResponse("redirect", {
+            headers: { location: "/rss" },
+            status: 302,
+            url,
+          })
+        : nativeResponse("feed", { url });
+    },
+  });
+
+  const response = await client.get("https://1.1.1.1/rss.xml", {
+    priority: "background",
+  });
+
+  expect(text(response)).toBe("feed");
+  expect(sent).toEqual(["https://1.1.1.1/rss.xml", "https://1.1.1.1/rss"]);
+});
+
 test("checks the redirect target against its own block", async () => {
   const store = redis();
   const deadline = new RequestDeadline(1_000);
