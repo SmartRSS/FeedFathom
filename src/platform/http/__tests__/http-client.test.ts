@@ -187,6 +187,33 @@ test("skipCache sends validators and a 304 prevents another request while fresh"
   expect(sentHeaders).toHaveLength(1);
 });
 
+test("an entry stored as fresh for longer than a week is revalidated", async () => {
+  const store = redis();
+  const url = "https://1.1.1.1/feed";
+  let requests = 0;
+  const client = new HttpClient(store, {
+    intervalMs: { background: 0, interactive: 0 },
+    transport: queuedTransport(
+      [
+        nativeResponse("feed", { headers: { etag: '"v1"' } }),
+        nativeResponse("", { status: 304 }),
+      ],
+      () => requests++,
+    ),
+  });
+  await client.get(url);
+  for (const [key, value] of store.values) {
+    if (!key.startsWith("http-cache-meta:")) continue;
+    const meta: object = JSON.parse(value);
+    const expiresAt = Date.now() + 365 * 86_400_000;
+    store.values.set(key, JSON.stringify({ ...meta, expiresAt }));
+  }
+
+  expect(await text(await client.get(url))).toBe("feed");
+
+  expect(requests).toBe(2);
+});
+
 test.each([200, 304])(
   "a %d that may not be stored still says how long it stays fresh",
   async (status) => {

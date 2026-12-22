@@ -16,6 +16,14 @@ export type CachedResponse = typeof cachedMeta.infer & {
 
 const maximumDeltaSeconds = 2 ** 31;
 
+const maximumFreshnessMs = 7 * 24 * 60 * 60_000;
+
+const freshFor = (receivedAt: number, ms: number) =>
+  receivedAt + Math.min(maximumFreshnessMs, Math.max(0, ms));
+
+export const isFresh = ({ expiresAt: expiry }: { expiresAt: number }) =>
+  expiry > Date.now() && expiry <= Date.now() + maximumFreshnessMs;
+
 export function deltaSeconds(value: string): number | undefined {
   const match = /^(?:"(\d+)"|(\d+))$/.exec(value.trim());
   if (!match) return undefined;
@@ -65,7 +73,7 @@ export function expiresAt(
   if (maxAgeValue !== undefined) {
     const maxAge = deltaSeconds(maxAgeValue);
     if (maxAge === undefined) return receivedAt;
-    return receivedAt + Math.max(0, maxAge * 1_000 - age);
+    return freshFor(receivedAt, maxAge * 1_000 - age);
   }
 
   const expires = Date.parse(headers.get("expires") ?? "");
@@ -75,7 +83,7 @@ export function expiresAt(
     0,
     expires - (Number.isFinite(responseDate) ? responseDate : receivedAt),
   );
-  return receivedAt + Math.max(0, freshnessLifetime - age);
+  return freshFor(receivedAt, freshnessLifetime - age);
 }
 
 export function cacheable(

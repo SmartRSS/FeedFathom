@@ -30,6 +30,7 @@ import {
 import {
   clampToPollFloor,
   failureBackoffMaxSteps,
+  longestSilenceMs,
   pollFloorMs,
   webSubFallbackPollMs,
 } from "#features/feeds/source-schedule-policy.ts";
@@ -218,7 +219,16 @@ export class SourcesDataService {
       .from(sources)
       .where(
         or(
-          and(eq(sources.kind, "feed"), lte(sources.notBefore, sql`NOW()`)),
+          and(
+            eq(sources.kind, "feed"),
+            or(
+              lte(sources.notBefore, sql`NOW()`),
+              lt(
+                sources.lastAttempt,
+                sql`NOW() - ${longestSilenceMs} * INTERVAL '1 millisecond'`,
+              ),
+            ),
+          ),
           and(
             eq(sources.kind, "websub"),
             or(

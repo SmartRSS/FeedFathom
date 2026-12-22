@@ -159,6 +159,12 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
+### No feed goes unasked for more than two weeks
+
+**Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/source-schedule-policy.ts`, `longestSilenceMs`
+
+Every wait written to `not_before` is at most a week, plus up to six days a feed's `skipDays` can add. A later `not_before` was written before that cap, and the source is due anyway.
+
 ### A new source is due at once through not_before's default
 
 **Where:** `src/platform/db/schemas/sources.ts`, `not_before`; `src/features/feeds/source-data-service.ts`, `SourcesDataService.getSourcesToProcess()`

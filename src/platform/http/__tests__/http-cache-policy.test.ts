@@ -93,6 +93,16 @@ test.each<[string, Record<string, string>, number | undefined]>([
   ],
   ["an unparseable Expires", { expires: "soon" }, undefined],
   [
+    "a year of max-age",
+    { "cache-control": "max-age=31536000" },
+    at + 7 * 86_400 * second,
+  ],
+  [
+    "an Expires a year off",
+    { date: httpDate(at), expires: httpDate(at + 365 * 86_400 * second) },
+    at + 7 * 86_400 * second,
+  ],
+  [
     "max-age over Expires",
     {
       "cache-control": "max-age=60",

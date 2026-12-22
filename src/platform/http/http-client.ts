@@ -2,6 +2,7 @@ import {
   cacheable,
   type CachedResponse,
   expiresAt,
+  isFresh,
   refresh,
   storageAllowed,
 } from "#platform/http/http-cache-policy.ts";
@@ -187,7 +188,7 @@ export class HttpClient {
   ): Promise<HttpResponse> {
     const parsedUrl = parseHttpUrl(url);
     const cached = await this.cacheStore.getCached(url, deadline);
-    if (cached && cached.expiresAt > Date.now() && !options.skipCache) {
+    if (cached && isFresh(cached) && !options.skipCache) {
       const response = this.fromCached(cached);
       deadline.assertActive();
       return response;

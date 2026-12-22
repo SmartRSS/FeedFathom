@@ -94,6 +94,24 @@ test("getSourcesToProcess only returns feed sources whose notBefore has passed",
   expect(ids).not.toContain(notYetDue.id);
 });
 
+test("a source scheduled a year away is due once two weeks have passed", async () => {
+  const source = await addFeedSource("https://source-scheduling.test/frozen");
+  const attemptedDaysAgo = async (days: number) => {
+    await drizzleConnection
+      .update(sources)
+      .set({
+        lastAttempt: new Date(Date.now() - days * 86_400_000),
+        notBefore: new Date(Date.now() + 300 * 86_400_000),
+      })
+      .where(eq(sources.id, source.id));
+    const due = await sourcesDataService.getSourcesToProcess();
+    return due.some(({ id }) => id === source.id);
+  };
+
+  expect(await attemptedDaysAgo(13)).toBe(false);
+  expect(await attemptedDaysAgo(15)).toBe(true);
+});
+
 test("findSourceById and listAllSources count a source's subscribers", async () => {
   const source = await addFeedSource(
     `https://source-scheduling.test/${Bun.randomUUIDv7()}`,

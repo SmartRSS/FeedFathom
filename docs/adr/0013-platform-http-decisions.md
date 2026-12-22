@@ -123,6 +123,12 @@ Only `no-store` and `Vary: *` keep a response out of the cache. RFC 9111 bars a 
 
 A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age, and is capped at 2^31 as RFC 9111 1.2.2 asks; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
 
+### Nothing counts as fresh for more than a week
+
+**Where:** `src/platform/http/http-cache-policy.ts`, `maximumFreshnessMs`, `isFresh()`
+
+A year of `max-age` is meant for a file whose URL changes with its content. On a feed it is a mistake, and followed to the letter it froze one source in production from September 2026 to September 2027. A cache may always revalidate early (RFC 9111 4.2), and once a week that costs one conditional request. An entry stored before the cap can still claim more than a week, so `isFresh` does not believe it.
+
 ### Freshness is reported even when the response is not stored
 
 **Where:** `src/platform/http/http-client.ts`, `HttpResponse.freshUntil`

@@ -2,6 +2,8 @@ export const pollFloorMs = 5 * 60_000;
 
 export const failureBackoffMaxSteps = 15;
 
+export const longestSilenceMs = 14 * 24 * 60 * 60_000;
+
 export const webSubFallbackPollMs = 24 * 60 * 60_000;
 
 export function clampToPollFloor(
