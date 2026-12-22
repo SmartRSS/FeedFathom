@@ -197,9 +197,9 @@ The returned stop function sends the rows that had finished dwelling, because a 
 
 ### Deleting articles is optimistic and rolls back only into the list it left
 
-**Where:** `src/spa/dashboard.tsx`, `removeSelected()`, `removeNode()`
+**Where:** `src/spa/dashboard.tsx`, `removeSelected()`, `removeNode()`; `src/spa/article-list.ts`, `withRowsReturned()`
 
-The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. The tree reload undoes the optimistic counts either way.
+The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, to their old places: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
 
 ### Opening the original does not mark the article read
 
@@ -219,7 +219,7 @@ A check-circle means read and a dot-circle means unread; the glyph shows the sta
 
 **Where:** `src/spa/article-list.ts`, `Cursor`, `ArticleList`
 
-The paging cursor is the last row of the last page received, not the last row still on screen: deleting the whole page would otherwise leave no row to take a cursor from, which is exactly when the next page is wanted. Its `publishedAt` places it in the offline list once it has left the kept rows (#992). Starting a new list abandons whatever the old one has in flight, and `#loadingMore` is the list's own `AbortController` rather than a flag, so a page abandoned by a feed, filter or search change neither blocks the new list's next page nor clears its loading state when it settles late.
+The paging cursor is the last row of the last page received, not the last row still on screen: deleting the whole page would otherwise leave no row to take a cursor from, which is exactly when the next page is wanted. Its `publishedAt` places it in the offline list once it has left the kept rows (#992), and on the server once retention has deleted it (ADR 0008). Starting a new list abandons whatever the old one has in flight, and `#loadingMore` is the list's own `AbortController` rather than a flag, so a page abandoned by a feed, filter or search change neither blocks the new list's next page nor clears its loading state when it settles late.
 
 ### Paging is driven by scroll position, and short lists top themselves up
 

@@ -14,14 +14,16 @@ const supportedSignatureAlgorithms = new Set([
 
 export type WebSubDiscovery = { hubUrl: string; topicUrl: string };
 
+const linkValue = /<([^<>]+)>([^<]*)/g;
+const relParameter = /(?:^|[;\s])rel\s*=\s*(?:["']([^"']*)["']|([^\s"',;]+))/i;
+
 function parseLinkHeaderRels(value: string): Map<string, string> {
   const rels = new Map<string, string>();
-  for (const part of value.split(",")) {
-    const urlMatch = /<([^>]+)>/.exec(part);
-    const relMatch = /rel=["']?([^"';]+)["']?/i.exec(part);
-    if (!urlMatch || !relMatch) continue;
-    const rel = relMatch[1]!.toLowerCase();
-    if (!rels.has(rel)) rels.set(rel, urlMatch[1]!);
+  for (const [, url = "", parameters = ""] of value.matchAll(linkValue)) {
+    const [, quoted, token] = relParameter.exec(parameters) ?? [];
+    for (const rel of (quoted ?? token ?? "").toLowerCase().split(/\s+/)) {
+      if (rel && !rels.has(rel)) rels.set(rel, url);
+    }
   }
   return rels;
 }
@@ -181,10 +183,13 @@ export function verifyHubSignature(
 }
 
 const defaultLeaseSeconds = 24 * 60 * 60;
+const maximumLeaseSeconds = 365 * 24 * 60 * 60;
 
 export function resolveLeaseSeconds(requested: string | undefined): number {
   const parsed = Number(requested);
-  return Number.isFinite(parsed) && parsed > 0 ? parsed : defaultLeaseSeconds;
+  return Number.isFinite(parsed) && parsed > 0
+    ? Math.min(parsed, maximumLeaseSeconds)
+    : defaultLeaseSeconds;
 }
 
 export function shouldAttemptWebSubSubscribe(

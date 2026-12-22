@@ -203,3 +203,43 @@ test("importing a different tree merges same-named folders and leaves existing s
     await client.close();
   }
 });
+
+test("overlapping imports by different users do not deadlock", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const connection = createDrizzleConnection(databaseUrl);
+  const importer = new OpmlImportService(
+    connection,
+    { async fetchSubscribed() {} },
+    new SourcesDataService(connection),
+  );
+  try {
+    await resetDisposableDatabase();
+    const users = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      SELECT 'import' || n || '@example.test', 'import', 'x'
+      FROM generate_series(1, 4) n
+      RETURNING id`;
+    for (let round = 0; round < 3; round++) {
+      const tree = Array.from({ length: 40 }, (_, index) =>
+        feed(`round${round}-${index}`),
+      );
+      // eslint-disable-next-line no-await-in-loop -- Each round needs feeds nobody has stored yet.
+      await Promise.all(
+        users.map(({ id }, index) =>
+          importer.insertTree(
+            id,
+            index % 2 === 0 ? tree : tree.toReversed(),
+            String(round).repeat(64),
+          ),
+        ),
+      );
+    }
+    const [subscriptions] = await client<{ total: number }[]>`
+      SELECT COUNT(*)::int AS total FROM user_sources`;
+    expect(subscriptions!.total).toBe(4 * 3 * 40);
+  } finally {
+    await connection.$client.close();
+    await client.close();
+  }
+});

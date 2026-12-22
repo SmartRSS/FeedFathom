@@ -26,7 +26,8 @@ const articleWrites: string[] = [];
 const drizzleConnection = drizzle(new SQL(databaseUrl), {
   logger: {
     logQuery(query) {
-      if (/insert into "articles"/iu.test(query)) articleWrites.push(query);
+      if (/(?:insert into|update) "articles"/iu.test(query))
+        articleWrites.push(query);
     },
   },
   schema,
@@ -176,12 +177,29 @@ test("a second parse of an unchanged feed writes no article row and skips the re
   expect(await unreadCount(userId)).toBe(3);
   const before = await rowVersions();
 
-  await parse(rss(items));
+  await parse(rss(items), await storedSource(), {
+    headers: { link: '<https://hub.example/>; rel="hub"' },
+    wants: () => true,
+  });
 
   expect(await rowVersions()).toEqual(before);
   expect(recounts).toBe(1);
   expect(await unreadCount(userId)).toBe(3);
   expect(published).toEqual([[sourceId, 3]]);
+});
+
+test("a poll that repeats an import cut off before its recount fixes the badge", async () => {
+  const userId = await subscribe(
+    "reader@example.test",
+    client`NOW() - INTERVAL '60 days'`,
+  );
+  await parse(rss(items));
+  await client`UPDATE user_sources SET unread_count = 0`;
+  await client`UPDATE sources SET last_body_hash = NULL`;
+
+  await parse(rss(items), await storedSource());
+
+  expect(await unreadCount(userId)).toBe(3);
 });
 
 test("an edited article is still rewritten and the badge recounted", async () => {
@@ -397,4 +415,17 @@ test("enclosures are stored as a JSON array and read back as one", async () => {
       url: "https://1.1.1.1/episode.mp3",
     },
   ]);
+});
+
+test("a new article is stored without writing the unchanged ones", async () => {
+  await subscribe("reader@example.test", client`NOW() - INTERVAL '60 days'`);
+  await parse(rss(items));
+  const before = await rowVersions();
+
+  await parse(rss([{ content: "fourth body", guid: "four" }, ...items]));
+
+  const { four, ...others } = await rowVersions();
+  expect(four).toBeDefined();
+  expect(others).toEqual(before);
+  expect(published.at(-1)).toEqual([sourceId, 1]);
 });

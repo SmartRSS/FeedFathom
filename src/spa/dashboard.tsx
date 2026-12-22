@@ -38,7 +38,7 @@ import {
   snoozeSourceRequest,
   updateFolderRequest,
 } from "#shared/contracts/requests.ts";
-import { cachedTreeQuery, cursorPublishedAtHeader } from "./sw-protocol.ts";
+import { cachedTreeQuery } from "./sw-protocol.ts";
 import { SourceRefreshWaiter } from "./source-refresh-waiter.ts";
 import {
   articleScope,
@@ -85,6 +85,8 @@ import {
   isArticleFilter,
   type ArticleFilter,
   type EmptyListState,
+  indexesOf,
+  withRowsReturned,
 } from "./article-list.ts";
 import { readerHidden } from "./panes.ts";
 import { api, failureDetails, messageOf, requestSession } from "./api.ts";
@@ -95,6 +97,7 @@ import {
 } from "./failure-details.tsx";
 import { deleteTrace } from "./delete-trace.ts";
 import {
+  cursorPublishedAtHeader,
   deleteTraceHeader,
   unreadCountsHeader,
 } from "#shared/contracts/headers.ts";
@@ -106,7 +109,6 @@ import {
   backgroundPoll,
   feedFilterBox,
   markReadPolicy,
-  offlineUnread,
   rememberReadingPosition,
   resolvedTheme,
   todayView,
@@ -336,10 +338,7 @@ export function Dashboard() {
     createSignal<ArticleFilter>("unread");
   const list = new ArticleList((scope, cursor, signal) =>
     api("/articles", articlesResponse, {
-      headers:
-        cursor && offlineUnread.get()
-          ? { [cursorPublishedAtHeader]: cursor.publishedAt }
-          : {},
+      headers: cursor ? { [cursorPublishedAtHeader]: cursor.publishedAt } : {},
       json: {
         filter: articleFilter(),
         ...scope,
@@ -856,14 +855,7 @@ export function Dashboard() {
           affected.has(article.id) ? { ...article, read } : article,
         ),
       );
-    else
-      dropRows(
-        new Set(
-          rows.flatMap((article, index) =>
-            affected.has(article.id) ? [index] : [],
-          ),
-        ),
-      );
+    else dropRows(indexesOf(rows, affected));
     try {
       let unreadCounts: Map<string, number> | undefined;
       await api("/articles", removedArticlesResponse, {
@@ -920,10 +912,13 @@ export function Dashboard() {
       .catch((cause: unknown) => {
         reportError(cause, "Could not delete articles");
         if (!listSignal.aborted) {
-          list.setRows(rows);
-          selectRows(new Set(indexes), rows);
-          setFocusedIndex(Math.min(...indexes));
-          setSelectionAnchor(Math.min(...indexes));
+          const failed = new Set(ids);
+          const restored = withRowsReturned(list.rows(), rows, failed);
+          const returned = indexesOf(restored, failed);
+          list.setRows(restored);
+          selectRows(returned, restored);
+          setFocusedIndex(Math.min(...returned));
+          setSelectionAnchor(Math.min(...returned));
         }
         loadTree().catch((reloadCause: unknown) =>
           reportError(reloadCause, "Could not refresh your feeds"),

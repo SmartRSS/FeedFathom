@@ -5,22 +5,55 @@ export type XmlElement = Record<string, unknown>;
 export const isXmlElement = (value: unknown): value is XmlElement =>
   typeof value === "object" && value !== null && !Array.isArray(value);
 
-const internalSubset =
-  /^(?:\s|<\?(?:[^?]|\?(?!>))*\?>|<!--(?:[^-]|-(?!->))*-->)*<!DOCTYPE\b[^[>]*\[/i;
+const matchAt = (
+  pattern: RegExp,
+  text: string,
+  at: number,
+): RegExpExecArray | null => {
+  pattern.lastIndex = at;
+  return pattern.exec(text);
+};
+
+const afterMisc = (xml: string, from: number): number => {
+  let at = from;
+  for (;;) {
+    at += matchAt(/\s*/y, xml, at)?.[0].length ?? 0;
+    const close = xml.startsWith("<?", at)
+      ? "?>"
+      : xml.startsWith("<!--", at)
+        ? "-->"
+        : undefined;
+    if (close === undefined) return at;
+    const end = xml.indexOf(close, at + (close === "?>" ? 2 : 4));
+    if (end === -1) return at;
+    at = end + close.length;
+  }
+};
+
+const externalDoctype =
+  /<!DOCTYPE\b[^[>"']*(?:(?:"[^"]*"|'[^']*')[^[>"']*)*>/iy;
 
 export const rejectXmlEntityDeclarations = (xml: string): void => {
-  if (internalSubset.test(xml))
+  const at = afterMisc(xml, 0);
+  if (
+    /^<!DOCTYPE\b/i.test(xml.slice(at, at + 10)) &&
+    !matchAt(externalDoctype, xml, at)
+  )
     throw new Error("XML entity declarations are not allowed");
 };
 
-const rootNamePattern =
-  /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE\b[^[>]*>)*<([A-Za-z_][\w.:-]*)/;
+const rootName = (xml: string): string | undefined => {
+  let at = afterMisc(xml, 0);
+  const doctype = matchAt(externalDoctype, xml, at);
+  if (doctype) at = afterMisc(xml, at + doctype[0].length);
+  return matchAt(/<([A-Za-z_][\w.:-]*)/y, xml, at)?.[1];
+};
 const ampersandPattern =
-  /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|&(?!#(?:\d+|x[\da-fA-F]+);|(?:amp|lt|gt|quot|apos);)(?:([A-Za-z][A-Za-z\d]*);)?/g;
+  /<!\[CDATA\[(?:[\s\S]*?\]\]>|[\s\S]*)|<!--(?:[\s\S]*?-->|[\s\S]*)|&(?!#(?:\d+|x[\da-fA-F]+);|(?:amp|lt|gt|quot|apos);)(?:([A-Za-z][A-Za-z\d]*);)?/g;
 
 export const repairXml = (xml: string): string => {
   let repaired = xmlSafeText(xml.trimStart());
-  const root = rootNamePattern.exec(repaired)?.[1];
+  const root = rootName(repaired);
   const close = root ? repaired.lastIndexOf(`</${root}`) : -1;
   const end = close === -1 ? -1 : repaired.indexOf(">", close);
   if (end !== -1) repaired = repaired.slice(0, end + 1);

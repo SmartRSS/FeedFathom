@@ -61,6 +61,27 @@ test("rejects declared entities but not an external DTD or CDATA", () => {
   });
 });
 
+test.each([
+  `<!DOCTYPE r SYSTEM "a>b" [<!ENTITY a "x">]><r>&a;</r>`,
+  `<!DOCTYPE r PUBLIC 'a>' "b>" [<!ENTITY a "x">]><r>&a;</r>`,
+])("rejects entities declared after a quoted angle bracket: %s", (xml) => {
+  expect(() => parseXml(xml)).toThrow(
+    "XML entity declarations are not allowed",
+  );
+});
+
+test("reads past a 12 MB comment to the DOCTYPE and the root", () => {
+  for (const filler of ["x", "- "]) {
+    const comment = `<!--${filler.repeat(12_000_000 / filler.length)}-->`;
+    expect(() =>
+      parseXml(`${comment}<!DOCTYPE r [<!ENTITY a "b">]><r>&a;</r>`),
+    ).toThrow("XML entity declarations are not allowed");
+    expect(repairXml(`${comment}<!DOCTYPE r><r></r>junk`)).toBe(
+      `${comment}<!DOCTYPE r><r></r>`,
+    );
+  }
+});
+
 describe("repairXml", () => {
   test("drops whitespace before the XML declaration", () => {
     expect(repairXml('\n  <?xml version="1.0"?><rss />')).toBe(
@@ -97,6 +118,18 @@ describe("repairXml", () => {
     expect(repairXml("<t>&bogus; &LT;</t>")).toBe(
       "<t>&amp;bogus; &amp;LT;</t>",
     );
+  });
+
+  test("reads a long prolog and unclosed sections in linear time", () => {
+    const prolog = "<!---->".repeat(5_000) + "<?a?>".repeat(5_000);
+    expect(repairXml(`${prolog}<rss>&x</rss>junk`)).toBe(
+      `${prolog}<rss>&amp;x</rss>`,
+    );
+    expect(repairXml(`${prolog}1&`)).toBe(`${prolog}1&amp;`);
+    for (const opener of ["<![CDATA[", "<!--"]) {
+      const unclosed = opener.repeat(200_000);
+      expect(repairXml(`<rss>&${unclosed}`)).toBe(`<rss>&amp;${unclosed}`);
+    }
   });
 
   test("leaves a well-formed document parsing the same", () => {

@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
 import { articlePageSize } from "#shared/contracts/limits.ts";
 import type { ArticleSummary } from "#shared/contracts/responses.ts";
-import { ArticleList, emptyListState, type Cursor } from "../article-list.ts";
+import {
+  ArticleList,
+  emptyListState,
+  type Cursor,
+  withRowsReturned,
+} from "../article-list.ts";
 
 const row = (id: number): ArticleSummary => ({
   author: "",
@@ -94,6 +99,22 @@ describe("ArticleList", () => {
     expect(list.rows()).toEqual([]);
     expect(await list.loadMore()).toBeUndefined();
   });
+});
+
+test("rows whose delete failed return to their places in the current list", () => {
+  const [kept, failed, deletedSince, loadedSince] = [
+    row(1),
+    row(2),
+    row(3),
+    row(4),
+  ];
+  expect(
+    withRowsReturned(
+      [kept, loadedSince],
+      [failed, kept, deletedSince],
+      new Set([failed.id]),
+    ),
+  ).toEqual([failed, kept, loadedSince]);
 });
 
 describe("emptyListState", () => {

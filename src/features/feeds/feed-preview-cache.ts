@@ -64,6 +64,7 @@ const encodeFeed = (feed: FeedMapperInput): ParsedFeedWire => ({
     ...(item.cap === undefined ? {} : { cap: item.cap }),
     content: item.content,
     description: item.description,
+    ...(item.guidBody === undefined ? {} : { guidBody: item.guidBody }),
     id: item.id,
     ...(item.language === undefined ? {} : { language: item.language }),
     ...(item.media === undefined

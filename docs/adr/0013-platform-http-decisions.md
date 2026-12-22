@@ -27,7 +27,13 @@ Background work is the poller, which has other sources to poll and can come back
 
 **Where:** `src/platform/http/http-deferred-error.ts`, `HttpPacedError`; `src/features/feeds/favicon-refresher.ts`
 
-A block the origin asked for raises `HttpDeferredError`. A deferral caused by this instance's per-host interval raises the subclass `HttpPacedError`, so a caller can tell the two apart. A paced deferral always clears within one interval whatever the origin says, so `favicon-refresher` never counts it toward its deferral horizon. Folding it back into `HttpDeferredError` would let routine pacing give up on favicons.
+A block the origin asked for raises `HttpDeferredError`. A deferral caused by this instance's per-host interval raises the subclass `HttpPacedError`, so a caller can tell the two apart. A paced deferral always clears once the callers ahead of it have had their turn, whatever the origin says, so `favicon-refresher` never counts it toward its deferral horizon. Folding it back into `HttpDeferredError` would let routine pacing give up on favicons.
+
+### Paced background callers queue for turns
+
+**Where:** `src/platform/http/http-rate-limiter.ts`, `reserveSlotScript`, `slotGapMs()`, `HttpRateLimiter.pacedToTurn()`
+
+A gather queues every due feed at once, and N feeds on one host used to retry together each time the host came free: one went through and the rest deferred again, about N²/2 runs for N feeds. Each paced caller now books a turn of its own, one background interval plus two seconds of slack apart, so N feeds take about 2N runs. The slack absorbs the lateness of a delayed job. A turn is a time to try again, not a reservation: a person's request still goes first, and the caller it displaces books another turn. The favicon refresher books its slots with the same script under its own keys, because its jobs wait on several hosts at once (ADR 0008).
 
 ### The interactive waiter counter expires on its own and never goes negative
 
@@ -97,6 +103,12 @@ A background fetch defers when its host is busy, but only before its first reque
 
 The WebSub hub POST reserves the host's interval, honours its block and records a Retry-After it sends back, because a handful of shared hubs carry a large share of all feeds and an import would otherwise fire them back to back. A POST body is not cacheable, and a 3xx target is fully hub-controlled, so a redirecting hub is reported to the caller as its status. The hub URL comes from the feed, so the POST is held to the same private-network guard as `get()`, whatever `requestHubSubscription` checks first. It runs at interactive priority although both callers are the worker, because a subscribe is a one-shot side effect with no retry queue behind it.
 
+### A hostname's next address is tried only when the last one never connected
+
+**Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`, `HttpUnreachableError`, `connectTimeoutMs`
+
+A host that publishes an unreachable IPv6 address, or one dead address among several, used to fail every poll although another address worked. The addresses are tried in resolver order. Only a failed or timed-out connect moves on, because then no byte of the request was sent, so the host still sees one request and a hub POST cannot run twice. An address gets five seconds to connect while others remain; the last one has the rest of the deadline. A reused socket is already connected and emits no `connect`, so the limit is set only on a socket that is still connecting. Every address of the answer is checked against the private-network guard before the first is dialled.
+
 ### Every request asks for a compressed body
 
 **Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`
@@ -165,9 +177,15 @@ An ETag or a Last-Modified describes one resource. Sent to every hop, the Last-M
 
 A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect. A 304 is a fresh answer, so it does report one: a feed first fetched by a preview has no source row to persist the redirect on yet.
 
+### The stored body is read only to be answered with, and written only when it changed
+
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.getCached()`, `getBody()`, `saveRevalidated()`; `src/platform/http/http-client.ts`, `HttpClient.getWhileCacheLocked()`
+
+A lookup reads the metadata and the body's length. The body, up to 24 MiB, is loaded once the entry is fresh or the origin answered 304. Most lookups end sooner: every feed waiting its turn on a shared host looks its entry up each time it wakes. A 304 extends the stored body's expiry instead of writing the same bytes to Redis and its append-only file again.
+
 ### Metadata is written last and removed first
 
-**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`, `HttpCacheStore.saveRevalidated()`
 
 The entry is two keys. New metadata beside an old body would revalidate the old body with the new ETag, get 304 from then on and stick the feed, as in #1078. Written in this order, a failure part-way leaves an entry with no metadata, which is dropped on the next read. Both keys outlive the freshness by a week, so an entry with a long max-age can still be revalidated.
 

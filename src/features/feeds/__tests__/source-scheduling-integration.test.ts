@@ -233,3 +233,18 @@ test("getSourcesDueFaviconRefresh lists sources without an icon first", async ()
     { hasFavicon: true, homeUrl: withIcon.homeUrl, id: withIcon.id },
   ]);
 });
+
+test("a postponed feed leaves the gather until its retry time", async () => {
+  const source = await addFeedSource("https://source-scheduling.test/blocked");
+  const due = async () =>
+    (await sourcesDataService.getSourcesToProcess()).some(
+      ({ id }) => id === source.id,
+    );
+  expect(await due()).toBe(true);
+
+  await sourcesDataService.postponeSource(source.id, Date.now() + 60_000);
+  expect(await due()).toBe(false);
+
+  await sourcesDataService.postponeSource(source.id, Date.now() - 60_000);
+  expect(await due()).toBe(true);
+});

@@ -26,7 +26,10 @@ import {
   nextPollAt,
   pollFloorMs,
 } from "#features/feeds/source-schedule-policy.ts";
-import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
+import {
+  failureReason,
+  type SourcesDataService,
+} from "#features/feeds/source-data-service.ts";
 import { discoverWebSub, hasHeaderWebSubHub } from "#features/feeds/websub.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
 import type { ArticleEventPublisher } from "#features/feeds/article-events.ts";
@@ -102,7 +105,7 @@ export class FeedParser {
     private readonly httpClient: HttpClient,
     private readonly sourcesDataService: Pick<
       SourcesDataService,
-      "failSource" | "updateSourceUrl"
+      "failSource" | "postponeSource" | "updateSourceUrl"
     > &
       Partial<
         Pick<SourcesDataService, "canSkipUnchangedBody" | "successSource">
@@ -169,6 +172,7 @@ export class FeedParser {
         source.id,
         mapFeedToArticles(feed, source.url, { baseUrl: finalUrl }),
         {
+          alwaysRecount: source.lastBodyHash !== bodyHash,
           bodyHash,
           cached,
           freshUntil,
@@ -179,17 +183,24 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpPacedError) throw error_;
-      if (error_ instanceof HttpDeferredError)
-        throw new HttpDeferredError(
-          Math.max(error_.retryAt, Date.now() + pollFloorMs),
+      if (error_ instanceof HttpDeferredError) {
+        const deferral =
+          error_ instanceof HttpPacedError
+            ? error_
+            : new HttpDeferredError(
+                Math.max(error_.retryAt, Date.now() + pollFloorMs),
+              );
+        await this.sourcesDataService.postponeSource(
+          source.id,
+          deferral.retryAt,
         );
+        throw deferral;
+      }
       console.error(`parseSource failed for ${source.url}`, error_);
 
-      const message = error_ instanceof Error ? error_.message : String(error_);
       await this.sourcesDataService.failSource(
         source.id,
-        message,
+        failureReason(error_),
         error_ instanceof FeedGoneError,
       );
       if (source.trigger === "manual")

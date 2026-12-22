@@ -88,6 +88,13 @@ export const hasSqlState = (
   return "cause" in error && hasSqlState(error.cause, state, depth + 1);
 };
 
+export function failureReason(error: unknown): string {
+  let root = error;
+  while (root instanceof Error && root.cause instanceof Error)
+    root = root.cause;
+  return root instanceof Error ? root.message : String(root);
+}
+
 type SourceUrlUpdateResult = "conflict" | "not-found" | "updated";
 
 export class SourcesDataService {
@@ -374,6 +381,13 @@ export class SourcesDataService {
         recentFailureDetails: cached ? "cached" : "not cached",
         recentFailures: 0,
       })
+      .where(eq(sources.id, sourceId));
+  }
+
+  public async postponeSource(sourceId: number, until: number) {
+    await this.drizzleConnection
+      .update(sources)
+      .set({ notBefore: new Date(until) })
       .where(eq(sources.id, sourceId));
   }
 

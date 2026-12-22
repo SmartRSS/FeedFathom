@@ -63,6 +63,12 @@ YouTube documents only the whole-channel feed (`channel_id=UC…`). Swapping the
 
 Clients and servers of different versions talk to each other, and the service worker keeps old responses cached. So a response field added later (`failing`, `pausedUntil` from #725, `enclosures`) is optional, and clients read its absence as the old behaviour, such as not snoozed. A request field is opt-in when an older bundle's schema would reject what it triggers: `revision` is sent only when asked for, and an absent `filter` means unread, the only list older clients know.
 
+### A mark or removal takes far more ids than a source list
+
+**Where:** `src/shared/contracts/limits.ts`, `maximumMarkedArticles`, `maximumRequestIds`; `src/shared/contracts/requests.ts`, `readArticlesRequest`, `removeArticlesRequest`
+
+"Select all" covers every loaded row, and the list loads 200 more each time it nears its end, so under the 500-id cap that bounds a source list, removing or marking more than 500 articles always failed. The ids reach PostgreSQL as one array parameter, so 20,000 cost no bind slots; the cap only bounds a hostile request.
+
 ### Client-facing limits stay free of the schema library
 
 **Where:** `src/shared/contracts/limits.ts`

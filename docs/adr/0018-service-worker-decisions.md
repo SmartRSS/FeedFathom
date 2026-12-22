@@ -103,7 +103,7 @@ The page owns the setting: each sync posts the sources with something unread, an
 
 ### The offline article list reproduces only what the kept rows can answer
 
-**Where:** `src/spa/sw.ts`, `offlineArticleList()`; `src/spa/sw-protocol.ts`, `cursorPublishedAtHeader`
+**Where:** `src/spa/sw.ts`, `offlineArticleList()`; `src/shared/contracts/headers.ts`, `cursorPublishedAtHeader`
 
 Offline, the unread list is answered from the rows the last sync kept, scoped as the server scopes it, limited to rows whose body is stored and that the listing account did not remove offline; other filters and search fail as a network error rather than return a wrong answer. Only removals queued by the account the list request names are hidden, so one account offline never learns which articles another removed (#1211), and a list request that names no account hides none. Paging follows the server's (publishedAt, id) newest-first order whether the previous page came from the worker or the network. `Date.parse` collapses the server's sub-millisecond timestamps, so the cached row position, not the parsed date, keeps the server's order after a kept cursor, and the page sends the cursor's publishedAt in a header so the worker can place a cursor whose row has since left the kept rows.
 

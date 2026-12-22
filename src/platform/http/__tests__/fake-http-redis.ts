@@ -107,6 +107,14 @@ export function createFakeHttpRedis() {
       expiry.set(key, Date.now() + ttlMs);
     },
     async send(command: string, args: string[]) {
+      const [key = "", ttlMs = ""] = args;
+      if (command === "STRLEN")
+        return liveBuffer(key)?.byteLength ?? live(key)?.length ?? 0;
+      if (command === "PEXPIRE") {
+        if (pttl(key) === -2) return 0;
+        expiry.set(key, Date.now() + Number(ttlMs));
+        return 1;
+      }
       if (command !== "EVAL") throw new Error(`Unexpected ${command}`);
       return evaluate(args);
     },

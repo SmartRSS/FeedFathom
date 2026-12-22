@@ -308,10 +308,16 @@ export class UserSourcesDataService {
     userId?: number,
   ): Promise<Record<string, number> | undefined> {
     if (sourceIds.length === 0) return userId === undefined ? undefined : {};
-    const client: SQL = this.drizzleConnection.$client;
-    const sourceIdArray = client.array(sourceIds, "int4");
-    if (userId === undefined) {
-      await client`
+    const rows = await this.drizzleConnection.$client.begin(async (client) => {
+      const sourceIdArray = client.array(sourceIds, "int4");
+      if (userId === undefined) {
+        await client`
+        SELECT id FROM user_sources
+        WHERE source_id = ANY(${sourceIdArray})
+        ORDER BY id
+        FOR NO KEY UPDATE
+      `;
+        await client`
         UPDATE user_sources
         SET unread_count = (
           SELECT COUNT(*)
@@ -332,11 +338,17 @@ export class UserSourcesDataService {
         )
         WHERE source_id = ANY(${sourceIdArray})
       `;
-      return undefined;
-    }
-    const rows = await client<
-      { pausedUntil: Date | null; sourceId: number; unreadCount: number }[]
-    >`
+        return undefined;
+      }
+      await client`
+      SELECT id FROM user_sources
+      WHERE user_id = ${userId} AND source_id = ANY(${sourceIdArray})
+      ORDER BY id
+      FOR NO KEY UPDATE
+    `;
+      return await client<
+        { pausedUntil: Date | null; sourceId: number; unreadCount: number }[]
+      >`
       UPDATE user_sources
       SET unread_count = (
         SELECT COUNT(*)
@@ -362,6 +374,8 @@ export class UserSourcesDataService {
         source_id AS "sourceId",
         unread_count AS "unreadCount"
     `;
+    });
+    if (rows === undefined) return undefined;
     const counts: Record<string, number> = {};
     for (const row of rows) {
       counts[String(row.sourceId)] = isSnoozed(row.pausedUntil)

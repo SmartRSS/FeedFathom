@@ -251,6 +251,37 @@ describe("HttpRateLimiter shared host clock", () => {
     expect(Math.abs(error.retryAt - (requestedAt + 10_000))).toBeLessThan(50);
   });
 
+  test("background callers that woke together take turns instead of colliding", async () => {
+    const start = Date.parse("2026-01-01T00:00:00Z");
+    const limiter = new HttpRateLimiter(createFakeHttpRedis());
+    const callers = 20;
+    const due = Array.from({ length: callers }, () => start);
+    const sentAt: number[] = [];
+    let attempts = 0;
+    try {
+      /* eslint-disable no-await-in-loop -- Virtual time advances caller by caller. */
+      while (due.length > 0) {
+        due.sort((left, right) => left - right);
+        const wokenAt = due.shift()!;
+        setSystemTime(wokenAt);
+        attempts++;
+        const outcome = await reserve(limiter, "background").catch(
+          (caught: unknown) => caught,
+        );
+        if (outcome instanceof HttpPacedError) due.push(outcome.retryAt);
+        else sentAt.push(wokenAt);
+      }
+      /* eslint-enable no-await-in-loop */
+    } finally {
+      setSystemTime();
+    }
+
+    expect(attempts).toBe(2 * callers - 1);
+    expect(
+      sentAt.slice(1).every((at, index) => at - sentAt[index]! >= 10_000),
+    ).toBe(true);
+  });
+
   test("interactive proceeds one second after a background request", async () => {
     const redis = createFakeHttpRedis();
     const limiter = new HttpRateLimiter(redis);

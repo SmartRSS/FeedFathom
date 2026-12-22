@@ -1,5 +1,7 @@
 export const maximumRequestIds = 500;
 
+export const maximumMarkedArticles = 20_000;
+
 export const articlePageSize = 200;
 
 export const todayWindowHours = 24;

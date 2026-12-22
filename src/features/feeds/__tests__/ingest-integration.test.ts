@@ -316,3 +316,41 @@ test("a poll stores the site the feed names, resolved against the feed's address
     trigger: "poll",
   });
 });
+
+const jsonFeedItem = (id: string, over: Record<string, string> = {}) => ({
+  content_text: "body",
+  id,
+  title: id,
+  url: `https://1.1.1.1/${id}`,
+  ...over,
+});
+
+test("an article PostgreSQL cannot store does not cost the feed its others", async () => {
+  const { sourceId } = await subscribed(feedUrl);
+  const uncompressible = Array.from({ length: 400 }, () =>
+    crypto.randomUUID(),
+  ).join("");
+  const parser = feedParserServing(
+    JSON.stringify({
+      items: [
+        jsonFeedItem("one"),
+        jsonFeedItem(uncompressible),
+        jsonFeedItem("nul", { content_text: "a\0b", title: "n\0ul" }),
+        jsonFeedItem("two"),
+      ],
+      title: "Feed",
+      version: "https://jsonfeed.org/version/1.1",
+    }),
+    "application/feed+json",
+  );
+
+  await parser.parseSource({ id: sourceId, url: feedUrl });
+
+  const stored = await client<{ content: string; title: string }[]>`
+    SELECT content, title FROM articles ORDER BY title`;
+  expect(stored.map(({ title }) => title)).toEqual(["nul", "one", "two"]);
+  expect(stored[0]?.content).toBe("ab");
+  const [source] = await client<{ recent_failures: number }[]>`
+    SELECT recent_failures FROM sources`;
+  expect(source?.recent_failures).toBe(0);
+});

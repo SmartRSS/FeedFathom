@@ -37,8 +37,6 @@ export function isWorkerMessage(data: unknown): data is WorkerMessage {
 export const offlineArticleLimit = 500;
 export const offlineArticleMaxAgeDays = 14;
 
-export const cursorPublishedAtHeader = "X-Cursor-Published-At";
-
 export const cachedTreeQuery = "cached";
 
 export const apiCachePrefix = "api-";

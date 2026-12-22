@@ -1,5 +1,12 @@
-import type { SQL } from "bun";
-import { aliasedTable, and, eq, inArray, sql } from "drizzle-orm";
+import { SQL } from "bun";
+import {
+  aliasedTable,
+  and,
+  DrizzleQueryError,
+  eq,
+  inArray,
+  sql,
+} from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import { articlePageSize, todayWindowHours } from "#shared/contracts/limits.ts";
 import type { Enclosure } from "#shared/contracts/responses.ts";
@@ -34,6 +41,55 @@ function userArticleAccessJoin(userId: number) {
     eq(userSources.sourceId, articles.sourceId),
     subscriptionSeesArticle(articles.lastSeenInFeedAt, userSources.createdAt),
   );
+}
+
+type ArticlePayload = Omit<ArticleInsert, "lastSeenInFeedAt">;
+
+type StoredArticle = Pick<
+  typeof articles.$inferSelect,
+  "author" | "enclosures" | "publishedAt" | "title" | "updatedAt" | "url"
+> & { contentHash: string };
+
+const storesNothingNew = (
+  payload: ArticlePayload,
+  stored: StoredArticle,
+): boolean =>
+  payload.author === stored.author &&
+  payload.title === stored.title &&
+  payload.url === stored.url &&
+  (!payload.updatedAt ||
+    (stored.updatedAt !== null &&
+      payload.updatedAt <= stored.updatedAt &&
+      payload.publishedAt.getTime() === stored.publishedAt.getTime())) &&
+  Bun.deepEquals(payload.enclosures ?? [], stored.enclosures) &&
+  new Bun.CryptoHasher("md5").update(payload.content).digest("hex") ===
+    stored.contentHash;
+
+const isUnstorableValue = (error: unknown): boolean =>
+  error instanceof DrizzleQueryError &&
+  error.cause instanceof SQL.PostgresError &&
+  /^(?:22|54)/.test(error.cause.errno ?? "");
+
+type StoredRevision = { guid: string; revision: null | string };
+
+async function storeOneByOne(
+  payloads: readonly ArticlePayload[],
+  store: (payloads: ArticlePayload[]) => Promise<StoredRevision[]>,
+): Promise<StoredRevision[]> {
+  const written: StoredRevision[] = [];
+  for (const payload of payloads) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Sequential writes bound database pressure.
+      written.push(...(await store([payload])));
+    } catch (error) {
+      if (!isUnstorableValue(error)) throw error;
+      console.error(
+        `Skipped an article of source ${payload.sourceId} that cannot be stored: ${payload.url.slice(0, 200)}`,
+        error instanceof Error ? error.cause : error,
+      );
+    }
+  }
+  return written;
 }
 
 type UserArticleRow = {
@@ -96,6 +152,25 @@ export class ArticlesDataService {
       LIMIT 1
     `;
     return rows[0];
+  }
+
+  public async survivingCursor(
+    cursor: number,
+    publishedAt: Date,
+  ): Promise<number | undefined> {
+    const [survivor] = await this.drizzleConnection.$client<{ id: number }[]>`
+      SELECT id::double precision AS "id" FROM articles
+      WHERE id = ${cursor}
+        OR id = (
+          SELECT id FROM articles
+          WHERE (published_at, id) > (${publishedAt}, ${cursor})
+          ORDER BY published_at, id
+          LIMIT 1
+        )
+      ORDER BY id = ${cursor} DESC
+      LIMIT 1
+    `;
+    return survivor?.id;
   }
 
   public async getUserArticlesForSources(
@@ -723,7 +798,7 @@ export class ArticlesDataService {
   }
 
   public async batchUpsertArticles(
-    articlePayloads: Omit<ArticleInsert, "lastSeenInFeedAt">[],
+    articlePayloads: ArticlePayload[],
   ): Promise<number> {
     const deduped = [
       ...new Map(
@@ -775,9 +850,20 @@ export class ArticlesDataService {
       // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
       const before = await db
         .select({
+          author: articles.author,
+          contentHash: sql<string>`md5(${articles.content})`,
+          enclosures: articles.enclosures,
           guid: articles.guid,
           hidden: sql<boolean>`COALESCE(NOT ${subscriptionSeesArticle(articles.lastSeenInFeedAt, latestSubscription)}, false)`,
-          updatedAt: updatedAtText,
+          publishedAt: articles.publishedAt,
+          revision: updatedAtText,
+          stampDue: sql<boolean>`${articles.lastSeenInFeedAt} < GREATEST(
+            NOW() - ${lastSeenBumpThrottleHours} * INTERVAL '1 hour',
+            ${latestSubscription}
+          )`,
+          title: articles.title,
+          updatedAt: articles.updatedAt,
+          url: articles.url,
         })
         .from(articles)
         .where(
@@ -791,34 +877,60 @@ export class ArticlesDataService {
         );
       const beforeByGuid = new Map(before.map((row) => [row.guid, row]));
 
-      // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
-      const written = await this.drizzleConnection
-        .insert(articles)
-        .values(
-          batch.map((payload) =>
-            Object.assign({}, payload, { lastSeenInFeedAt: sql`NOW()` }),
-          ),
-        )
-        .onConflictDoUpdate({
-          set: {
-            author: sql`excluded.author`,
-            content: sql`excluded.content`,
-            enclosures: sql`excluded.enclosures`,
-            lastSeenInFeedAt: sql`excluded.last_seen_in_feed_at`,
-            publishedAt: sql`
+      const edited: ArticlePayload[] = [];
+      const seenAgain: string[] = [];
+      for (const payload of batch) {
+        const stored = beforeByGuid.get(payload.guid);
+        if (!stored || !storesNothingNew(payload, stored)) edited.push(payload);
+        else if (stored.stampDue) {
+          seenAgain.push(payload.guid);
+          if (stored.hidden) changed++;
+        }
+      }
+      if (seenAgain.length > 0) {
+        // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
+        await db
+          .update(articles)
+          .set({
+            lastSeenInFeedAt: sql`NOW()`,
+            sanitizedVersion: sql`GREATEST(${articles.sanitizedVersion}, ${batch[0]!.sanitizedVersion ?? 0})`,
+          })
+          .where(
+            and(
+              eq(articles.sourceId, sourceId),
+              inArray(articles.guid, seenAgain),
+            ),
+          );
+      }
+
+      const upsert = async (payloads: ArticlePayload[]) =>
+        await this.drizzleConnection
+          .insert(articles)
+          .values(
+            payloads.map((payload) =>
+              Object.assign({}, payload, { lastSeenInFeedAt: sql`NOW()` }),
+            ),
+          )
+          .onConflictDoUpdate({
+            set: {
+              author: sql`excluded.author`,
+              content: sql`excluded.content`,
+              enclosures: sql`excluded.enclosures`,
+              lastSeenInFeedAt: sql`excluded.last_seen_in_feed_at`,
+              publishedAt: sql`
               CASE
                 WHEN excluded.updated_at IS NOT NULL THEN excluded.published_at
                 ELSE ${articles.publishedAt}
               END
             `,
-            sanitizedVersion: sql`
+              sanitizedVersion: sql`
               CASE
                 WHEN excluded.content IS DISTINCT FROM ${articles.content} THEN excluded.sanitized_version
                 ELSE GREATEST(${articles.sanitizedVersion}, excluded.sanitized_version)
               END
             `,
-            title: sql`excluded.title`,
-            updatedAt: sql`
+              title: sql`excluded.title`,
+              updatedAt: sql`
               CASE
                 WHEN ${fieldChange} THEN
                   CASE
@@ -835,9 +947,9 @@ export class ArticlesDataService {
                 ELSE ${articles.updatedAt}
               END
             `,
-            url: sql`excluded.url`,
-          },
-          setWhere: sql`
+              url: sql`excluded.url`,
+            },
+            setWhere: sql`
             excluded.last_seen_in_feed_at >= ${articles.lastSeenInFeedAt}
             AND (
               ${fieldChange}
@@ -848,16 +960,28 @@ export class ArticlesDataService {
               )
             )
           `,
-          target: [articles.sourceId, articles.guid],
-        })
-        .returning({ guid: articles.guid, updatedAt: updatedAtText });
+            target: [articles.sourceId, articles.guid],
+          })
+          .returning({ guid: articles.guid, revision: updatedAtText });
+
+      let written: StoredRevision[] = [];
+      if (edited.length > 0) {
+        try {
+          // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
+          written = await upsert(edited);
+        } catch (error) {
+          if (deduped.length === 1 || !isUnstorableValue(error)) throw error;
+          // eslint-disable-next-line no-await-in-loop -- Sequential batches bound database pressure.
+          written = await storeOneByOne(edited, upsert);
+        }
+      }
 
       for (const row of written) {
         const previous = beforeByGuid.get(row.guid);
         if (
           previous === undefined ||
           previous.hidden ||
-          previous.updatedAt !== row.updatedAt
+          previous.revision !== row.revision
         ) {
           changed++;
         }
@@ -906,20 +1030,30 @@ export class ArticlesDataService {
       return { articleIds: [], sourceIds: [], unreadCounts: {} };
     }
 
-    const client: SQL = this.drizzleConnection.$client;
     const removing = "deletedAt" in mark;
     const stamp = removing ? mark.deletedAt : mark.readAt;
-    const idArray = client.array(articleIdList, "int8");
 
-    const rows = removing
-      ? await client<
-          {
-            id: number;
-            pausedUntil: Date | null;
-            sourceId: number;
-            unreadCount: number;
-          }[]
-        >`
+    const rows = await this.drizzleConnection.$client.begin(async (client) => {
+      const idArray = client.array(articleIdList, "int8");
+      await client`
+        SELECT us.id
+        FROM user_sources us
+        WHERE us.user_id = ${userId}
+          AND us.source_id IN (
+            SELECT a.source_id FROM articles a WHERE a.id = ANY(${idArray})
+          )
+        ORDER BY us.id
+        FOR NO KEY UPDATE
+      `;
+      return removing
+        ? await client<
+            {
+              id: number;
+              pausedUntil: Date | null;
+              sourceId: number;
+              unreadCount: number;
+            }[]
+          >`
           WITH "authorized" AS (
             SELECT a.guid, a.id, a.source_id
             FROM articles a
@@ -988,16 +1122,16 @@ export class ArticlesDataService {
           FROM "authorized" auth
           INNER JOIN "recounted" r ON r."sourceId" = auth.source_id
         `
-      : await client<
-          {
-            id: number;
-            pausedUntil: Date | null;
-            sourceId: number;
-            unreadCount: number;
-          }[]
-        >`
+        : await client<
+            {
+              id: number;
+              pausedUntil: Date | null;
+              sourceId: number;
+              unreadCount: number;
+            }[]
+          >`
           WITH "authorized" AS (
-            SELECT a.guid, a.id, a.source_id
+            SELECT a.guid, a.id, a.source_id, a.updated_at
             FROM articles a
             INNER JOIN user_sources us
               ON us.user_id = ${userId}
@@ -1007,7 +1141,15 @@ export class ArticlesDataService {
           ),
           "upserted" AS (
             INSERT INTO user_articles (deleted_at, guid, read_at, source_id, user_id)
-            SELECT NULL, guid, ${stamp}::timestamptz, source_id, ${userId}
+            SELECT
+              NULL,
+              guid,
+              CASE
+                WHEN ${stamp}::timestamptz IS NOT NULL
+                THEN GREATEST(${stamp}::timestamptz, updated_at)
+              END,
+              source_id,
+              ${userId}
             FROM "authorized"
             ON CONFLICT (user_id, source_id, guid)
             DO UPDATE SET read_at = excluded.read_at
@@ -1064,6 +1206,7 @@ export class ArticlesDataService {
           FROM "authorized" auth
           INNER JOIN "recounted" r ON r."sourceId" = auth.source_id
         `;
+    });
 
     const articleIds: number[] = [];
     const sourceIds: number[] = [];

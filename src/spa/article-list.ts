@@ -19,6 +19,27 @@ type PageRequest = (
 
 const maximumRestoredPages = 5;
 
+export function withRowsReturned(
+  rows: readonly ArticleSummary[],
+  before: readonly ArticleSummary[],
+  returned: ReadonlySet<number>,
+): ArticleSummary[] {
+  const current = new Map(rows.map((row) => [row.id, row]));
+  const listedBefore = new Set(before.map(({ id }) => id));
+  return [
+    ...before.flatMap(
+      (row) => current.get(row.id) ?? (returned.has(row.id) ? row : []),
+    ),
+    ...rows.filter(({ id }) => !listedBefore.has(id)),
+  ];
+}
+
+export const indexesOf = (
+  rows: readonly ArticleSummary[],
+  ids: ReadonlySet<number>,
+): Set<number> =>
+  new Set(rows.flatMap(({ id }, index) => (ids.has(id) ? [index] : [])));
+
 export class ArticleList {
   readonly #request: PageRequest;
   readonly #rows = createSignal<ArticleSummary[]>([]);

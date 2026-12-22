@@ -10,7 +10,9 @@ export const cachedMeta = type({
   url: webUrl,
 });
 
-export type CachedResponse = typeof cachedMeta.infer & {
+export type CachedMeta = typeof cachedMeta.infer;
+
+export type CachedResponse = CachedMeta & {
   body: Buffer;
 };
 
@@ -110,10 +112,7 @@ export function cacheable(
   };
 }
 
-export function refresh(
-  cached: CachedResponse,
-  headers: Headers,
-): CachedResponse {
+export function refresh(cached: CachedMeta, headers: Headers): CachedMeta {
   const merged = new Headers(cached.headers);
   for (const [name, value] of headers) merged.set(name, value);
   merged.delete("set-cookie");

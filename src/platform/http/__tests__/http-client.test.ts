@@ -8,7 +8,9 @@ import { createFakeHttpRedis } from "#platform/http/__tests__/fake-http-redis.ts
 import { HttpDeferredError } from "#platform/http/http-deferred-error.ts";
 import {
   createNativeHttpTransport,
+  dispatchNativeRequest,
   HttpPolicyError,
+  HttpUnreachableError,
   type NativeHttpResponse,
   type NativeHttpTransport,
 } from "#platform/http/http-native-transport.ts";
@@ -494,6 +496,95 @@ test("rejects empty, malformed, or mixed public/private DNS without retrying", a
   /* eslint-enable no-await-in-loop */
 });
 
+const twoAddresses = async () => [
+  { address: "2606:2800:220:1::1", family: 6 as const },
+  { address: "93.184.216.34", family: 4 as const },
+];
+
+test("an address that never connects gives way to the hostname's next one", async () => {
+  const dispatched: [string, boolean][] = [];
+  const transport = createNativeHttpTransport({
+    async dispatch({ address, connectTimeoutMs, url }) {
+      dispatched.push([address, connectTimeoutMs !== undefined]);
+      if (dispatched.length === 1) throw new HttpUnreachableError("no route");
+      return nativeResponse("feed", { url });
+    },
+    lookup: twoAddresses,
+  });
+
+  const response = await new HttpClient(redis(), { transport }).get(
+    "https://feeds.example.com/feed",
+    { priority: "background" },
+  );
+
+  expect(text(response)).toBe("feed");
+  expect(dispatched).toEqual([
+    ["2606:2800:220:1::1", true],
+    ["93.184.216.34", false],
+  ]);
+});
+
+test("a connection that failed after it opened is not sent to another address", async () => {
+  let dispatches = 0;
+  const transport = createNativeHttpTransport({
+    async dispatch() {
+      dispatches++;
+      throw new Error("socket hang up");
+    },
+    lookup: twoAddresses,
+  });
+
+  await expect(
+    new HttpClient(redis(), { transport }).get(
+      "https://feeds.example.com/feed",
+      { priority: "background" },
+    ),
+  ).rejects.toThrow("socket hang up");
+  expect(dispatches).toBe(1);
+});
+
+const dispatchTo = async (port: number, connectTimeoutMs: number) =>
+  dispatchNativeRequest({
+    address: "127.0.0.1",
+    body: undefined,
+    connectTimeoutMs,
+    family: 4,
+    headers: new Headers(),
+    path: "/",
+    port,
+    protocol: "http:",
+    servername: undefined,
+    signal: AbortSignal.timeout(5_000),
+    url: `http://feeds.example.com:${port}/`,
+  });
+
+test("a refused connection counts as an unreachable address", async () => {
+  const server = Bun.serve({ fetch: () => new Response(), port: 0 });
+  const port = server.port!;
+  await server.stop(true);
+
+  await expect(dispatchTo(port, 1_000)).rejects.toBeInstanceOf(
+    HttpUnreachableError,
+  );
+});
+
+test("the connect timeout spares a connected server that answers slowly", async () => {
+  await using server = Bun.serve({
+    async fetch() {
+      await Bun.sleep(600);
+      return new Response("feed");
+    },
+    port: 0,
+  });
+
+  for (let round = 0; round < 2; round++) {
+    // eslint-disable-next-line no-await-in-loop -- The second request reuses the first one's connection.
+    const response = await dispatchTo(server.port!, 200);
+    // eslint-disable-next-line no-await-in-loop -- The second request reuses the first one's connection.
+    expect(await Array.fromAsync(response.body, String)).toEqual(["feed"]);
+  }
+});
+
 test("validates and pins every redirect target", async () => {
   const lookedUp: string[] = [];
   const dispatched: string[] = [];
@@ -960,4 +1051,52 @@ test("seedCache refuses an unsafe url", async () => {
       1_000,
     ),
   ).rejects.toBeInstanceOf(HttpPolicyError);
+});
+
+test("a paced poll never loads the stored body, and a 304 never writes it again", async () => {
+  const store = redis();
+  let bodyReads = 0;
+  let bodyWrites = 0;
+  const responses = [
+    nativeResponse("stored-feed", { headers: { etag: '"v1"' } }),
+    nativeResponse("", { status: 304 }),
+  ];
+  const client = new HttpClient(
+    {
+      ...store,
+      async getBuffer(key) {
+        bodyReads++;
+        return await store.getBuffer(key);
+      },
+      async set(key, value, ...options) {
+        if (typeof value !== "string") bodyWrites++;
+        return await store.set(key, value, ...options);
+      },
+    },
+    {
+      intervalMs: shortIntervals,
+      transport: async () => {
+        const response = responses.shift();
+        if (!response) throw new Error("Unexpected HTTP request");
+        return response;
+      },
+    },
+  );
+  const url = "https://1.1.1.1/feed";
+  await client.get(url, { priority: "background" });
+  expect(bodyWrites).toBe(1);
+
+  await expect(
+    client.get(url, { priority: "background" }),
+  ).rejects.toBeInstanceOf(HttpDeferredError);
+  expect(bodyReads).toBe(0);
+
+  const [bodyKey] = [...store.buffers.keys()];
+  const expiredAt = store.pttl(bodyKey!);
+  await Bun.sleep(shortInterval + 20);
+  const revalidated = await client.get(url, { priority: "background" });
+  expect(text(revalidated)).toBe("stored-feed");
+  expect(bodyReads).toBe(1);
+  expect(bodyWrites).toBe(1);
+  expect(store.pttl(bodyKey!)).toBeGreaterThan(expiredAt - shortInterval);
 });

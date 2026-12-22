@@ -213,12 +213,11 @@ const serializeChildren = (children: readonly unknown[] = []): string => {
   return xml;
 };
 
-const innerHtml = (node: XmlElementNode): string => {
-  const serialized = serializeChildren(node.children).trim();
-  return serialized.includes("&")
-    ? decodeHtmlReferences(serialized)
-    : serialized;
-};
+const innerHtml = (node: XmlElementNode): string =>
+  serializeChildren(node.children).trim();
+
+const htmlOf = (text: string): string =>
+  hasHtmlTag(text) ? text : decodeHtmlReferences(text);
 
 const unwrapGrouped = (text: string): string => {
   const closer = groupClosers[text[0] ?? ""];
@@ -583,22 +582,29 @@ const parseItem = (
   const mrssDescriptions = mrss("description");
   const mrssGroups = mrss("group");
 
-  let content: string | null = null;
+  let contentText = "";
+  let innerDiv: XmlElementNode | undefined;
   const contentNode = first("content")?.node;
   const encoded = first("encoded");
   if (!isAtom) {
-    content = encoded?.prefix === "content" ? textOf(encoded) || null : null;
+    if (encoded?.prefix === "content")
+      contentText = textContent(encoded.node).trim();
   } else if (contentNode) {
-    const innerDiv =
-      getAttr(contentNode.attributes, "type") === "xhtml"
-        ? elementChildren(contentNode).find(({ local }) => local === "div")
-        : undefined;
-    content = innerDiv
-      ? innerHtml(innerDiv.node)
-      : textContentNormalized(contentNode) || null;
+    if (getAttr(contentNode.attributes, "type") === "xhtml")
+      innerDiv = elementChildren(contentNode).find(
+        ({ local }) => local === "div",
+      )?.node;
+    contentText = innerDiv
+      ? innerHtml(innerDiv)
+      : textContent(contentNode).trim();
   }
+  const content = (innerDiv ? contentText : htmlOf(contentText)) || null;
 
-  let description = textOf(first(isAtom ? "summary" : "description")) || null;
+  const descriptionNode = first(isAtom ? "summary" : "description")?.node;
+  const descriptionText = descriptionNode
+    ? textContent(descriptionNode).trim()
+    : "";
+  let description = htmlOf(descriptionText) || null;
   if (
     content === null &&
     description === null &&
@@ -655,6 +661,17 @@ const parseItem = (
       ? (URL.parse(rawUrl, feed.url ?? undefined)?.href ?? rawUrl)
       : null,
   };
+  if (!item.id && !(item.url && item.title)) {
+    const guidBody = [contentText, descriptionText]
+      .filter(Boolean)
+      .map(decodeHtmlReferences)
+      .join("_");
+    if (
+      guidBody &&
+      guidBody !== [content, description].filter(Boolean).join("_")
+    )
+      item.guidBody = guidBody;
+  }
 
   if (ctx.inCapScope) {
     item.language = extractCapLanguage(itemNode, ctx, isAtom, feed);

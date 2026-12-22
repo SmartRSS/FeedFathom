@@ -1,6 +1,6 @@
 import { eq, sql } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
-import type { OpmlNode } from "#features/feeds/opml-types.ts";
+import type { OpmlNode, OpmlSource } from "#features/feeds/opml-types.ts";
 import type * as schema from "#platform/db/schema.ts";
 import type { UserEventPublisher } from "#platform/user-events.ts";
 import { opmlImports } from "#platform/db/schemas/opml-imports.ts";
@@ -13,6 +13,16 @@ type PendingImportNode = {
   node: OpmlNode;
   parentId: null | number;
 };
+
+const sourcesOf = (nodes: readonly OpmlNode[]): OpmlSource[] =>
+  nodes.flatMap((node) =>
+    node.type === "folder" ? sourcesOf(node.children) : [node],
+  );
+
+const sourcesInUrlOrder = (tree: readonly OpmlNode[]): OpmlSource[] =>
+  [...Map.groupBy(sourcesOf(tree), (source) => source.xmlUrl).values()]
+    .flatMap(([first]) => (first ? [first] : []))
+    .toSorted((left, right) => (left.xmlUrl < right.xmlUrl ? -1 : 1));
 
 export class OpmlImportService {
   constructor(
@@ -50,6 +60,17 @@ export class OpmlImportService {
             .map((folder) => [folder.name, folder.id]),
         );
 
+        const sourceIdsByUrl = new Map<string, number>();
+        /* eslint-disable no-await-in-loop -- Sources are locked in URL order. */
+        for (const source of sourcesInUrlOrder(tree)) {
+          const { id } = await this.sourcesDataService.addSource(
+            { homeUrl: source.homeUrl, url: source.xmlUrl },
+            transaction,
+          );
+          sourceIdsByUrl.set(source.xmlUrl, id);
+        }
+        /* eslint-enable no-await-in-loop */
+
         const pending: PendingImportNode[] = tree
           .toReversed()
           .map((node) => ({ node, parentId: null }));
@@ -77,10 +98,9 @@ export class OpmlImportService {
             continue;
           }
 
-          const source = await this.sourcesDataService.addSource(
-            { homeUrl: current.node.homeUrl, url: current.node.xmlUrl },
-            transaction,
-          );
+          const sourceId = sourceIdsByUrl.get(current.node.xmlUrl);
+          if (sourceId === undefined)
+            throw new Error("OPML source was not stored");
 
           const subscription = (
             await transaction
@@ -90,7 +110,7 @@ export class OpmlImportService {
                 initializedAt: sql`NOW()`,
                 name: current.node.name,
                 parentId: current.parentId,
-                sourceId: source.id,
+                sourceId,
                 userId,
               })
               .onConflictDoNothing({
@@ -98,7 +118,7 @@ export class OpmlImportService {
               })
               .returning({ id: userSources.id })
           ).at(0);
-          if (subscription) queued.add(source.id);
+          if (subscription) queued.add(sourceId);
         }
         /* eslint-enable no-await-in-loop */
         return [...queued];

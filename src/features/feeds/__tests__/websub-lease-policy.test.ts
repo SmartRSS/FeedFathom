@@ -8,6 +8,10 @@ test("honours a finite positive lease from the hub", () => {
   expect(resolveLeaseSeconds("3600")).toBe(3600);
 });
 
+test("caps a lease no date can hold at a year", () => {
+  expect(resolveLeaseSeconds("1e15")).toBe(31_536_000);
+});
+
 test.each([
   ["no lease", undefined],
   ["a non-numeric lease", "soon"],

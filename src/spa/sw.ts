@@ -12,6 +12,7 @@ import type {
 } from "#shared/contracts/responses.ts";
 import { findNode, sourceIds } from "./feed-tree.ts";
 import {
+  cursorPublishedAtHeader,
   accountFromHeader,
   accountHeader,
   accountMismatchStatus,
@@ -29,7 +30,6 @@ import {
 import {
   apiCachePrefix,
   cachedTreeQuery,
-  cursorPublishedAtHeader,
   isPageMessage,
   offlineArticleLimit,
   offlineArticleMaxAgeDays,

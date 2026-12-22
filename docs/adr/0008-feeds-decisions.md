@@ -21,7 +21,7 @@ Every article query joins `user_sources` for the requesting user, and that join,
 
 **Where:** `src/features/feeds/article-read-state.ts`, `subscriptionSeesArticle`, `unreadCondition`, `readCondition`, `articleFilterCondition`; `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `setUserArticlesRead()`; `src/shared/contracts/responses.ts`, `articleSummaryResponse.read`
 
-A subscription sees an article when the feed listed it at or after the subscription began. The article list, the `read` flag the server computes for each row, `recomputeUnreadCounts` and retention all use these expressions, because two queries that answer the same question drift apart and an unread badge with nothing behind it is the hardest failure to notice. Unread compares `read_at` with `articles.updated_at`, so a post rewritten after you read it is unread again; `readCondition` spells out `updated_at IS NULL` because `NOT (updated_at > read_at)` is NULL for an unedited article. A removal is terminal and hidden in every filter, marking read never touches `deleted_at`, read and unread partition the rest, and the count tests for the article row itself, because a subscription with no articles leaves the LEFT JOIN's state columns NULL.
+A subscription sees an article when the feed listed it at or after the subscription began. The article list, the `read` flag the server computes for each row, `recomputeUnreadCounts` and retention all use these expressions, because two queries that answer the same question drift apart and an unread badge with nothing behind it is the hardest failure to notice. Unread compares `read_at` with `articles.updated_at`, so a post rewritten after you read it is unread again; marking read stores the later of now and `updated_at`, because feeds date posts in the future and those could otherwise not be marked read; `readCondition` spells out `updated_at IS NULL` because `NOT (updated_at > read_at)` is NULL for an unedited article. A removal is terminal and hidden in every filter, marking read never touches `deleted_at`, read and unread partition the rest, and the count tests for the article row itself, because a subscription with no articles leaves the LEFT JOIN's state columns NULL.
 
 ### A removal outlives its article row
 
@@ -31,9 +31,11 @@ A subscription sees an article when the feed listed it at or after the subscript
 
 ### Article lists page by a keyset cursor that names a row
 
-**Where:** `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `cursorRow`; `src/shared/contracts/requests.ts`, `articlesRequest.cursor`
+**Where:** `src/features/feeds/article-data-service.ts`, `getUserArticlesForSources()`, `cursorRow`, `survivingCursor()`; `src/features/reader/routes.ts`; `src/shared/contracts/requests.ts`, `articlesRequest.cursor`
 
 Paging is a keyset over `(published_at, id)` rather than OFFSET, so a folder over hundreds of sources does not rescan every row above each page, and the page-sized LIMIT bounds what the query loads. `id` breaks ties because a feed can publish a batch with one timestamp. The cursor is the id of the previous page's last row and the query reads that row's timestamp back through a self-join: a client's JSON date has lost the microseconds and would land inside the batch it was meant to follow. Extends ADR 0006.
+
+Retention can delete that row while the list is open, and a page after a missing row is empty, which reads as the end of the list. The client therefore also sends the row's date in `cursorPublishedAtHeader`, and an empty page makes the route continue from the nearest newer article that still exists (`survivingCursor()`), or from the top when there is none. Nothing lies between that article and the lost row, so no article is skipped or repeated, except that articles sharing the lost row's millisecond may be.
 
 ### Article listing picks the page from the covering index, then loads its rows
 
@@ -65,6 +67,18 @@ A feed can list the same `(source, guid)` twice, and PostgreSQL rejects an `ON C
 
 The return value counts inserted rows, rows whose content or timestamps changed, and rows a newer subscription could not see until this write re-stamped them; zero means no recount. RETURNING sees only the new row, so the old `updated_at` and visibility are read first, and a concurrent write in between can only make the count too high. `updated_at` is compared as text because a JS Date drops microseconds. Enclosures are written on every update but are not part of the change test: an attachment is not a revision, and rows stored before enclosures existed would all read as rewritten.
 
+### Articles that would store nothing new never reach the upsert
+
+**Where:** `src/features/feeds/article-data-service.ts`, `storesNothingNew()`, `batchUpsertArticles()`
+
+`INSERT … ON CONFLICT DO UPDATE` builds the whole proposed row, including the generated `search_vector`, before it looks for a conflict, so a poll that changed nothing still parsed every article's text into lexemes. The read that precedes the upsert therefore also fetches the stored fields and an MD5 of the content, and identical articles are dropped, or only re-stamped once the throttle says so; that UPDATE leaves the generated column alone. For 50 unchanged articles of 40 KB PostgreSQL's time per poll fell from about 240 ms to 3 ms, and with one new article among them from 230 ms to 12 ms. The check only ever lets more through: the upsert's own conditions still decide what changes, including against a concurrent writer.
+
+### One unstorable article is skipped, not its feed
+
+**Where:** `src/features/feeds/article-data-service.ts`, `isUnstorableValue()`, `batchUpsertArticles()`; `src/features/feeds/article-import.ts`, `withoutNul()`
+
+PostgreSQL refuses text with over 1 MB of distinct lexemes and a guid too long for its index, and one such article failed the batch on every poll, so the feed stopped updating. When a batch fails with a data or limit error (SQLSTATE class 22 or 54), its articles are stored one by one and the refused ones are logged and skipped. A lone article still throws, so a newsletter is retried or bounced rather than lost. NUL characters, which PostgreSQL text cannot hold, are removed before storing.
+
 ### An unchanged article is re-stamped only after the throttle, unless a newer subscription needs it
 
 **Where:** `src/features/feeds/article-data-service.ts`, `batchUpsertArticles()`; `src/features/feeds/retention.ts`, `lastSeenBumpThrottleHours`; `src/features/feeds/feed-parser.ts`, `FeedParser.parseSource()`
@@ -77,11 +91,11 @@ An unchanged row is written only once its `last_seen_in_feed_at` is an hour old 
 
 A subscription sees an article when `last_seen_in_feed_at` reaches its `created_at`, so both come from `NOW()` and never from a process clock. Mixed clocks fail in two ways. A JS `Date` drops microseconds, so a fetch in the same millisecond as a subscription created with `NOW()` sorts before it and hides every article until the next re-stamp (#1200). The API server and the worker each read their own clock, so a lagging worker hides a new subscriber's articles for the length of the lag. `last_success` takes `NOW()` too, because retention reads an article stamped before `last_success` less the gone-from-feed buffer as dropped. The batches commit before `successSource` runs, so one fetch's articles precede its `last_success` by the import's duration, far inside the buffer's 24-hour floor. An email subscription backdated to its source's `created_at` keeps that stamp. A CAP alert already expired at import time is left out, which matters when the fetch is replayed from a stored preview.
 
-### Unread badges are recounted only when a row changed, an upsert failed, or the import is one-off
+### Unread badges are recounted only when a row changed, an upsert failed, the body is new, or the import is one-off
 
 **Where:** `src/features/feeds/article-import.ts`, `ArticleImporter.recordFetch()`
 
-Most polls change nothing and the recount aggregates every retained article against every subscriber (#897), so it runs only when a row changed. `batchUpsertArticles` commits batch by batch, so after a failure the badges are recounted anyway and the upsert error re-raised, with a recount error only logged. `alwaysRecount` serves one-off imports (subscribe, mail), where a retry after a crash between upsert and recount changes no row but still has a badge to fix.
+Most polls change nothing and the recount aggregates every retained article against every subscriber (#897), so it runs only when a row changed. `batchUpsertArticles` commits batch by batch, so after a failure the badges are recounted anyway and the upsert error re-raised, with a recount error only logged. `alwaysRecount` serves one-off imports (subscribe, mail), where a retry after a crash between upsert and recount changes no row but still has a badge to fix. A poll has the same gap when its worker dies or its recount fails: the articles are stored, and the retry finds nothing to change. `last_body_hash` is written after the recount, so `parseSource` also recounts whenever the body's hash is not the stored one. A feed whose body differs on every poll pays one recount per poll for this.
 
 ### Unread counts are recomputed with one correlated count per subscription
 
@@ -173,6 +187,18 @@ The hints are read from the first 16 KiB of the text, before the first item, on 
 
 The wait after a failure is five minutes times the square of the failures in a row, up to 17 of them, which is a day. The square keeps the first retries close. After a feed has been down for a day the next try is about eight hours away; doubling would make it most of another day. A feed that answers 410 says it will not come back, so it is asked weekly. The first 410 is retried after five minutes like any failure, which guards against a stray one and lets the reader mark the feed as failing, since that takes two failures in a row (ADR 0010). A 410 from a remembered temporary redirect is about the redirect's target, so it counts as an ordinary failure and the source's own URL is asked next. Changing a failing source's URL makes it due at once, or a corrected address would wait out the old one's backoff.
 
+### A deferred feed is not due until its retry time
+
+**Where:** `src/features/feeds/source-data-service.ts`, `postponeSource()`; `src/features/feeds/feed-parser.ts`, `FeedParser.parseSource()`
+
+A gather takes the 500 sources attempted longest ago, and a deferral is not an attempt. Feeds waiting on blocked or busy hosts therefore stayed at the front of every gather, and 500 of them would have kept every other feed from being queued. A deferral now moves `not_before` to its retry time, so the feed leaves the gather until then. Its delayed job is what runs it; if that job is lost, the next gather after that time queues it again.
+
+### A failure reason is the root cause's message
+
+**Where:** `src/features/feeds/source-data-service.ts`, `failureReason()`
+
+Drizzle's error message contains the query and every parameter, so a failed article write used to store whole article bodies as the source's failure reason. The driver's error at the end of the `cause` chain says what went wrong. The text is not shortened, because the status `classifyFetchFailure` looks for comes after the URL (ADR 0016).
+
 ### No feed goes unasked for more than two weeks
 
 **Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/source-schedule-policy.ts`, `longestSilenceMs`
@@ -189,7 +215,7 @@ A never-fetched source is due because `not_before` defaults to the Unix epoch. `
 
 **Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/websub-state-service.ts`, `markWebSubVerified()`, `markWebSubFailed()`; `src/features/feeds/source-schedule-policy.ts`, `webSubFallbackPollMs`
 
-A `feed` source is gated only by `notBefore`, which `successSource` and `failSource` write, so nothing is computed at read time. A verified subscription sets kind `websub`, polled once a day by `lastAttempt` as a safety net for dropped pushes; it ignores `notBefore`, which a `Cache-Control` value would otherwise pull inside a day. A failed subscription returns to kind `feed`, because a dead one marked `websub` would be checked only daily with no push to make up for it.
+A `feed` source is gated only by `notBefore`, which `successSource`, `failSource` and `postponeSource` write, so nothing is computed at read time. A verified subscription sets kind `websub`, polled once a day by `lastAttempt` as a safety net for dropped pushes; it ignores `notBefore`, which a `Cache-Control` value would otherwise pull inside a day. A failed subscription returns to kind `feed`, because a dead one marked `websub` would be checked only daily with no push to make up for it.
 
 ### One ParseSource job per source, and a refresh that cannot merge waits on a marker the next run takes
 
@@ -410,6 +436,12 @@ A 3xx, a 4xx or a hub URL the outbound policy rejects marks the subscription `fa
 
 Plain RSS often advertises its hub with `atom:link`, so both `link` and `atom:link` elements count. For an XML feed the first `hub` and `self` links come from the tree the feed parser already built, so the body is not parsed a second time, and markup inside an article's CDATA can never pose as the feed's hub. An HTML page has no such tree and is still scanned with `HTMLRewriter`. Hub and topic URLs come from feed content or headers, so they pass the same URL policy as every outbound request.
 
+### Link headers are split at the links, not at commas
+
+**Where:** `src/features/feeds/websub.ts`, `parseLinkHeaderRels()`
+
+A URL or a quoted title in a `Link` header may contain a comma, and splitting there lost the hub, so the feed was never subscribed. One link may also carry several relations (`rel="alternate self"`), and each counts.
+
 ### Discovery answers first, and the dialog probes candidates one at a time
 
 **Where:** `src/features/feeds/feed-requests.ts`, `find`, `probeWebSub`; `src/features/feeds/routes.ts`, `GET /api/websub`; `src/spa/feed-discovery.tsx`, `probeWebSub()`; `src/spa/discovery-behavior.ts`, `webSubProbeCandidates()`; `src/spa/sw.ts`, `respond()`
@@ -432,7 +464,7 @@ Subscribing again is idempotent at the hub, so retrying `pending` heals a verifi
 
 **Where:** `src/features/feeds/websub.ts`, `resolveLeaseSeconds()`
 
-`hub.lease_seconds` is a query parameter and can be absent, empty, non-numeric, negative or infinite. Anything else falls back to one day rather than a lease that has already expired or never expires.
+`hub.lease_seconds` is a query parameter and can be absent, empty, non-numeric, negative or infinite. Anything else falls back to one day rather than a lease that has already expired or never expires. A longer lease is capped at a year, because a finite number can still be past the last date JavaScript can hold.
 
 ## Parsing and sanitizing
 
@@ -450,9 +482,21 @@ Feed XML is parsed directly from `Bun.XML.parse(..., { compact: false })` in a s
 
 ### repairXml fixes only what cannot change a well-formed parse
 
-**Where:** `src/features/feeds/xml.ts`, `repairXml()`, `parseRepairingXml()`
+**Where:** `src/features/feeds/xml.ts`, `afterMisc()`, `repairXml()`, `parseRepairingXml()`
 
 It removes text before the first tag, characters XML cannot hold and anything after the root's end tag (a WordPress cache plugin appends a `<script>`), escapes a bare `&`, and decodes HTML named entities. CDATA and comments are left whole, an unknown entity or one decoding to markup (`&LT;`) stays escaped, and mismatched end tags are not repaired, since that means guessing structure. `parseRepairingXml` tries the original first and, if the repair also fails, throws the original error.
+
+Both patterns must stay linear, because the document is hostile input and a pattern blocks the worker's event loop. A lazy `[\s\S]*?-->` inside the repeated prolog group let one comment also match as two, so 26 empty comments (184 bytes) took two seconds and each one more doubled it. An unclosed CDATA section or comment matches to the end of the text, since rescanning from every opener is quadratic and the document cannot parse either way.
+
+The prolog is walked with `indexOf` rather than matched by one pattern. A pattern that repeats per character gave up without an error on a 12 MB comment, which let a DOCTYPE with entity declarations behind it past `rejectXmlEntityDeclarations`. That check accepts only a DOCTYPE it can read to its end without an internal subset, and refuses any other: looking for the `[` instead missed one behind a quoted `>` (`SYSTEM "a>b" [`).
+
+### An item body is HTML after one decode, unless it holds no tag
+
+**Where:** `src/features/feeds/xml-feed-parser.ts`, `htmlContent()`, `innerHtml()`
+
+The XML parser has already undone the feed's own escaping, so a second decode turns the text of a code sample (`<code>&lt;template&gt;</code>`) into live tags, which the sanitizer then drops. Some feeds do escape twice, so a body with no tag in it still gets the second decode. The code inherited from feed-parser 2.1.5 decoded every body twice; stopping that changed 82 of the 1,386 golden RSS and Atom articles, so each such article a feed still lists comes back unread once.
+
+An item without an id, and without a title or a link, is known by a hash of its body, and that hash was taken after both decodes. `guidBody` carries the twice-decoded text wherever it differs, through the preview cache too. Hashing the corrected body instead would store every such item again as a new article and bring back the ones a user had deleted.
 
 ### parseXmlFeed projects RSS, RDF and Atom in one pass over Bun.XML
 
@@ -544,7 +588,7 @@ A provider block is waited out for at most two hours from the block itself, whic
 
 **Where:** `src/features/feeds/favicon-refresher.ts`, `reserveSlotScript`, `FaviconRefresher.reserveSlot()`, `FaviconRefresher.enqueueRefreshes()`
 
-Refreshes are enqueued with no delay because most hit the HTTP cache. Every refresh asks the same provider hosts and the limiter allows one background request per host per interval, so jobs woken together would each re-defer the others, about N²/6 runs for N sources (#1087). A deferred job instead queues for a slot of its own, one per interval plus slack, in the queue of every host that deferred it, so a block on one provider does not hold back jobs waiting only on others. Pacing is told apart from an origin's 429 by type, because a `Retry-After` shorter than the interval would otherwise defer forever, and the reservation is one Lua script so it is atomic across workers.
+Refreshes are enqueued with no delay because most hit the HTTP cache. Every refresh asks the same provider hosts and the limiter allows one background request per host per interval, so jobs woken together would each re-defer the others, about N²/6 runs for N sources (#1087). A deferred job instead queues for a slot of its own, one per interval plus slack, in the queue of every host that deferred it (the script is the rate limiter's, ADR 0013), so a block on one provider does not hold back jobs waiting only on others. Pacing is told apart from an origin's 429 by type, because a `Retry-After` shorter than the interval would otherwise defer forever, and the reservation is one Lua script so it is atomic across workers.
 
 ### A favicon refresh keeps a stable job id and a low priority
 
@@ -601,6 +645,8 @@ The dashboard renders folders in arrival order, and an OPML export of an unchang
 **Where:** `src/features/feeds/opml-import-service.ts`, `OpmlImportService`
 
 `user_folders` has no parent, so a nested OPML folder lands in the top-level folder of the same name. A feed the user already subscribes to keeps its folder and name.
+
+Sources are shared between users and one transaction creates all of a file's, so they are created in URL order before the tree is walked: two people importing the same feeds in a different order would otherwise wait on each other's rows and one import would fail as a deadlock.
 
 ### OPML import is lenient about empty bodies and malformed outlines
 

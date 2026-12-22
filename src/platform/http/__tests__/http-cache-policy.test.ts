@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   cacheable,
-  type CachedResponse,
+  type CachedMeta,
   currentAge,
   deltaSeconds,
   expiresAt,
@@ -204,8 +204,7 @@ describe("cacheable", () => {
 });
 
 describe("refresh", () => {
-  const stored: CachedResponse = {
-    body: Buffer.from("hi"),
+  const stored: CachedMeta = {
     expiresAt: at,
     headers: [
       ["etag", '"v1"'],
@@ -222,7 +221,6 @@ describe("refresh", () => {
     const nextHeaders = new Headers(next.headers);
     const stamped = Date.parse(nextHeaders.get("date") ?? "");
 
-    expect(next.body).toBe(stored.body);
     expect(next.status).toBe(stored.status);
     expect(nextHeaders.get("age")).toBeNull();
     expect(stamped).toBeGreaterThanOrEqual(before);

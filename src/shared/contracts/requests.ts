@@ -1,4 +1,4 @@
-import { type } from "arktype";
+import { type, type Traversal } from "arktype";
 import {
   base64Pattern,
   maxRelayPayloadChars,
@@ -12,18 +12,20 @@ import {
   normalizedWebUrl,
 } from "#shared/validation/arktype-policy.ts";
 
-import { maximumRequestIds } from "./limits.ts";
+import { maximumMarkedArticles, maximumRequestIds } from "./limits.ts";
 import type { SourceSort } from "./source-sort.ts";
 
 export const opmlUploadField = "opml";
 
 const id = type("number.integer >= 1");
-const idList = id
+const uniqueIds = (ids: readonly number[], ctx: Traversal) =>
+  new Set(ids).size === ids.length || ctx.mustBe("unique");
+const idList = id.array().atMostLength(maximumRequestIds).narrow(uniqueIds);
+const markedArticleIds = id
   .array()
-  .atMostLength(maximumRequestIds)
-  .narrow(
-    (ids, ctx) => new Set(ids).size === ids.length || ctx.mustBe("unique"),
-  );
+  .atLeastLength(1)
+  .atMostLength(maximumMarkedArticles)
+  .narrow(uniqueIds);
 const mailEnvelopeValue = type("string")
   .atMostLength(maxEmailAddressLength)
   .matching(/\S/);
@@ -58,12 +60,12 @@ export const findQuery = type({ "+": "delete", link: normalizedWebUrl });
 export const previewQuery = type({ "+": "delete", feedUrl: normalizedWebUrl });
 export const readArticlesRequest = type({
   "+": "delete",
-  articleIdList: idList.atLeastLength(1),
+  articleIdList: markedArticleIds,
   read: "boolean",
 });
 export const removeArticlesRequest = type({
   "+": "delete",
-  removedArticleIdList: idList.atLeastLength(1),
+  removedArticleIdList: markedArticleIds,
 });
 export const removeFolderRequest = type({ "+": "delete", removeFolderId: id });
 export const updateFolderRequest = type({

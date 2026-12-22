@@ -3,7 +3,11 @@ import {
   HttpDeferredError,
   HttpPacedError,
 } from "#platform/http/http-deferred-error.ts";
-import { defaultIntervals } from "#platform/http/http-rate-limiter.ts";
+import {
+  defaultIntervals,
+  reserveSlotScript,
+  slotGapMs,
+} from "#platform/http/http-rate-limiter.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import type { RefreshFaviconJob } from "#features/feeds/favicon-job-data.ts";
 import {
@@ -37,18 +41,7 @@ export type FaviconRefreshQueue = {
 };
 
 const slotPrefix = "favicon-refresh-slot:";
-const slotGapMs = defaultIntervals.background + 2_000;
-
-const reserveSlotScript = `
-local gap = tonumber(ARGV[2])
-local slot = tonumber(ARGV[1])
-for _, key in ipairs(KEYS) do
-  slot = math.max(slot, (tonumber(redis.call('GET', key)) or 0) + gap)
-end
-for _, key in ipairs(KEYS) do
-  redis.call('SET', key, string.format('%d', slot), 'PXAT', string.format('%d', slot + gap))
-end
-return slot`;
+const faviconSlotGapMs = slotGapMs(defaultIntervals);
 
 export class FaviconRefresher {
   constructor(
@@ -180,7 +173,7 @@ export class FaviconRefresher {
         keys.length.toString(),
         ...keys,
         Math.ceil(retryAt).toString(),
-        slotGapMs.toString(),
+        faviconSlotGapMs.toString(),
       ]),
     );
   }
