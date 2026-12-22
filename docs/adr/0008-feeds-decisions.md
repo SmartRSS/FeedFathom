@@ -482,11 +482,13 @@ Feed XML is parsed directly from `Bun.XML.parse(..., { compact: false })` in a s
 
 ### repairXml fixes only what cannot change a well-formed parse
 
-**Where:** `src/features/feeds/xml.ts`, `repairXml()`, `parseRepairingXml()`
+**Where:** `src/features/feeds/xml.ts`, `afterMisc()`, `repairXml()`, `parseRepairingXml()`
 
 It removes text before the first tag, characters XML cannot hold and anything after the root's end tag (a WordPress cache plugin appends a `<script>`), escapes a bare `&`, and decodes HTML named entities. CDATA and comments are left whole, an unknown entity or one decoding to markup (`&LT;`) stays escaped, and mismatched end tags are not repaired, since that means guessing structure. `parseRepairingXml` tries the original first and, if the repair also fails, throws the original error.
 
 Both patterns must stay linear, because the document is hostile input and a pattern blocks the worker's event loop. A lazy `[\s\S]*?-->` inside the repeated prolog group let one comment also match as two, so 26 empty comments (184 bytes) took two seconds and each one more doubled it. An unclosed CDATA section or comment matches to the end of the text, since rescanning from every opener is quadratic and the document cannot parse either way.
+
+The prolog is walked with `indexOf` rather than matched by one pattern. A pattern that repeats per character gave up without an error on a 12 MB comment, which let a DOCTYPE with entity declarations behind it past `rejectXmlEntityDeclarations`. That check accepts only a DOCTYPE it can read to its end without an internal subset, and refuses any other: looking for the `[` instead missed one behind a quoted `>` (`SYSTEM "a>b" [`).
 
 ### An item body is HTML after one decode, unless it holds no tag
 
