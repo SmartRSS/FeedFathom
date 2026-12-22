@@ -10,6 +10,7 @@ const interactivePrefix = "http-interactive:";
 const fallbackBlockMs = 5 * 60_000;
 const maximumBlockMs = 7 * 24 * 60 * 60_000;
 const waiterGraceMs = 1_000;
+const turnPrefix = "http-next-turn:";
 
 export type HostIntervals = { background: number; interactive: number };
 
@@ -34,6 +35,20 @@ local longest = math.max(current, tonumber(ARGV[1]))
 local value = string.format('%d', longest)
 redis.call('SET', KEYS[1], value, 'PXAT', value)
 return longest`;
+
+export const reserveSlotScript = `
+local gap = tonumber(ARGV[2])
+local slot = tonumber(ARGV[1])
+for _, key in ipairs(KEYS) do
+  slot = math.max(slot, (tonumber(redis.call('GET', key)) or 0) + gap)
+end
+for _, key in ipairs(KEYS) do
+  redis.call('SET', key, string.format('%d', slot), 'PXAT', string.format('%d', slot + gap))
+end
+return slot`;
+
+export const slotGapMs = (intervals: HostIntervals): number =>
+  intervals.background + 2_000;
 
 const registerWaiterScript = `
 redis.call('INCR', KEYS[1])
@@ -120,10 +135,14 @@ export class HttpRateLimiter {
         )) ?? "0",
       );
       if (waiters > 0) {
-        throw new HttpPacedError(Date.now() + this.intervals.background);
+        throw await this.pacedToTurn(
+          hostname,
+          this.intervals.background,
+          deadline,
+        );
       }
       const wait = await this.reserveGap(hostname, "background", deadline);
-      if (wait > 0) throw new HttpPacedError(Date.now() + wait);
+      if (wait > 0) throw await this.pacedToTurn(hostname, wait, deadline);
       return;
     }
 
@@ -164,6 +183,23 @@ export class HttpRateLimiter {
           .catch(() => undefined);
       }
     }
+  }
+
+  private async pacedToTurn(
+    hostname: string,
+    wait: number,
+    deadline: RequestDeadline,
+  ): Promise<HttpPacedError> {
+    const turn = await deadline.run(
+      this.redis.send("EVAL", [
+        reserveSlotScript,
+        "1",
+        `${turnPrefix}${hostname}`,
+        Math.ceil(Date.now() + wait).toString(),
+        slotGapMs(this.intervals).toString(),
+      ]),
+    );
+    return new HttpPacedError(Number(turn));
   }
 
   private async reserveGap(

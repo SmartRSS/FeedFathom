@@ -564,7 +564,7 @@ A provider block is waited out for at most two hours from the block itself, whic
 
 **Where:** `src/features/feeds/favicon-refresher.ts`, `reserveSlotScript`, `FaviconRefresher.reserveSlot()`, `FaviconRefresher.enqueueRefreshes()`
 
-Refreshes are enqueued with no delay because most hit the HTTP cache. Every refresh asks the same provider hosts and the limiter allows one background request per host per interval, so jobs woken together would each re-defer the others, about N²/6 runs for N sources (#1087). A deferred job instead queues for a slot of its own, one per interval plus slack, in the queue of every host that deferred it, so a block on one provider does not hold back jobs waiting only on others. Pacing is told apart from an origin's 429 by type, because a `Retry-After` shorter than the interval would otherwise defer forever, and the reservation is one Lua script so it is atomic across workers.
+Refreshes are enqueued with no delay because most hit the HTTP cache. Every refresh asks the same provider hosts and the limiter allows one background request per host per interval, so jobs woken together would each re-defer the others, about N²/6 runs for N sources (#1087). A deferred job instead queues for a slot of its own, one per interval plus slack, in the queue of every host that deferred it (the script is the rate limiter's, ADR 0013), so a block on one provider does not hold back jobs waiting only on others. Pacing is told apart from an origin's 429 by type, because a `Retry-After` shorter than the interval would otherwise defer forever, and the reservation is one Lua script so it is atomic across workers.
 
 ### A favicon refresh keeps a stable job id and a low priority
 

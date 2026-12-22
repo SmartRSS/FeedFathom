@@ -27,7 +27,13 @@ Background work is the poller, which has other sources to poll and can come back
 
 **Where:** `src/platform/http/http-deferred-error.ts`, `HttpPacedError`; `src/features/feeds/favicon-refresher.ts`
 
-A block the origin asked for raises `HttpDeferredError`. A deferral caused by this instance's per-host interval raises the subclass `HttpPacedError`, so a caller can tell the two apart. A paced deferral always clears within one interval whatever the origin says, so `favicon-refresher` never counts it toward its deferral horizon. Folding it back into `HttpDeferredError` would let routine pacing give up on favicons.
+A block the origin asked for raises `HttpDeferredError`. A deferral caused by this instance's per-host interval raises the subclass `HttpPacedError`, so a caller can tell the two apart. A paced deferral always clears once the callers ahead of it have had their turn, whatever the origin says, so `favicon-refresher` never counts it toward its deferral horizon. Folding it back into `HttpDeferredError` would let routine pacing give up on favicons.
+
+### Paced background callers queue for turns
+
+**Where:** `src/platform/http/http-rate-limiter.ts`, `reserveSlotScript`, `slotGapMs()`, `HttpRateLimiter.pacedToTurn()`
+
+A gather queues every due feed at once, and N feeds on one host used to retry together each time the host came free: one went through and the rest deferred again, about N²/2 runs for N feeds. Each paced caller now books a turn of its own, one background interval plus two seconds of slack apart, so N feeds take about 2N runs. The slack absorbs the lateness of a delayed job. A turn is a time to try again, not a reservation: a person's request still goes first, and the caller it displaces books another turn. The favicon refresher books its slots with the same script under its own keys, because its jobs wait on several hosts at once (ADR 0008).
 
 ### The interactive waiter counter expires on its own and never goes negative
 
