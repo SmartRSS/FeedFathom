@@ -65,6 +65,12 @@ A feed can list the same `(source, guid)` twice, and PostgreSQL rejects an `ON C
 
 The return value counts inserted rows, rows whose content or timestamps changed, and rows a newer subscription could not see until this write re-stamped them; zero means no recount. RETURNING sees only the new row, so the old `updated_at` and visibility are read first, and a concurrent write in between can only make the count too high. `updated_at` is compared as text because a JS Date drops microseconds. Enclosures are written on every update but are not part of the change test: an attachment is not a revision, and rows stored before enclosures existed would all read as rewritten.
 
+### Articles that would store nothing new never reach the upsert
+
+**Where:** `src/features/feeds/article-data-service.ts`, `storesNothingNew()`, `batchUpsertArticles()`
+
+`INSERT … ON CONFLICT DO UPDATE` builds the whole proposed row, including the generated `search_vector`, before it looks for a conflict, so a poll that changed nothing still parsed every article's text into lexemes. The read that precedes the upsert therefore also fetches the stored fields and an MD5 of the content, and identical articles are dropped, or only re-stamped once the throttle says so; that UPDATE leaves the generated column alone. For 50 unchanged articles of 40 KB PostgreSQL's time per poll fell from about 240 ms to 3 ms, and with one new article among them from 230 ms to 12 ms. The check only ever lets more through: the upsert's own conditions still decide what changes, including against a concurrent writer.
+
 ### An unchanged article is re-stamped only after the throttle, unless a newer subscription needs it
 
 **Where:** `src/features/feeds/article-data-service.ts`, `batchUpsertArticles()`; `src/features/feeds/retention.ts`, `lastSeenBumpThrottleHours`; `src/features/feeds/feed-parser.ts`, `FeedParser.parseSource()`

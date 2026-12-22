@@ -26,7 +26,8 @@ const articleWrites: string[] = [];
 const drizzleConnection = drizzle(new SQL(databaseUrl), {
   logger: {
     logQuery(query) {
-      if (/insert into "articles"/iu.test(query)) articleWrites.push(query);
+      if (/(?:insert into|update) "articles"/iu.test(query))
+        articleWrites.push(query);
     },
   },
   schema,
@@ -397,4 +398,17 @@ test("enclosures are stored as a JSON array and read back as one", async () => {
       url: "https://1.1.1.1/episode.mp3",
     },
   ]);
+});
+
+test("a new article is stored without writing the unchanged ones", async () => {
+  await subscribe("reader@example.test", client`NOW() - INTERVAL '60 days'`);
+  await parse(rss(items));
+  const before = await rowVersions();
+
+  await parse(rss([{ content: "fourth body", guid: "four" }, ...items]));
+
+  const { four, ...others } = await rowVersions();
+  expect(four).toBeDefined();
+  expect(others).toEqual(before);
+  expect(published.at(-1)).toEqual([sourceId, 1]);
 });
