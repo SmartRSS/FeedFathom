@@ -13,6 +13,7 @@ const feedItemFields = {
   "cap?": capAlertSchema,
   content: "string | null",
   description: "string | null",
+  "guidBody?": "string",
   id: "string | null",
   "language?": "string",
   "media?": type({
@@ -86,8 +87,9 @@ const baseArticleGuid = (
   if (item.id) return item.id;
   if (item.url && item.title) return `${item.url}_${item.title}`;
   const hashInput = [
-    item.content,
-    item.description,
+    ...(item.guidBody === undefined
+      ? [item.content, item.description]
+      : [item.guidBody]),
     item.title,
     parsedFeed.title,
     parsedFeed.url,

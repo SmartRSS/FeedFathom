@@ -494,7 +494,9 @@ The prolog is walked with `indexOf` rather than matched by one pattern. A patter
 
 **Where:** `src/features/feeds/xml-feed-parser.ts`, `htmlContent()`, `innerHtml()`
 
-The XML parser has already undone the feed's own escaping, so a second decode turns the text of a code sample (`<code>&lt;template&gt;</code>`) into live tags, which the sanitizer then drops. Some feeds do escape twice, so a body with no tag in it still gets the second decode. The code inherited from feed-parser 2.1.5 decoded every body twice; stopping that changed 82 of the 1,386 golden RSS and Atom articles.
+The XML parser has already undone the feed's own escaping, so a second decode turns the text of a code sample (`<code>&lt;template&gt;</code>`) into live tags, which the sanitizer then drops. Some feeds do escape twice, so a body with no tag in it still gets the second decode. The code inherited from feed-parser 2.1.5 decoded every body twice; stopping that changed 82 of the 1,386 golden RSS and Atom articles, so each such article a feed still lists comes back unread once.
+
+An item without an id, and without a title or a link, is known by a hash of its body, and that hash was taken after both decodes. `guidBody` carries the twice-decoded text wherever it differs, through the preview cache too. Hashing the corrected body instead would store every such item again as a new article and bring back the ones a user had deleted.
 
 ### parseXmlFeed projects RSS, RDF and Atom in one pass over Bun.XML
 
