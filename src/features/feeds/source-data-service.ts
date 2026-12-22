@@ -88,6 +88,13 @@ export const hasSqlState = (
   return "cause" in error && hasSqlState(error.cause, state, depth + 1);
 };
 
+export function failureReason(error: unknown): string {
+  let root = error;
+  while (root instanceof Error && root.cause instanceof Error)
+    root = root.cause;
+  return root instanceof Error ? root.message : String(root);
+}
+
 type SourceUrlUpdateResult = "conflict" | "not-found" | "updated";
 
 export class SourcesDataService {

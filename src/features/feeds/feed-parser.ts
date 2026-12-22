@@ -26,7 +26,10 @@ import {
   nextPollAt,
   pollFloorMs,
 } from "#features/feeds/source-schedule-policy.ts";
-import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
+import {
+  failureReason,
+  type SourcesDataService,
+} from "#features/feeds/source-data-service.ts";
 import { discoverWebSub, hasHeaderWebSubHub } from "#features/feeds/websub.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
 import type { ArticleEventPublisher } from "#features/feeds/article-events.ts";
@@ -191,12 +194,13 @@ export class FeedParser {
           source.id,
           deferral.retryAt,
         );
+        throw deferral;
+      }
       console.error(`parseSource failed for ${source.url}`, error_);
 
-      const message = error_ instanceof Error ? error_.message : String(error_);
       await this.sourcesDataService.failSource(
         source.id,
-        message,
+        failureReason(error_),
         error_ instanceof FeedGoneError,
       );
       if (source.trigger === "manual")
