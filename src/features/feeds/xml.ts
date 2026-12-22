@@ -14,9 +14,9 @@ export const rejectXmlEntityDeclarations = (xml: string): void => {
 };
 
 const rootNamePattern =
-  /^(?:\s|<\?[\s\S]*?\?>|<!--[\s\S]*?-->|<!DOCTYPE\b[^[>]*>)*<([A-Za-z_][\w.:-]*)/;
+  /^(?:\s|<\?(?:[^?]|\?(?!>))*\?>|<!--(?:[^-]|-(?!->))*-->|<!DOCTYPE\b[^[>]*>)*<([A-Za-z_][\w.:-]*)/;
 const ampersandPattern =
-  /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|&(?!#(?:\d+|x[\da-fA-F]+);|(?:amp|lt|gt|quot|apos);)(?:([A-Za-z][A-Za-z\d]*);)?/g;
+  /<!\[CDATA\[(?:[\s\S]*?\]\]>|[\s\S]*)|<!--(?:[\s\S]*?-->|[\s\S]*)|&(?!#(?:\d+|x[\da-fA-F]+);|(?:amp|lt|gt|quot|apos);)(?:([A-Za-z][A-Za-z\d]*);)?/g;
 
 export const repairXml = (xml: string): string => {
   let repaired = xmlSafeText(xml.trimStart());

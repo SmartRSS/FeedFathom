@@ -99,6 +99,18 @@ describe("repairXml", () => {
     );
   });
 
+  test("reads a long prolog and unclosed sections in linear time", () => {
+    const prolog = "<!---->".repeat(5_000) + "<?a?>".repeat(5_000);
+    expect(repairXml(`${prolog}<rss>&x</rss>junk`)).toBe(
+      `${prolog}<rss>&amp;x</rss>`,
+    );
+    expect(repairXml(`${prolog}1&`)).toBe(`${prolog}1&amp;`);
+    for (const opener of ["<![CDATA[", "<!--"]) {
+      const unclosed = opener.repeat(200_000);
+      expect(repairXml(`<rss>&${unclosed}`)).toBe(`<rss>&amp;${unclosed}`);
+    }
+  });
+
   test("leaves a well-formed document parsing the same", () => {
     const xml = `<?xml version="1.0"?>
 <!DOCTYPE rss PUBLIC "-//Netscape Communications//DTD RSS 0.91//EN" "http://my.netscape.com/publish/formats/rss-0.91.dtd">
