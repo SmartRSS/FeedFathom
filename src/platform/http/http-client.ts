@@ -1,6 +1,6 @@
 import {
   cacheable,
-  type CachedResponse,
+  type CachedMeta,
   expiresAt,
   isFresh,
   refresh,
@@ -189,9 +189,12 @@ export class HttpClient {
     const parsedUrl = parseHttpUrl(url);
     const cached = await this.cacheStore.getCached(url, deadline);
     if (cached && isFresh(cached) && !options.skipCache) {
-      const response = this.fromCached(cached);
-      deadline.assertActive();
-      return response;
+      const body = await this.cacheStore.getBody(url, deadline);
+      if (body) {
+        const response = this.fromCached(cached, body);
+        deadline.assertActive();
+        return response;
+      }
     }
 
     const hostname = parsedUrl.hostname;
@@ -213,18 +216,20 @@ export class HttpClient {
       deadline,
       cached && validatorsOf(cached),
     );
-    if (
+    const revalidated =
       response.status === notModifiedStatus &&
       cached &&
       sameUrl(response.url || url, cached.url)
-    ) {
+        ? await this.cacheStore.getBody(url, deadline)
+        : undefined;
+    if (cached && revalidated) {
       response.destroy();
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
       if (storageAllowed(refreshedHeaders))
-        await this.cacheStore.saveCached(url, refreshed, deadline);
+        await this.cacheStore.saveRevalidated(url, refreshed, deadline);
       else await this.cacheStore.delete(url, deadline);
-      const result = this.fromCached(refreshed);
+      const result = this.fromCached(refreshed, revalidated);
       deadline.assertActive();
       return { ...result, redirectedPermanently: permanent };
     }
@@ -326,10 +331,10 @@ export class HttpClient {
       await this.rateLimiter.block(hostname, until, deadline);
   }
 
-  private fromCached(response: CachedResponse): HttpResponse {
+  private fromCached(response: CachedMeta, body: Buffer): HttpResponse {
     return {
       cached: true,
-      data: copyBody(response.body),
+      data: copyBody(body),
       freshUntil: response.expiresAt > Date.now() ? response.expiresAt : null,
       headers: new Headers(response.headers),
       redirectedPermanently: false,
@@ -374,7 +379,7 @@ export class HttpClient {
   }
 }
 
-function validatorsOf(cached: CachedResponse): Validators {
+function validatorsOf(cached: CachedMeta): Validators {
   const stored = new Headers(cached.headers);
   const headers = new Headers();
   const etag = stored.get("etag");

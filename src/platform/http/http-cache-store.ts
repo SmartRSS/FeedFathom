@@ -1,4 +1,5 @@
 import {
+  type CachedMeta,
   type CachedResponse,
   cachedMeta,
 } from "#platform/http/http-cache-policy.ts";
@@ -24,6 +25,9 @@ const cacheRetentionMs = 7 * 24 * 60 * 60_000;
 export const maximumFeedBodyBytes = 24 * 1024 * 1024;
 export const maximumFeedBodyMebibytes = maximumFeedBodyBytes / (1024 * 1024);
 const maximumCacheMetaCharacters = 64 * 1024;
+
+const retentionMs = ({ expiresAt }: CachedMeta): number =>
+  Math.max(0, expiresAt - Date.now()) + cacheRetentionMs;
 
 const releaseCacheLockScript =
   "if redis.call('get', KEYS[1]) == ARGV[1] then return redis.call('del', KEYS[1]) else return 0 end";
@@ -88,35 +92,58 @@ export class HttpCacheStore {
   async getCached(
     url: string,
     deadline: RequestDeadline,
-  ): Promise<CachedResponse | undefined> {
+  ): Promise<CachedMeta | undefined> {
     const [metaKey, bodyKey] = this.entryKeys(url);
-    const [metaRaw, bodyRaw] = await deadline.run(
-      Promise.all([this.redis.get(metaKey), this.redis.getBuffer(bodyKey)]),
+    const [metaRaw, bodyLength] = await deadline.run(
+      Promise.all([
+        this.redis.get(metaKey),
+        this.redis.send("STRLEN", [bodyKey]).then(Number),
+      ]),
     );
-    if (metaRaw === null && bodyRaw === null) return undefined;
+    if (metaRaw === null && bodyLength === 0) return undefined;
     if (
       metaRaw !== null &&
-      bodyRaw !== null &&
+      bodyLength > 0 &&
       Buffer.byteLength(metaRaw) <= maximumCacheMetaCharacters &&
-      bodyRaw.byteLength <= maximumFeedBodyBytes
+      bodyLength <= maximumFeedBodyBytes
     ) {
       try {
         const parsed: unknown = JSON.parse(metaRaw);
         if (cachedMeta.allows(parsed)) {
           parseHttpUrl(parsed.url);
-          return {
-            ...parsed,
-            body: Buffer.from(
-              bodyRaw.buffer,
-              bodyRaw.byteOffset,
-              bodyRaw.byteLength,
-            ),
-          };
+          return parsed;
         }
       } catch {}
     }
     await this.delete(url, deadline);
     return undefined;
+  }
+
+  async getBody(
+    url: string,
+    deadline: RequestDeadline,
+  ): Promise<Buffer | undefined> {
+    const [, bodyKey] = this.entryKeys(url);
+    const raw = await deadline.run(this.redis.getBuffer(bodyKey));
+    return raw === null
+      ? undefined
+      : Buffer.from(raw.buffer, raw.byteOffset, raw.byteLength);
+  }
+
+  async saveRevalidated(
+    url: string,
+    meta: CachedMeta,
+    deadline: RequestDeadline,
+  ): Promise<void> {
+    const [metaKey, bodyKey] = this.entryKeys(url);
+    const metaJson = JSON.stringify(meta);
+    if (Buffer.byteLength(metaJson) > maximumCacheMetaCharacters) {
+      await this.delete(url, deadline);
+      return;
+    }
+    const ttlMs = retentionMs(meta);
+    await deadline.run(this.redis.send("PEXPIRE", [bodyKey, ttlMs.toString()]));
+    await deadline.run(this.redis.set(metaKey, metaJson, "PX", ttlMs));
   }
 
   async saveCached(
@@ -125,8 +152,7 @@ export class HttpCacheStore {
     deadline: RequestDeadline,
   ): Promise<void> {
     const [metaKey, bodyKey] = this.entryKeys(url);
-    const ttlMs =
-      Math.max(0, response.expiresAt - Date.now()) + cacheRetentionMs;
+    const ttlMs = retentionMs(response);
     const { body, ...meta } = response;
     const metaJson = JSON.stringify(meta);
     if (

@@ -165,9 +165,15 @@ An ETag or a Last-Modified describes one resource. Sent to every hop, the Last-M
 
 A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect. A 304 is a fresh answer, so it does report one: a feed first fetched by a preview has no source row to persist the redirect on yet.
 
+### The stored body is read only to be answered with, and written only when it changed
+
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.getCached()`, `getBody()`, `saveRevalidated()`; `src/platform/http/http-client.ts`, `HttpClient.getWhileCacheLocked()`
+
+A lookup reads the metadata and the body's length. The body, up to 24 MiB, is loaded once the entry is fresh or the origin answered 304. Most lookups end sooner: every feed waiting its turn on a shared host looks its entry up each time it wakes. A 304 extends the stored body's expiry instead of writing the same bytes to Redis and its append-only file again.
+
 ### Metadata is written last and removed first
 
-**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`, `HttpCacheStore.saveRevalidated()`
 
 The entry is two keys. New metadata beside an old body would revalidate the old body with the new ETag, get 304 from then on and stick the feed, as in #1078. Written in this order, a failure part-way leaves an entry with no metadata, which is dropped on the next read. Both keys outlive the freshness by a week, so an entry with a long max-age can still be revalidated.
 

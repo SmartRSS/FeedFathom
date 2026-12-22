@@ -961,3 +961,51 @@ test("seedCache refuses an unsafe url", async () => {
     ),
   ).rejects.toBeInstanceOf(HttpPolicyError);
 });
+
+test("a paced poll never loads the stored body, and a 304 never writes it again", async () => {
+  const store = redis();
+  let bodyReads = 0;
+  let bodyWrites = 0;
+  const responses = [
+    nativeResponse("stored-feed", { headers: { etag: '"v1"' } }),
+    nativeResponse("", { status: 304 }),
+  ];
+  const client = new HttpClient(
+    {
+      ...store,
+      async getBuffer(key) {
+        bodyReads++;
+        return await store.getBuffer(key);
+      },
+      async set(key, value, ...options) {
+        if (typeof value !== "string") bodyWrites++;
+        return await store.set(key, value, ...options);
+      },
+    },
+    {
+      intervalMs: shortIntervals,
+      transport: async () => {
+        const response = responses.shift();
+        if (!response) throw new Error("Unexpected HTTP request");
+        return response;
+      },
+    },
+  );
+  const url = "https://1.1.1.1/feed";
+  await client.get(url, { priority: "background" });
+  expect(bodyWrites).toBe(1);
+
+  await expect(
+    client.get(url, { priority: "background" }),
+  ).rejects.toBeInstanceOf(HttpDeferredError);
+  expect(bodyReads).toBe(0);
+
+  const [bodyKey] = [...store.buffers.keys()];
+  const expiredAt = store.pttl(bodyKey!);
+  await Bun.sleep(shortInterval + 20);
+  const revalidated = await client.get(url, { priority: "background" });
+  expect(text(revalidated)).toBe("stored-feed");
+  expect(bodyReads).toBe(1);
+  expect(bodyWrites).toBe(1);
+  expect(store.pttl(bodyKey!)).toBeGreaterThan(expiredAt - shortInterval);
+});
