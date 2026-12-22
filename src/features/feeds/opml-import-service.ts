@@ -17,7 +17,7 @@ type PendingImportNode = {
 export class OpmlImportService {
   constructor(
     private readonly drizzleConnection: BunSQLDatabase<typeof schema>,
-    private readonly sourceJobs: Pick<SourceJobs, "refresh">,
+    private readonly sourceJobs: Pick<SourceJobs, "fetchSubscribed">,
     private readonly sourcesDataService: Pick<SourcesDataService, "addSource">,
     private readonly userEventPublisher?: Pick<UserEventPublisher, "publish">,
   ) {}
@@ -106,6 +106,6 @@ export class OpmlImportService {
     );
 
     if (sourceIds.length > 0) this.userEventPublisher?.publish(userId);
-    await this.sourceJobs.refresh(sourceIds);
+    await this.sourceJobs.fetchSubscribed(sourceIds);
   }
 }

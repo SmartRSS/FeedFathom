@@ -111,11 +111,11 @@ Every caller reads only a 200. A stored 304 has no body to serve and would be re
 
 A 502 or a 403 says nothing about the stored feed, so its validators stay and the next poll is still conditional. Only a 200 that may not be stored, a 404 and a 410 delete the entry.
 
-### Per-requester responses never enter the shared cache
+### A private or cookie-setting response is stored, without the cookie
 
-**Where:** `src/platform/http/http-cache-policy.ts`, `sharedCacheAllowed()`
+**Where:** `src/platform/http/http-cache-policy.ts`, `storageAllowed()`, `cacheable()`, `refresh()`
 
-The cache is shared by every user of the instance. A response carrying `no-store`, `private`, `Vary: *` or a `Set-Cookie` belongs to one requester, and replaying it to another user would leak data, so it is never stored.
+Only `no-store` and `Vary: *` keep a response out of the cache. RFC 9111 bars a shared cache from storing `private` because it could hand one requester's data to another, but every request here is anonymous: it carries no cookie, no credentials and nothing about the user, so the origin has one requester, this instance. Feeds behind Cloudflare set a bot-management cookie on every response, and GitHub's say `private`; refusing both meant a full body on every poll of feeds that send an `ETag`. The cookie itself is dropped before the entry is written and is never sent back. If a request ever carries a user's credentials, it must bypass this cache.
 
 ### Freshness rules are conservative toward origins and intermediaries
 
@@ -123,11 +123,17 @@ The cache is shared by every user of the instance. A response carrying `no-store
 
 A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age, and is capped at 2^31 as RFC 9111 1.2.2 asks; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
 
+### Nothing counts as fresh for more than a week
+
+**Where:** `src/platform/http/http-cache-policy.ts`, `maximumFreshnessMs`, `isFresh()`
+
+A year of `max-age` is meant for a file whose URL changes with its content. On a feed it is a mistake, and followed to the letter it froze one source in production from September 2026 to September 2027. A cache may always revalidate early (RFC 9111 4.2), and once a week that costs one conditional request. An entry stored before the cap can still claim more than a week, so `isFresh` does not believe it.
+
 ### Freshness is reported even when the response is not stored
 
 **Where:** `src/platform/http/http-client.ts`, `HttpResponse.freshUntil`
 
-`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with a cookie forbids the store, not the hour, so the poller still waits it out.
+`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with `no-store` forbids the copy, not the hour, so the poller still waits it out.
 
 ### A stale response with a validator is still cached, under its final URL
 

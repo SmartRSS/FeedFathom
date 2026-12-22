@@ -30,6 +30,8 @@ import {
 import {
   clampToPollFloor,
   failureBackoffMaxSteps,
+  goneRetryMs,
+  longestSilenceMs,
   pollFloorMs,
   webSubFallbackPollMs,
 } from "#features/feeds/source-schedule-policy.ts";
@@ -218,7 +220,16 @@ export class SourcesDataService {
       .from(sources)
       .where(
         or(
-          and(eq(sources.kind, "feed"), lte(sources.notBefore, sql`NOW()`)),
+          and(
+            eq(sources.kind, "feed"),
+            or(
+              lte(sources.notBefore, sql`NOW()`),
+              lt(
+                sources.lastAttempt,
+                sql`NOW() - ${longestSilenceMs} * INTERVAL '1 millisecond'`,
+              ),
+            ),
+          ),
           and(
             eq(sources.kind, "websub"),
             or(
@@ -298,7 +309,12 @@ export class SourcesDataService {
     try {
       const updated = await this.drizzleConnection
         .update(sources)
-        .set({ recentFailureDetails: "", recentFailures: 0, url: newUrl })
+        .set({
+          notBefore: sql`CASE WHEN ${sources.recentFailures} > 0 THEN NOW() ELSE ${sources.notBefore} END`,
+          recentFailureDetails: "",
+          recentFailures: 0,
+          url: newUrl,
+        })
         .where(eq(sources.url, oldUrl))
         .returning({ id: sources.id });
       return updated.length > 0 ? "updated" : "not-found";
@@ -361,12 +377,17 @@ export class SourcesDataService {
       .where(eq(sources.id, sourceId));
   }
 
-  public async failSource(sourceId: number, reason = "") {
+  public async failSource(sourceId: number, reason = "", gone = false) {
+    const failures = sql`LEAST(${sources.recentFailures} + 1, ${failureBackoffMaxSteps})`;
+    const backoffMs = sql`${pollFloorMs} * ${failures} * ${failures}`;
+    const waitMs = gone
+      ? sql`CASE WHEN ${sources.recentFailures} > 0 THEN ${goneRetryMs}::integer ELSE ${pollFloorMs}::integer END`
+      : backoffMs;
     await this.drizzleConnection
       .update(sources)
       .set({
         lastAttempt: new Date(),
-        notBefore: sql`NOW() + ${pollFloorMs} * INTERVAL '1 millisecond' * LEAST(${sources.recentFailures} + 1, ${failureBackoffMaxSteps})`,
+        notBefore: sql`NOW() + (${waitMs}) * INTERVAL '1 millisecond'`,
         recentFailureDetails: reason,
         recentFailures: sql`${sources.recentFailures} + 1`,
       })

@@ -225,7 +225,7 @@ async function postSubscribeHandler(
       async () => {
         if (isEmail) return;
         if (snapshot === null) {
-          await sourceJobs.refresh([sourceId]);
+          await sourceJobs.fetchSubscribed([sourceId]);
           return;
         }
         const imported = await feedRequests
@@ -235,7 +235,7 @@ async function postSubscribeHandler(
               `Stored preview import failed for source ${sourceId}; queueing a fetch:`,
               error,
             );
-            await sourceJobs.refresh([sourceId]);
+            await sourceJobs.fetchSubscribed([sourceId]);
             return undefined;
           });
         if (imported && "invalid" in imported)
@@ -283,15 +283,20 @@ const webSubRoutes = ({ sourceJobs, websubStateService }: FeedRouteServices) =>
           params.token,
         );
         if (!source) return status(404);
-        if (query["hub.mode"] !== "subscribe") return status(404);
         if (query["hub.topic"] !== source.websubTopicUrl) return status(404);
+        if (query["hub.mode"] === "denied") {
+          await websubStateService.markWebSubFailed(source.id);
+          return new Response(null, { status: 204 });
+        }
+        const challenge = query["hub.challenge"];
+        if (query["hub.mode"] !== "subscribe" || !challenge) return status(404);
 
         const leaseSeconds = resolveLeaseSeconds(query["hub.lease_seconds"]);
         await websubStateService.markWebSubVerified(
           source.id,
           new Date(Date.now() + leaseSeconds * 1_000),
         );
-        return new Response(query["hub.challenge"], {
+        return new Response(challenge, {
           headers: { "Content-Type": "text/plain" },
         });
       },

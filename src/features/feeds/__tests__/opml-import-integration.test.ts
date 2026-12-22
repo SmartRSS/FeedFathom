@@ -14,7 +14,7 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
   const importer = new OpmlImportService(
     connection,
     {
-      async refresh(ids) {
+      async fetchSubscribed(ids) {
         queued.push(...ids);
       },
     },
@@ -106,7 +106,7 @@ test("importing a different tree merges same-named folders and leaves existing s
   const importer = new OpmlImportService(
     connection,
     {
-      async refresh(ids) {
+      async fetchSubscribed(ids) {
         batches.push([...ids]);
       },
     },

@@ -16,7 +16,11 @@ const pushedBodyFreshMs = pollFloorMs;
 
 const sourceId = type("number.integer >= 1");
 
-const refreshJob = type({ "+": "reject", ids: sourceId.array() });
+const refreshJob = type({
+  "+": "reject",
+  ids: sourceId.array(),
+  "skipCache?": "boolean",
+});
 const discoveryJob = type({ "+": "reject", id: sourceId });
 const pushJob = type({
   "+": "reject",
@@ -32,6 +36,11 @@ export class SourceJobs {
   async refresh(ids: readonly number[]) {
     if (!ids.length) return;
     await this.workerJobs.add(SourceJobName.Refresh, { ids });
+  }
+
+  async fetchSubscribed(ids: readonly number[]) {
+    if (!ids.length) return;
+    await this.workerJobs.add(SourceJobName.Refresh, { ids, skipCache: false });
   }
 
   async discoverWebSub(id: number) {
@@ -67,8 +76,12 @@ export function createSourceJobHandlers({
   sourceEnqueuer,
 }: SourceJobHandlerServices): [string, WorkerJobHandler][] {
   const refresh = async (data: unknown) => {
-    const { ids } = checked(refreshJob, data, "refresh job");
-    await Promise.all(ids.map((id) => sourceEnqueuer.enqueueSource({ id })));
+    const { ids, skipCache } = checked(refreshJob, data, "refresh job");
+    await Promise.all(
+      ids.map((id) =>
+        sourceEnqueuer.enqueueSource({ id }, "manual", skipCache),
+      ),
+    );
   };
 
   const requestWebSubDiscovery = async (data: unknown) => {

@@ -159,6 +159,26 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
+### The next poll waits for the longest time the server or the feed asks for
+
+**Where:** `src/features/feeds/source-schedule-policy.ts`, `nextPollAt()`; `src/features/feeds/poll-hints.ts`, `readPollHints()`; `src/features/feeds/feed-parser.ts`, `FeedParser.fetchFeed()`
+
+The wait is the longer of the response's freshness and the feed's own hint: `<ttl>` in minutes, or `sy:updatePeriod` divided by `sy:updateFrequency`. It stays between the five-minute floor and a week. A time inside the feed's `skipHours` or `skipDays`, which are GMT, moves to the next hour outside them; a feed that skips every hour or every day is taken as a mistake. With no freshness and no hint the wait is 30 minutes. `max-age=0` and `no-cache` count as no freshness, because they say a stored copy must be revalidated, not how often to ask.
+
+The hints are read from the first 16 KiB of the text, before the first item, on every fetch. The limit also bounds what a hostile feed can cost the patterns that read it. A poll whose body hash is unchanged skips the parse, so hints read by the parser would be missing on most polls or would need a column. Comments and CDATA are removed first, so markup inside a description cannot pose as a hint.
+
+### A failing feed backs off to a day, a gone one to a week
+
+**Where:** `src/features/feeds/source-data-service.ts`, `failSource()`, `updateSourceUrl()`; `src/features/feeds/source-schedule-policy.ts`, `failureBackoffMaxSteps`, `goneRetryMs`; `src/features/feeds/feed-parser.ts`, `FeedGoneError`
+
+The wait after a failure is five minutes times the square of the failures in a row, up to 17 of them, which is a day. The square keeps the first retries close. After a feed has been down for a day the next try is about eight hours away; doubling would make it most of another day. A feed that answers 410 says it will not come back, so it is asked weekly. The first 410 is retried after five minutes like any failure, which guards against a stray one and lets the reader mark the feed as failing, since that takes two failures in a row (ADR 0010). A 410 from a remembered temporary redirect is about the redirect's target, so it counts as an ordinary failure and the source's own URL is asked next. Changing a failing source's URL makes it due at once, or a corrected address would wait out the old one's backoff.
+
+### No feed goes unasked for more than two weeks
+
+**Where:** `src/features/feeds/source-data-service.ts`, `getSourcesToProcess()`; `src/features/feeds/source-schedule-policy.ts`, `longestSilenceMs`
+
+Every wait written to `not_before` is at most a week, plus up to six days a feed's `skipDays` can add. A later `not_before` was written before that cap, and the source is due anyway.
+
 ### A new source is due at once through not_before's default
 
 **Where:** `src/platform/db/schemas/sources.ts`, `not_before`; `src/features/feeds/source-data-service.ts`, `SourcesDataService.getSourcesToProcess()`
@@ -179,9 +199,9 @@ The per-source job id is BullMQ's dedupe key (#813). A request for a waiting or 
 
 ### The server asks the worker to queue a refresh, so only the worker runs the coalescing protocol
 
-**Where:** `src/features/feeds/source-jobs.ts`, `SourceJobs.refresh()`, `createSourceJobHandlers()`; `src/features/feeds/routes.ts`, `postRefreshSourceHandler()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`; `src/features/feeds/opml-import-service.ts`, `OpmlImportService.insertTree()`; `src/features/jobs/__tests__/source-jobs-integration.test.ts`
+**Where:** `src/features/feeds/source-jobs.ts`, `SourceJobs.refresh()`, `SourceJobs.fetchSubscribed()`, `createSourceJobHandlers()`; `src/features/feeds/routes.ts`, `postRefreshSourceHandler()`; `src/features/feeds/routes.ts`, `postSubscribeHandler()`; `src/features/feeds/opml-import-service.ts`, `OpmlImportService.insertTree()`; `src/features/jobs/__tests__/source-jobs-integration.test.ts`
 
-The job ids, the merge script and the pending-refresh marker above are a protocol the worker may one day implement in another language, so only worker code calls `enqueueSource`. A refresh click, a subscription with no snapshot or whose snapshot import failed, and an OPML import each add one `REFRESH_SOURCES` job with the source ids; an import sends every source it subscribed in that one job. The worker calls `enqueueSource` once per id with the defaults the server used (`manual`, cache bypassed).
+The job ids, the merge script and the pending-refresh marker above are a protocol the worker may one day implement in another language, so only worker code calls `enqueueSource`. A refresh click, a subscription with no snapshot or whose snapshot import failed, and an OPML import each add one `REFRESH_SOURCES` job with the source ids; an import sends every source it subscribed in that one job. The worker calls `enqueueSource` once per id as `manual`. Only a refresh click bypasses the cache, the explicit signal ADR 0003 asks for. Subscribing and importing accept a fresh cached copy, so an import of feeds the instance already polls sends the publishers nothing.
 
 The job has no job id, so nothing merges at this hop: N refresh requests are N jobs and then N `enqueueSource` calls, which coalesce onto the ParseSource job exactly as N server requests did. The TLA+ model already lets any of its requests call `enqueueSource` at any point against the poll, the run and the post-finish requeue, and it does not know who the caller is, so moving the caller changes no modeled step. The hop only moves each call later, after the route has answered. A job id at the hop was rejected: BullMQ would drop the later request, and a cache bypass queued behind a cache-eligible push would be lost unless the hop had a merge of its own.
 
@@ -341,6 +361,12 @@ The hub calls the callback, not a signed-in reader. Inside `signedInRoutes` ever
 **Where:** `src/features/feeds/routes.ts`, `createFeedRoutes()`
 
 The spec makes 404 the way a hub learns a subscription failed or was deleted. Any other answer to an unknown token, wrong mode or mismatched topic leaves the hub retrying forever.
+
+### A hub's denial ends the subscription
+
+**Where:** `src/features/feeds/routes.ts`, the WebSub callback route
+
+A hub may answer a subscription request, or end a running subscription, with `hub.mode=denied` and no challenge (WebSub 5.2). It counts as a refusal: the source is marked `failed`, returns to polling and is not offered to the hub again. The random callback token authenticates the hub, as it does for a verification.
 
 ### The push body is capped while it streams in
 

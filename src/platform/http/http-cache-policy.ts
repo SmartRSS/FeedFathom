@@ -16,6 +16,14 @@ export type CachedResponse = typeof cachedMeta.infer & {
 
 const maximumDeltaSeconds = 2 ** 31;
 
+const maximumFreshnessMs = 7 * 24 * 60 * 60_000;
+
+const freshFor = (receivedAt: number, ms: number) =>
+  receivedAt + Math.min(maximumFreshnessMs, Math.max(0, ms));
+
+export const isFresh = ({ expiresAt: expiry }: { expiresAt: number }) =>
+  expiry > Date.now() && expiry <= Date.now() + maximumFreshnessMs;
+
 export function deltaSeconds(value: string): number | undefined {
   const match = /^(?:"(\d+)"|(\d+))$/.exec(value.trim());
   if (!match) return undefined;
@@ -31,19 +39,14 @@ export function currentAge(headers: Headers, receivedAt: number): number {
   return Math.max(apparentAge, age * 1_000);
 }
 
-export function sharedCacheAllowed(headers: Headers): boolean {
+export function storageAllowed(headers: Headers): boolean {
   const directives = new Set(
     (headers.get("cache-control") ?? "")
       .toLowerCase()
       .split(",")
       .map((directive) => directive.trim().split("=", 1)[0]),
   );
-  return !(
-    directives.has("no-store") ||
-    directives.has("private") ||
-    headers.get("vary")?.trim() === "*" ||
-    headers.has("set-cookie")
-  );
+  return !(directives.has("no-store") || headers.get("vary")?.trim() === "*");
 }
 
 export function expiresAt(
@@ -70,7 +73,7 @@ export function expiresAt(
   if (maxAgeValue !== undefined) {
     const maxAge = deltaSeconds(maxAgeValue);
     if (maxAge === undefined) return receivedAt;
-    return receivedAt + Math.max(0, maxAge * 1_000 - age);
+    return freshFor(receivedAt, maxAge * 1_000 - age);
   }
 
   const expires = Date.parse(headers.get("expires") ?? "");
@@ -80,7 +83,7 @@ export function expiresAt(
     0,
     expires - (Number.isFinite(responseDate) ? responseDate : receivedAt),
   );
-  return receivedAt + Math.max(0, freshnessLifetime - age);
+  return freshFor(receivedAt, freshnessLifetime - age);
 }
 
 export function cacheable(
@@ -88,7 +91,7 @@ export function cacheable(
   body: Buffer,
   requestedUrl: string,
 ): CachedResponse | undefined {
-  if (response.status !== 200 || !sharedCacheAllowed(response.headers))
+  if (response.status !== 200 || !storageAllowed(response.headers))
     return undefined;
   const receivedAt = Date.now();
   const expiry = expiresAt(response.headers, receivedAt);
@@ -96,10 +99,12 @@ export function cacheable(
     response.headers.has("etag") || response.headers.has("last-modified");
   if ((expiry === undefined || expiry <= receivedAt) && !hasValidator)
     return undefined;
+  const headers = new Headers(response.headers);
+  headers.delete("set-cookie");
   return {
     body,
     expiresAt: expiry ?? receivedAt,
-    headers: [...response.headers],
+    headers: [...headers],
     status: 200,
     url: response.url || requestedUrl,
   };
@@ -111,6 +116,7 @@ export function refresh(
 ): CachedResponse {
   const merged = new Headers(cached.headers);
   for (const [name, value] of headers) merged.set(name, value);
+  merged.delete("set-cookie");
   if (!headers.has("age")) merged.delete("age");
   if (!headers.has("date")) merged.set("date", new Date().toUTCString());
   return {

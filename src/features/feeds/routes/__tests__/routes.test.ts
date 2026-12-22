@@ -343,7 +343,7 @@ function parsedFeed(url: string, hubUrl: string): ParsedFeed {
     cached: false,
     feed: { description: null, items: [], title: null, url },
     finalUrl: url,
-    freshUntil: null,
+    freshUntil: 0,
     websub: { hubUrl, topicUrl: url },
   };
 }
@@ -1532,6 +1532,52 @@ test("WebSub callback verification requires no session and echoes the challenge"
   expect(verifiedId).toBe(websubSource.id);
   expect(verifiedLease?.getTime()).toBeGreaterThanOrEqual(before + 600_000);
   expect(verifiedLease?.getTime()).toBeLessThanOrEqual(Date.now() + 600_000);
+});
+
+test("a hub's denial ends the subscription it names", async () => {
+  const dependencies = createDependencies();
+  const failed: number[] = [];
+  dependencies.websubStateService.findSourceByWebSubCallbackToken = async (
+    token,
+  ) => (token === "callback-token" ? websubSource : undefined);
+  dependencies.websubStateService.markWebSubFailed = async (id) => {
+    failed.push(id);
+  };
+  const app = await appFor(dependencies);
+  const deny = async (topic: string) =>
+    get(
+      app,
+      `/api/websub/callback/callback-token?${new URLSearchParams({
+        "hub.mode": "denied",
+        "hub.reason": "not allowed",
+        "hub.topic": topic,
+      })}`,
+    );
+
+  const otherTopic = await deny("https://someone-else.example/feed");
+  expect(otherTopic.status).toBe(404);
+  expect(failed).toEqual([]);
+
+  const denied = await deny(websubSource.websubTopicUrl);
+  expect(denied.status).toBe(204);
+  expect(failed).toEqual([websubSource.id]);
+});
+
+test("WebSub callback verification 404s without a challenge", async () => {
+  const dependencies = createDependencies();
+  dependencies.websubStateService.findSourceByWebSubCallbackToken = async () =>
+    websubSource;
+  const app = await appFor(dependencies);
+
+  const response = await get(
+    app,
+    `/api/websub/callback/callback-token?${new URLSearchParams({
+      "hub.mode": "subscribe",
+      "hub.topic": websubSource.websubTopicUrl,
+    })}`,
+  );
+
+  expect(response.status).toBe(404);
 });
 
 test("WebSub callback verification 404s for an unknown token or mismatched topic", async () => {

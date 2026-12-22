@@ -62,19 +62,60 @@ test("successSource honors a cache lifetime longer than the floor", async () => 
   expect(refreshed?.notBefore?.getTime()).toBe(notBefore.getTime());
 });
 
-test("failSource backs off further with each consecutive failure", async () => {
+async function minutesUntilDue(sourceId: number) {
+  const source = await sourcesDataService.findSourceById(sourceId);
+  return Math.round(
+    ((source?.notBefore?.getTime() ?? 0) - Date.now()) / 60_000,
+  );
+}
+
+const failedTimes = async (sourceId: number, recentFailures: number) => {
+  await drizzleConnection
+    .update(sources)
+    .set({ recentFailures })
+    .where(eq(sources.id, sourceId));
+};
+
+test("failSource backs off with the square of the failures, up to a day", async () => {
   const source = await addFeedSource("https://source-scheduling.test/fails");
 
-  await sourcesDataService.failSource(source.id, "boom");
-  const afterFirst = await sourcesDataService.findSourceById(source.id);
-  expect(afterFirst?.recentFailures).toBe(1);
+  const waits: number[] = [];
+  for (const earlier of [0, 1, 2, 16, 50_000]) {
+    /* eslint-disable no-await-in-loop -- One row is failed step by step. */
+    await failedTimes(source.id, earlier);
+    await sourcesDataService.failSource(source.id, "boom");
+    waits.push(await minutesUntilDue(source.id));
+    /* eslint-enable no-await-in-loop */
+  }
 
-  await sourcesDataService.failSource(source.id, "boom again");
-  const afterSecond = await sourcesDataService.findSourceById(source.id);
-  expect(afterSecond?.recentFailures).toBe(2);
-  expect(afterSecond?.notBefore?.getTime()).toBeGreaterThan(
-    afterFirst?.notBefore?.getTime() ?? 0,
+  expect(waits).toEqual([5, 20, 45, 1445, 1445]);
+});
+
+test("a feed that says it is gone is asked once more, then weekly", async () => {
+  const source = await addFeedSource("https://source-scheduling.test/gone");
+
+  await sourcesDataService.failSource(source.id, "gone", true);
+  expect(await minutesUntilDue(source.id)).toBe(5);
+
+  await sourcesDataService.failSource(source.id, "gone", true);
+  expect(await minutesUntilDue(source.id)).toBe(7 * 24 * 60);
+});
+
+test("a new URL makes a failing source due and leaves a healthy one's schedule", async () => {
+  const failing = await addFeedSource("https://source-scheduling.test/typo");
+  const healthy = await addFeedSource("https://source-scheduling.test/healthy");
+  await failedTimes(failing.id, 9);
+  await sourcesDataService.failSource(failing.id, "boom");
+  await sourcesDataService.successSource(
+    healthy.id,
+    fetched({ notBefore: new Date(Date.now() + 60 * 60_000) }),
   );
+
+  await sourcesDataService.updateSourceUrl(failing.url, `${failing.url}-fixed`);
+  await sourcesDataService.updateSourceUrl(healthy.url, `${healthy.url}-moved`);
+
+  expect(await minutesUntilDue(failing.id)).toBeLessThanOrEqual(0);
+  expect(await minutesUntilDue(healthy.id)).toBe(60);
 });
 
 test("getSourcesToProcess only returns feed sources whose notBefore has passed", async () => {
@@ -92,6 +133,24 @@ test("getSourcesToProcess only returns feed sources whose notBefore has passed",
   const ids = result.map((row) => row.id);
   expect(ids).toContain(due.id);
   expect(ids).not.toContain(notYetDue.id);
+});
+
+test("a source scheduled a year away is due once two weeks have passed", async () => {
+  const source = await addFeedSource("https://source-scheduling.test/frozen");
+  const attemptedDaysAgo = async (days: number) => {
+    await drizzleConnection
+      .update(sources)
+      .set({
+        lastAttempt: new Date(Date.now() - days * 86_400_000),
+        notBefore: new Date(Date.now() + 300 * 86_400_000),
+      })
+      .where(eq(sources.id, source.id));
+    const due = await sourcesDataService.getSourcesToProcess();
+    return due.some(({ id }) => id === source.id);
+  };
+
+  expect(await attemptedDaysAgo(13)).toBe(false);
+  expect(await attemptedDaysAgo(15)).toBe(true);
 });
 
 test("findSourceById and listAllSources count a source's subscribers", async () => {

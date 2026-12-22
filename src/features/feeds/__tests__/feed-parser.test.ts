@@ -82,6 +82,7 @@ function redirectingParser(
   const map = new Map(Object.entries(mapped));
   const updates: [string, string][] = [];
   const failures: string[] = [];
+  const gone: boolean[] = [];
   const parser = new FeedParser(
     strictFake<ArticleImporter>({ recordFetch: async () => 0 }),
     new HttpClient(createFakeHttpRedis(), {
@@ -100,8 +101,9 @@ function redirectingParser(
       },
     }),
     strictFake<SourcesDataService>({
-      failSource: async (_id, reason) => {
+      failSource: async (_id, reason, isGone) => {
         failures.push(reason ?? "");
+        gone.push(isGone ?? false);
       },
       updateSourceUrl: async (from, to) => {
         updates.push([from, to]);
@@ -119,7 +121,7 @@ function redirectingParser(
       },
     }),
   );
-  return { failures, map, parser, updates };
+  return { failures, gone, map, parser, updates };
 }
 
 const oldUrl = "https://old.example/feed";
@@ -201,6 +203,25 @@ test.each<[string, Answer]>([
 
     expect(failures).toHaveLength(1);
     expect(map.size).toBe(0);
+  },
+);
+
+test.each<[string, number, Record<string, string>, boolean]>([
+  ["a 410 from the source's own URL", 410, {}, true],
+  ["a 404", 404, {}, false],
+  ["a 410 from a remembered redirect", 410, { [oldUrl]: newUrl }, false],
+])(
+  "%s (%d) with redirects %p is gone: %p",
+  async (_case, status, mapped, expected) => {
+    using _ = spyOn(console, "error").mockImplementation(() => {});
+    const { gone, parser } = redirectingParser(
+      { [newUrl]: { status }, [oldUrl]: { status } },
+      mapped,
+    );
+
+    await parser.parseSource({ id: 1, url: oldUrl });
+
+    expect(gone).toEqual([expected]);
   },
 );
 

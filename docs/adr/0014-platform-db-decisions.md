@@ -113,7 +113,7 @@ A per-user removal is keyed on the article's natural identity, `(user, source, g
 
 **Where:** `src/platform/db/schemas/sources.ts`, `sources.notBefore`
 
-`successSource` writes it from Cache-Control and `failSource` from the backoff formula, so the scheduler's read side is just `not_before <= NOW()`. It defaults to the Unix epoch rather than NULL so no query needs an `IS NULL OR`.
+`successSource` writes it from the wait the server or the feed asks for and `failSource` from the backoff formula, so the scheduler's read side is `not_before <= NOW()` plus a two-week limit (ADR 0008). It defaults to the Unix epoch rather than NULL so no query needs an `IS NULL OR`.
 
 ### reserved_by owns a newsletter address and is SET NULL on user delete
 
