@@ -190,3 +190,20 @@ test("a search covers every subscription, whatever sources are selected", async 
   ).toBe(422);
   expect(await titles({ sources: [] })).toEqual([]);
 });
+
+test("removing every loaded article works past the source-list cap", async () => {
+  const rows = await client<{ id: string }[]>`
+    INSERT INTO articles (source_id, guid, author, title, url, content, published_at, last_seen_in_feed_at)
+    SELECT ${sources.other}, 'bulk' || n, 'a', 'bulk', '', '', NOW(), NOW()
+    FROM generate_series(1, 1200) n
+    RETURNING id`;
+  const bulk = rows.map((row) => Number(row.id));
+
+  const removed = await call("DELETE", { removedArticleIdList: bulk });
+
+  expect(removed.status).toBe(200);
+  expect(await removed.json()).toHaveLength(1200);
+  expect(removed.headers.get(unreadCountsHeader)).toBe(
+    JSON.stringify({ [sources.other]: 1 }),
+  );
+});
