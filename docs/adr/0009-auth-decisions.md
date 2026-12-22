@@ -85,6 +85,12 @@ With mail configured, registration lets a stranger send mail from this instance'
 
 Registration and reset do not wait for their mail (ADR 0004), and the same reasoning covers failure: the route answers the success it would have answered anyway, because a 500 for a known address and not an unknown one would say which addresses hold accounts. `onFailure` undoes what the mail was for, such as withdrawing an activation token. Extends ADR 0004.
 
+### Requests to Turnstile and mail providers give up after 15 seconds
+
+**Where:** `src/platform/runtime.ts`, `fetcher`
+
+A provider that accepted the connection and never answered held the registration open with it. A Turnstile check that times out fails closed like any other error, and a mail that times out is logged and undone by `onFailure`.
+
 ## Sessions
 
 ### The session derive is plugin-scoped and carries the admin check inside it

@@ -1,4 +1,4 @@
-import { afterAll, expect, test } from "bun:test";
+import { afterAll, expect, spyOn, test } from "bun:test";
 import { connect, createServer, type Socket } from "node:net";
 import { requireDisposableRedisUrl } from "#platform/__tests__/disposable-redis-url.ts";
 
@@ -32,7 +32,8 @@ process.env["REDIS_CONNECT_TIMEOUT_MS"] = "500";
 process.env["REDIS_QUIT_TIMEOUT_MS"] = "500";
 process.env["DATABASE_URL"] ??= "postgresql://localhost/feedfathom_test";
 
-const { bullmqRedis, close, redis } = await import("#platform/runtime.ts");
+const { bullmqRedis, close, fetcher, redis } =
+  await import("#platform/runtime.ts");
 
 afterAll(() => {
   void close();
@@ -78,3 +79,14 @@ test("close() gives up on a Redis that stopped answering", async () => {
   await close();
   expect(performance.now() - started).toBeLessThan(2_000);
 }, 10_000);
+
+test("a provider that never answers is given up on", async () => {
+  using timeout = spyOn(AbortSignal, "timeout").mockImplementation(() =>
+    AbortSignal.abort(new DOMException("Too slow", "TimeoutError")),
+  );
+
+  await expect(
+    fetcher(`http://127.0.0.1:${proxied.port}/`, { method: "POST" }),
+  ).rejects.toThrow("Too slow");
+  expect(timeout).toHaveBeenCalledTimes(1);
+});

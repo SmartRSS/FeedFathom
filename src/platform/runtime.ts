@@ -106,9 +106,14 @@ export {
 };
 // oxlint-disable-next-line no-restricted-globals -- fetcher reaches fixed provider APIs such as Mailjet, never a feed host.
 const providerFetch = fetch;
+const providerTimeoutMs = 15_000;
 export const fetcher: (
   ...args: Parameters<typeof providerFetch>
-) => ReturnType<typeof providerFetch> = providerFetch;
+) => ReturnType<typeof providerFetch> = (input, init) =>
+  providerFetch(input, {
+    ...init,
+    signal: init?.signal ?? AbortSignal.timeout(providerTimeoutMs),
+  });
 export const password: {
   hash(password: string): Promise<string>;
   verify(password: string, hash: string): Promise<boolean>;
