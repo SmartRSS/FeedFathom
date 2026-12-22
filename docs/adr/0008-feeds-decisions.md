@@ -610,6 +610,8 @@ The dashboard renders folders in arrival order, and an OPML export of an unchang
 
 `user_folders` has no parent, so a nested OPML folder lands in the top-level folder of the same name. A feed the user already subscribes to keeps its folder and name.
 
+Sources are shared between users and one transaction creates all of a file's, so they are created in URL order before the tree is walked: two people importing the same feeds in a different order would otherwise wait on each other's rows and one import would fail as a deadlock.
+
 ### OPML import is lenient about empty bodies and malformed outlines
 
 **Where:** `src/features/feeds/opml-parser.ts`, `parseOpml()`
