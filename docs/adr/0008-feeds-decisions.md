@@ -422,6 +422,12 @@ A 3xx, a 4xx or a hub URL the outbound policy rejects marks the subscription `fa
 
 Plain RSS often advertises its hub with `atom:link`, so both `link` and `atom:link` elements count. For an XML feed the first `hub` and `self` links come from the tree the feed parser already built, so the body is not parsed a second time, and markup inside an article's CDATA can never pose as the feed's hub. An HTML page has no such tree and is still scanned with `HTMLRewriter`. Hub and topic URLs come from feed content or headers, so they pass the same URL policy as every outbound request.
 
+### Link headers are split at the links, not at commas
+
+**Where:** `src/features/feeds/websub.ts`, `parseLinkHeaderRels()`
+
+A URL or a quoted title in a `Link` header may contain a comma, and splitting there lost the hub, so the feed was never subscribed. One link may also carry several relations (`rel="alternate self"`), and each counts.
+
 ### Discovery answers first, and the dialog probes candidates one at a time
 
 **Where:** `src/features/feeds/feed-requests.ts`, `find`, `probeWebSub`; `src/features/feeds/routes.ts`, `GET /api/websub`; `src/spa/feed-discovery.tsx`, `probeWebSub()`; `src/spa/discovery-behavior.ts`, `webSubProbeCandidates()`; `src/spa/sw.ts`, `respond()`

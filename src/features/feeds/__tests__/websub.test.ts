@@ -34,6 +34,25 @@ describe("discoverWebSub", () => {
     });
   });
 
+  test.each([
+    [
+      "a comma inside a URL",
+      '<https://feed.example/a,b.xml>; rel="self", <https://hub.example/?x=1,2>; rel=hub',
+      "https://hub.example/?x=1,2",
+      "https://feed.example/a,b.xml",
+    ],
+    [
+      "several relations on one link",
+      '<https://feed.example/>; title="A, B"; rel="alternate self", <https://hub.example/>; rel="hub"',
+      "https://hub.example/",
+      "https://feed.example/",
+    ],
+  ])("reads a Link header with %s", (_name, link, hubUrl, topicUrl) => {
+    expect(
+      discoverWebSub(new Headers({ link }), "", "https://feed.example/x"),
+    ).toEqual({ hubUrl, topicUrl });
+  });
+
   test("falls back to an atom:link-namespaced RSS body", () => {
     const rss = `<?xml version="1.0"?><rss xmlns:atom="http://www.w3.org/2005/Atom"><channel><atom:link rel="hub" href="https://pubsubhubbub.appspot.com/"/><atom:link rel="self" href="https://example.com/feed"/></channel></rss>`;
     expect(
