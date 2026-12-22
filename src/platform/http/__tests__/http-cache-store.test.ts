@@ -98,6 +98,63 @@ test.each([
   expect(fakeRedis.deleted.slice(0, 2)).toEqual([metaKey, bodyKey]);
 });
 
+const entry = (etag: string) => ({
+  body: Buffer.from(etag),
+  expiresAt: Date.now(),
+  headers: [["etag", etag]] as [string, string][],
+  status: 200 as const,
+  url,
+});
+
+test("a body that fails to store never leaves its metadata beside an older body", async () => {
+  const fake = redis();
+  let failing = false;
+  const store = new HttpCacheStore(
+    {
+      ...fake,
+      async set(key, value, ...options) {
+        if (failing && key === bodyKey) throw new Error("out of memory");
+        return fake.set(key, value, ...options);
+      },
+    },
+    30_000,
+  );
+  const deadline = new RequestDeadline(30_000);
+
+  try {
+    await store.saveCached(url, entry("v1"), deadline);
+    failing = true;
+    await expect(store.saveCached(url, entry("v2"), deadline)).rejects.toThrow(
+      "out of memory",
+    );
+    expect(await store.getCached(url, deadline)).toBeUndefined();
+  } finally {
+    deadline.dispose();
+  }
+});
+
+test("an entry outlives its freshness, so it can still be revalidated", async () => {
+  const fake = redis();
+  const deadline = new RequestDeadline(30_000);
+  const month = 30 * 86_400_000;
+
+  await new HttpCacheStore(fake, 30_000).saveCached(
+    url,
+    {
+      body: Buffer.from("feed"),
+      expiresAt: Date.now() + month,
+      headers: [["etag", "v1"]],
+      status: 200,
+      url,
+    },
+    deadline,
+  );
+  deadline.dispose();
+
+  expect(fake.pttl(metaKey)).toBeGreaterThan(month + 86_400_000);
+  expect(fake.pttl(bodyKey)).toBeGreaterThan(month + 86_400_000);
+});
+
 test("a cache lock Redis grants after the request gave up is released at once", async () => {
   const fake = redis();
   const granted = Promise.withResolvers<void>();

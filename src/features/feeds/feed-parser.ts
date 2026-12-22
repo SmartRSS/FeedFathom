@@ -6,6 +6,7 @@ import { type HttpClient } from "#platform/http/http-client.ts";
 import type { Priority } from "#platform/http/http-rate-limiter.ts";
 import {
   HttpDeferredError,
+  HttpPacedError,
   isNoAnswerError,
 } from "#platform/http/http-deferred-error.ts";
 import type { RedirectMap } from "#features/feeds/redirect-map.ts";
@@ -20,6 +21,7 @@ import {
   mapFeedToPreview,
 } from "#features/feeds/feed-mapper.ts";
 import { lastSeenBumpThrottleHours } from "#features/feeds/retention.ts";
+import { pollFloorMs } from "#features/feeds/source-schedule-policy.ts";
 import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 import { discoverWebSub, hasHeaderWebSubHub } from "#features/feeds/websub.ts";
 import type { WebSubSubscriber } from "#features/feeds/websub-subscriber.ts";
@@ -72,6 +74,17 @@ type FetchOptions = {
   signal?: AbortSignal | undefined;
   skipCache?: boolean | undefined;
   subscribers?: number | undefined;
+};
+
+type FetchedFeed = {
+  cached: boolean;
+  data: ArrayBuffer;
+  fetchedUrl: string;
+  finalUrl: string;
+  freshUntil: number | null | undefined;
+  headers: Headers;
+  originalUrl: string;
+  redirectedPermanently: boolean;
 };
 
 const sha256Hex = (data: ArrayBuffer): string =>
@@ -132,6 +145,7 @@ export class FeedParser {
           lastSeenBumpThrottleHours,
         ))
       ) {
+        await this.rememberRedirect(fetched);
         await this.sourcesDataService.successSource(source.id, {
           cached,
           notBefore: freshUntil ? new Date(freshUntil) : undefined,
@@ -142,7 +156,7 @@ export class FeedParser {
         return;
       }
 
-      const { feed, websub } = await parseFetched(fetched, wantsWebSub);
+      const { feed, websub } = await this.parseFeed(fetched, wantsWebSub);
       if (websub) await this.webSubSubscriber.subscribe(source.id, websub);
 
       const changed = await this.articleImporter.recordFetch(
@@ -159,7 +173,11 @@ export class FeedParser {
       if (source.trigger === "manual" && !changed)
         this.articleEventPublisher?.publish(source.id, 0);
     } catch (error_: unknown) {
-      if (error_ instanceof HttpDeferredError) throw error_;
+      if (error_ instanceof HttpPacedError) throw error_;
+      if (error_ instanceof HttpDeferredError)
+        throw new HttpDeferredError(
+          Math.max(error_.retryAt, Date.now() + pollFloorMs),
+        );
       console.error(`parseSource failed for ${source.url}`, error_);
 
       const message = error_ instanceof Error ? error_.message : String(error_);
@@ -249,7 +267,7 @@ export class FeedParser {
           : undefined,
       };
     }
-    const parsed = await parseFetched(fetched, websub);
+    const parsed = await this.parseFeed(fetched, websub);
     return {
       cached,
       feed: parsed.feed,
@@ -262,36 +280,76 @@ export class FeedParser {
   private async fetchFeed(
     originalUrl: string,
     { priority, signal, skipCache = false, subscribers }: FetchOptions,
-  ) {
+  ): Promise<FetchedFeed> {
     const fetchedUrl = await this.redirectMap.resolveUrl(originalUrl);
-    const response = await this.httpClient.get(fetchedUrl, {
-      priority,
-      signal,
-      skipCache,
-      ...(subscribers === undefined ? {} : { subscribers }),
-    });
-    if (response.status !== 200)
-      throw new Error(httpStatusFailure(fetchedUrl, response.status));
-    const finalUrl = response.url;
-    const rememberRedirect = response.redirectedPermanently
-      ? (from: string, to: string) =>
-          this.sourcesDataService.updateSourceUrl(from, to)
-      : (from: string, to: string) =>
-          this.redirectMap.setRedirect(from, to).catch((error: unknown) => {
-            console.error(`Could not cache redirect ${from} -> ${to}:`, error);
-          });
-    if (finalUrl !== fetchedUrl) {
-      await rememberRedirect(fetchedUrl, finalUrl);
-      if (originalUrl !== fetchedUrl) {
-        await rememberRedirect(originalUrl, finalUrl);
-      }
+    try {
+      const response = await this.httpClient.get(fetchedUrl, {
+        priority,
+        signal,
+        skipCache,
+        ...(subscribers === undefined ? {} : { subscribers }),
+      });
+      if (response.status !== 200)
+        throw new Error(httpStatusFailure(fetchedUrl, response.status));
+      return {
+        cached: response.cached,
+        data: response.data,
+        fetchedUrl,
+        finalUrl: response.url,
+        freshUntil: response.freshUntil,
+        headers: response.headers,
+        originalUrl,
+        redirectedPermanently: response.redirectedPermanently,
+      };
+    } catch (error) {
+      if (!(error instanceof HttpDeferredError))
+        await this.forgetRedirect(originalUrl, fetchedUrl);
+      throw error;
     }
-    return {
-      cached: response.cached,
-      data: response.data,
-      finalUrl,
-      freshUntil: response.freshUntil,
-      headers: response.headers,
-    };
+  }
+
+  private async parseFeed(fetched: FetchedFeed, websub: boolean) {
+    let parsed: Awaited<ReturnType<typeof parseFetched>>;
+    try {
+      parsed = await parseFetched(fetched, websub);
+    } catch (error) {
+      await this.forgetRedirect(fetched.originalUrl, fetched.fetchedUrl);
+      throw error;
+    }
+    await this.rememberRedirect(fetched);
+    return parsed;
+  }
+
+  private async rememberRedirect({
+    fetchedUrl,
+    finalUrl,
+    originalUrl,
+    redirectedPermanently,
+  }: FetchedFeed) {
+    if (finalUrl === fetchedUrl) return;
+    const moved =
+      redirectedPermanently &&
+      (await this.sourcesDataService.updateSourceUrl(fetchedUrl, finalUrl)) !==
+        "conflict";
+    if (!moved) await this.mapRedirect(fetchedUrl, finalUrl);
+    if (originalUrl !== fetchedUrl)
+      await this.mapRedirect(originalUrl, finalUrl);
+  }
+
+  private async mapRedirect(from: string, to: string) {
+    try {
+      await this.redirectMap.setRedirect(from, to);
+    } catch (error) {
+      console.error(`Could not cache redirect ${from} -> ${to}:`, error);
+    }
+  }
+
+  private async forgetRedirect(originalUrl: string, fetchedUrl: string) {
+    if (originalUrl === fetchedUrl) return;
+    try {
+      await this.redirectMap.removeRedirect(originalUrl);
+    } catch (error) {
+      console.error(`Could not drop redirect from ${originalUrl}:`, error);
+    }
   }
 }

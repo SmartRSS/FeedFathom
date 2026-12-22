@@ -187,6 +187,96 @@ test("skipCache sends validators and a 304 prevents another request while fresh"
   expect(sentHeaders).toHaveLength(1);
 });
 
+test.each([200, 304])(
+  "a %d that may not be stored still says how long it stays fresh",
+  async (status) => {
+    const store = redis();
+    const responses = [
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+      nativeResponse(status === 200 ? "feed" : "", {
+        headers: {
+          "cache-control": "max-age=3600",
+          "set-cookie": "__cf_bm=1",
+        },
+        status,
+      }),
+    ];
+    const client = new HttpClient(store, {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: queuedTransport(responses),
+    });
+
+    await client.get("https://1.1.1.1/feed");
+    const response = await client.get("https://1.1.1.1/feed");
+
+    expect(response.freshUntil).toBeGreaterThan(Date.now() + 3_590_000);
+    expect(store.buffers.size).toBe(0);
+  },
+);
+
+test("validators go only to the URL whose response they came from", async () => {
+  const sent: [string, null | string][] = [];
+  const targets = ["https://8.8.8.8/1", "https://8.8.8.8/2"];
+  const client = new HttpClient(redis(), {
+    intervalMs: { background: 0, interactive: 0 },
+    transport: async (url, headers) => {
+      const since = headers.get("if-modified-since");
+      sent.push([url, since]);
+      if (url === "https://1.1.1.1/latest")
+        return nativeResponse("", {
+          headers: { location: targets[0]! },
+          status: 302,
+          url,
+        });
+      return since === null
+        ? nativeResponse(`issue ${url.at(-1)}`, {
+            headers: { "last-modified": "Thu, 10 Dec 2026 00:00:00 GMT" },
+            url,
+          })
+        : nativeResponse("", { status: 304, url });
+    },
+  });
+  const url = "https://1.1.1.1/latest";
+
+  expect(text(await client.get(url))).toBe("issue 1");
+  expect(text(await client.get(url))).toBe("issue 1");
+  targets.shift();
+  expect(text(await client.get(url))).toBe("issue 2");
+
+  expect(sent).toEqual([
+    [url, null],
+    ["https://8.8.8.8/1", null],
+    [url, null],
+    ["https://8.8.8.8/1", "Thu, 10 Dec 2026 00:00:00 GMT"],
+    [url, null],
+    ["https://8.8.8.8/2", null],
+  ]);
+});
+
+test("a 304 reached through a permanent redirect reports the redirect", async () => {
+  const client = new HttpClient(redis(), {
+    intervalMs: { background: 0, interactive: 0 },
+    transport: async (url, headers) => {
+      if (url === "https://1.1.1.1/old")
+        return nativeResponse("", {
+          headers: { location: "https://8.8.8.8/new" },
+          status: 301,
+          url,
+        });
+      return headers.has("if-none-match")
+        ? nativeResponse("", { status: 304, url })
+        : nativeResponse("feed", { headers: { etag: '"v1"' }, url });
+    },
+  });
+
+  await client.get("https://1.1.1.1/old");
+  const again = await client.get("https://1.1.1.1/old");
+
+  expect(again.cached).toBe(true);
+  expect(again.redirectedPermanently).toBe(true);
+  expect(again.url).toBe("https://8.8.8.8/new");
+});
+
 test("a 304 with nothing cached fails, stores nothing, and the next request is unconditional", async () => {
   const sentHeaders: Headers[] = [];
   const store = redis();
@@ -218,6 +308,37 @@ test("a 304 with nothing cached fails, stores nothing, and the next request is u
     null,
   ]);
 });
+
+test.each([
+  [502, '"v1"'],
+  [403, '"v1"'],
+  [404, null],
+  [410, null],
+])(
+  "after a %d the next request sends If-None-Match %p",
+  async (status, etag) => {
+    const sent: (null | string)[] = [];
+    const responses = [
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+      nativeResponse("error", { status }),
+      nativeResponse("feed", { headers: { etag: '"v1"' } }),
+    ];
+    const client = new HttpClient(redis(), {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: async (_url, headers) => {
+        sent.push(headers.get("if-none-match"));
+        return responses.shift()!;
+      },
+    });
+    const options = { priority: "background" } as const;
+
+    await client.get("https://1.1.1.1/feed", options);
+    await client.get("https://1.1.1.1/feed", options);
+    await client.get("https://1.1.1.1/feed", options);
+
+    expect(sent).toEqual([null, '"v1"', etag]);
+  },
+);
 
 test("a response's rate-limit headers block the host for later requests", async () => {
   const reset = Math.floor(Date.now() / 1_000) + 60;
@@ -299,6 +420,7 @@ test("pins a validated DNS address while preserving Host and HTTPS SNI", async (
       expect(request.address).toBe("93.184.216.34");
       expect(request.family).toBe(4);
       expect(request.headers.get("host")).toBe("feeds.example.com:8443");
+      expect(request.headers.get("accept-encoding")).toBe("gzip, br");
       expect(request.port).toBe(8443);
       expect(request.servername).toBe("feeds.example.com");
       return nativeResponse("feed", { url: request.url });
@@ -406,6 +528,43 @@ test("fails closed and destroys bodies for missing, malformed, and unsafe redire
     expect(destroyed).toBe(1);
   }
   /* eslint-enable no-await-in-loop */
+});
+
+test("a response dropped before its body is read emits no unhandled stream error", async () => {
+  const body = new PassThrough();
+  const streamErrors: Error[] = [];
+  body.on("error", (error) => streamErrors.push(error));
+  const store = redis();
+  const client = new HttpClient(
+    {
+      ...store,
+      async send(command: string, args: string[]) {
+        if (args.includes("http-blocked:1.1.1.1"))
+          throw new Error("redis is down");
+        return store.send(command, args);
+      },
+    },
+    {
+      transport: async (url) => ({
+        body,
+        destroy: (error) => void body.destroy(error),
+        headers: new Headers({
+          "ratelimit-remaining": "0",
+          "ratelimit-reset": "60",
+        }),
+        status: 200,
+        url,
+      }),
+    },
+  );
+
+  await expect(
+    client.get("https://1.1.1.1/feed", { priority: "background" }),
+  ).rejects.toThrow("redis is down");
+  await Bun.sleep(0);
+
+  expect(body.destroyed).toBe(true);
+  expect(streamErrors).toEqual([]);
 });
 
 test("destroys discarded retry bodies", async () => {
@@ -563,7 +722,7 @@ test("checks the redirect target against its own block", async () => {
   const deadline = new RequestDeadline(1_000);
   const retryAt = await new HttpRateLimiter(store).block(
     "8.8.8.8",
-    "60",
+    Date.now() + 60_000,
     deadline,
   );
   deadline.dispose();

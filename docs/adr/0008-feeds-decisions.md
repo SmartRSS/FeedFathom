@@ -157,7 +157,7 @@ The deletes bypass the data services, so without a recount a pruned unread artic
 
 **Where:** `src/features/feeds/source-schedule-policy.ts`, `pollFloorMs`
 
-No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle.
+No feed is polled again sooner than five minutes, whatever the caller or the origin's `Cache-Control` asks. An origin sending `no-cache` or `max-age=0` must not make the poller hit it every gather cycle. `parseSource` holds a refused fetch to the same floor, because a 429 with `Retry-After: 0` or `1` would otherwise be asked again every ten seconds for as long as it refuses. The limiter's own pacing (`HttpPacedError`) is exempt.
 
 ### A new source is due at once through not_before's default
 
@@ -191,9 +191,9 @@ Measured against Redis 7 with an idle worker, the refresh route spends 0.25 ms i
 
 ### Permanent redirects update the source; temporary ones live briefly in Redis
 
-**Where:** `src/features/feeds/feed-parser.ts`, `FeedParser.parseUrl()`
+**Where:** `src/features/feeds/feed-parser.ts`, `FeedParser.rememberRedirect()`, `FeedParser.forgetRedirect()`
 
-A 301 or 308 is persisted onto the source's URL; a 302, 303 or 307 goes only into the short-lived `RedirectMap`. A mapping is written only when this fetch redirected, because the fetched URL is already substituted from the cache and refreshing on a non-redirect would keep a stale mapping alive forever. A failed Redis write is logged and ignored: that cache only saves a hop and must not cost this fetch's articles.
+A 301 or 308 is persisted onto the source's URL; a 302, 303 or 307 goes only into the short-lived `RedirectMap`. Either is written only once the target parsed as a feed: a removed feed or a parked domain often answers 301 to a home page, and moving the source there would lose its address for good. When another source already holds the new URL, the redirect is mapped instead, so both share one cache entry and the hop is not repeated on every poll. A URL reached through a mapping never moves the original source, since the mapped hop was temporary. A mapping whose target fails or stops being a feed is dropped, because a temporary target such as a signed URL can expire long before the mapping does. A mapping is written only when this fetch redirected, because the fetched URL is already substituted from the cache and refreshing on a non-redirect would keep a stale mapping alive forever. A failed Redis write is logged and ignored: that cache only saves a hop and must not cost this fetch's articles.
 
 ### Redirects are listed with SCAN, not KEYS
 
@@ -358,7 +358,7 @@ The seeded body must outlive any normal backlog before the queued parse and no m
 
 **Where:** `src/features/feeds/routes.ts`, `createFeedRoutes()`; `src/features/feeds/source-jobs.ts`, `SourceJobs.push()`, `createSourceJobHandlers()`
 
-The cache entry's format and lock belong to the HTTP client the worker runs, so the server only checks the hub's signature, adds a `WEBSUB_PUSH` job with the source id and URL, the body in base64 and every request header, and answers the hub. It does not choose headers; `seedCache` keeps the ones it stores (ADR 0013). The body is capped as it streams in, so a job holds at most 24 MiB of body as 32 MiB of base64, and it is removed once handled. The worker seeds the cache when the body is not empty and queues the `websub-push` parse with `skipCache` unless the seed succeeded, the rule the route applied before. The hub gets its 2xx once Redis holds the job, as it did once the parse was queued, and a failed add is a 500 the hub retries. A job lost after that loses the push as a lost ParseSource job did, and the daily poll of a verified source catches up. With a 64 KiB push and an idle worker, the route spends 0.4 ms instead of 0.6 ms, and the parse is queued 2.8 ms after the route starts (p95 4.9 ms).
+The cache entry's format and lock belong to the HTTP client the worker runs, so the server only checks the hub's signature, adds a `WEBSUB_PUSH` job with the source id and URL, the body in base64 and every request header, and answers the hub. It does not choose headers; `seedCache` keeps the ones it stores (ADR 0013). The body is capped as it streams in, so a job holds at most 24 MiB of body as 32 MiB of base64, and it is removed once handled. The worker seeds the cache when the body is not empty, under the URL the redirect map gives the parse, and queues the `websub-push` parse with `skipCache` unless the seed succeeded, the rule the route applied before. The hub gets its 2xx once Redis holds the job, as it did once the parse was queued, and a failed add is a 500 the hub retries. A job lost after that loses the push as a lost ParseSource job did, and the daily poll of a verified source catches up. With a 64 KiB push and an idle worker, the route spends 0.4 ms instead of 0.6 ms, and the parse is queued 2.8 ms after the route starts (p95 4.9 ms).
 
 ### WebSub needs a public origin, and hub failures never fail a fetch
 
@@ -370,7 +370,13 @@ Without a public origin no hub can reach a callback, so an undefined `publicOrig
 
 **Where:** `src/features/feeds/websub.ts`, `requestHubSubscription()`
 
-A 2xx only means the hub accepted the request; it must still GET the callback with a challenge, so this never marks a source verified. It sends `hub.verify=async`, deprecated since 0.4, because WordPress.com's pushpress hub rejects requests without it. It does not follow redirects, because the target is hub-controlled and following would be an SSRF surface. The request goes through `HttpClient.post`, so a hub's back-off arrives as a deferral, which counts as a failed subscribe rather than escaping into `parseSource`.
+A 2xx only means the hub accepted the request; it must still GET the callback with a challenge, so this never marks a source verified. It sends `hub.verify=async`, deprecated since 0.4, because WordPress.com's pushpress hub rejects requests without it. It does not follow redirects, because the target is hub-controlled and following would be an SSRF surface. The request goes through `HttpClient.post`, so a hub's back-off arrives as a deferral, which `subscribe` handles rather than letting it escape into `parseSource`.
+
+### Only a refusal ends a subscription; a hub that cannot answer now is asked again
+
+**Where:** `src/features/feeds/websub.ts`, `isRefusal()`; `src/features/feeds/websub-subscriber.ts`, `WebSubSubscriber.renewDue()`; `src/features/feeds/websub-state-service.ts`, `lapseWebSub()`
+
+A 3xx, a 4xx or a hub URL the outbound policy rejects marks the subscription `failed`, which is never retried. A 5xx, a timeout, a network error or a deferral leaves it as it is: a pending one is retried daily, and a verified one keeps its lease. Once that lease has run out no push can arrive, so the source returns to kind `feed` and status `pending`, and its next poll subscribes again. Renewals go to one hub in turn. Every YouTube channel shares one hub, and sent together all but the first thirty or so missed the deadline on the limiter's one-second gap.
 
 ### Hub discovery reads atom:link and holds discovered URLs to the outbound policy
 

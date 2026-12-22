@@ -27,7 +27,7 @@ test.each<[string, number | undefined]>([
   ["soon", undefined],
   ["", undefined],
   ["60 ,", undefined],
-  ["9".repeat(20), undefined],
+  ["9".repeat(20), 2 ** 31],
 ])("deltaSeconds(%p) is %p", (value, expected) => {
   expect(deltaSeconds(value)).toBe(expected);
 });

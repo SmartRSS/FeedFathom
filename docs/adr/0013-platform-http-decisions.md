@@ -21,7 +21,7 @@ Extends ADR 0002. Each priority has its own gap, measured since the last request
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `Priority`, `HttpRateLimiter.reserve()`
 
-Background work is the poller, which has other sources to poll and can come back later, so a blocked or busy host defers it at once instead of holding a worker slot. Interactive work has a person waiting and the SPA has no retry for a deferral, so a block that clears inside the request deadline is slept through. Concurrent interactive waiters on one host take the clock in turn, one interactive gap apart, and keep waiting past the first interval, so the third of three queued requests is served rather than deferred with most of its deadline left. A wait that cannot finish inside the deadline is deferred up front instead of being slept into a deadline error.
+Background work is the poller, which has other sources to poll and can come back later, so a blocked or busy host defers it at once instead of holding a worker slot. Interactive work has a person waiting and the SPA has no retry for a deferral, so a block that clears inside the request deadline is slept through. Concurrent interactive waiters on one host take the clock in turn, one interactive gap apart, and keep waiting past the first interval, so the third of three queued requests is served rather than deferred with most of its deadline left. The block is read again before every turn, because the request a waiter queued behind may be the one that brought it. A wait that cannot finish inside the deadline is deferred up front instead of being slept into a deadline error.
 
 ### The limiter's own pacing has its own error type because it always clears
 
@@ -39,13 +39,19 @@ Each interactive waiter increments a per-host counter whose expiry only ever gro
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `retryAtFrom()`
 
-Retry-After may be delta-seconds, an HTTP date, or nonsense. A missing or unusable value falls back to five minutes, not to "now", so a malformed header cannot turn a 429 into a hot retry loop against a host that has just asked us to stop. A date in the past is honoured as-is, meaning "try again now".
+Retry-After may be delta-seconds, an HTTP date, or nonsense. A refusal that carries rate-limit headers but no Retry-After uses their reset, and one that carries both uses the later. A missing or unusable value falls back to five minutes, not to "now", so a malformed header cannot turn a 429 into a hot retry loop against a host that has just asked us to stop. A date in the past is honoured as-is, meaning "try again now".
 
 ### Origin RateLimit headers stop us at one remaining, in either name form and either reset unit
 
 **Where:** `src/platform/http/http-rate-limiter.ts`, `rateLimitBlockUntil()`, `resetEpochThresholdSeconds`
 
-The block starts when one unit remains, not zero, because the request that would spend the last unit is the one worth holding back. Both the RFC 9331 names and the older `X-RateLimit-*` forms are read, since the `X-` forms are still the common ones. RFC 9331 defines the reset as delta-seconds while GitHub and others send a Unix timestamp; the magnitudes do not overlap (1e9 seconds is September 2001 as an epoch and 31 years as a delta), so smaller values are deltas and larger ones epochs. Reading a delta of 60 as an epoch would give 1970 and silently drop the header.
+The block starts when one unit remains, not zero, because the request that would spend the last unit is the one worth holding back. Both the RFC 9331 names and the older `X-RateLimit-*` forms are read, since the `X-` forms are still the common ones. RFC 9331 defines the reset as delta-seconds while GitHub and others send a Unix timestamp; the magnitudes do not overlap (1e9 seconds is September 2001 as an epoch and 31 years as a delta), so smaller values are deltas and larger ones epochs. Reading a delta of 60 as an epoch would give 1970 and silently drop the header. Some origins send the epoch in milliseconds, which is any value from 1e12 up.
+
+### A host's block only grows, and never past a week
+
+**Where:** `src/platform/http/http-rate-limiter.ts`, `blockScript`, `maximumBlockMs`
+
+Requests already in flight can each bring back a block, so the script keeps the latest of them. The week bounds a nonsense value, which would otherwise stop every feed on that host for good: nothing is sent while a block stands, so no later answer could correct it.
 
 ### A deferral or an expired deadline is never blamed on the fetched URL
 
@@ -85,6 +91,12 @@ Extends ADR 0002. Each hop is its own request to a host of its own, so it is res
 
 The WebSub hub POST reserves the host's interval, honours its block and records a Retry-After it sends back, because a handful of shared hubs carry a large share of all feeds and an import would otherwise fire them back to back. A POST body is not cacheable, and a 3xx target is fully hub-controlled, so a redirecting hub is reported to the caller as its status. The hub URL comes from the feed, so the POST is held to the same private-network guard as `get()`, whatever `requestHubSubscription` checks first. It runs at interactive priority although both callers are the worker, because a subscribe is a one-shot side effect with no retry queue behind it.
 
+### Every request asks for a compressed body
+
+**Where:** `src/platform/http/http-native-transport.ts`, `createNativeHttpTransport()`
+
+`node:http` sends no Accept-Encoding of its own, so without the header an origin sends every feed uncompressed. `deflate` is decoded when an origin sends it but not asked for, because servers disagree on whether it means zlib or raw deflate.
+
 ## HTTP cache
 
 ### The cache stores only 200 responses
@@ -92,6 +104,12 @@ The WebSub hub POST reserves the host's interval, honours its block and records 
 **Where:** `src/platform/http/http-cache-policy.ts`, `cachedResponseSchema`, `cacheable()`; `src/platform/http/http-client.ts`, the 304 branch of the fetch path
 
 Every caller reads only a 200. A stored 304 has no body to serve and would be refreshed by every later 304, sticking the feed (#1078); a legacy entry with any other status fails the schema read and is deleted. Some CDNs answer an unconditional request with a 304: with nothing cached that is an origin failure (`HttpPolicyError`), not an empty success, and nothing is stored, so the next request goes out unconditional.
+
+### An error response leaves the stored response alone
+
+**Where:** `src/platform/http/http-client.ts`, `statusesReplacingStored`
+
+A 502 or a 403 says nothing about the stored feed, so its validators stay and the next poll is still conditional. Only a 200 that may not be stored, a 404 and a 410 delete the entry.
 
 ### Per-requester responses never enter the shared cache
 
@@ -103,7 +121,13 @@ The cache is shared by every user of the instance. A response carrying `no-store
 
 **Where:** `src/platform/http/http-cache-policy.ts`, `deltaSeconds()`, `currentAge()`, `expiresAt()`, `refresh()`
 
-A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
+A delta-seconds value counts only as a bare non-negative integer, optionally quoted because some origins quote Age, and is capped at 2^31 as RFC 9111 1.2.2 asks; anything else is absent rather than zero, so a malformed value falls through to the next rule. Current age is the greater of the gap since Date and any reported Age, so a lying intermediary can shorten freshness but never extend it. `s-maxage` outranks `max-age` because this is a shared cache, a repeated or unparseable `max-age` expires immediately, and the carried age is subtracted. On a 304 refresh, Age is dropped unless the 304 restated it and Date is stamped to now if the 304 omitted it, so the refreshed entry does not look as old as the response it replaced.
+
+### Freshness is reported even when the response is not stored
+
+**Where:** `src/platform/http/http-client.ts`, `HttpResponse.freshUntil`
+
+`freshUntil` sets the source's next poll. An origin that sends `max-age=3600` with a cookie forbids the store, not the hour, so the poller still waits it out.
 
 ### A stale response with a validator is still cached, under its final URL
 
@@ -117,11 +141,23 @@ An already-stale response is worth storing when it carries a validator, because 
 
 Extends ADR 0003. The hub's signature, its cache directives and its Date describe the push, not the feed document, so only the headers the parser reads are stored with the seeded body.
 
+### Validators go only to the URL that issued them
+
+**Where:** `src/platform/http/redirect-policy.ts`, `RedirectPolicy.follow()`; `src/platform/http/http-client.ts`, `validatorsOf()`
+
+An ETag or a Last-Modified describes one resource. Sent to every hop, the Last-Modified of an old redirect target makes a new target answer 304, and the old target's body is served as the new one's. A 304 from any other URL than the stored one is treated as a 304 with nothing cached.
+
 ### A cache hit never reports a permanent redirect
 
 **Where:** `src/platform/http/http-client.ts`, the cache-hit response mapping
 
-A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect.
+A response served from the cache sets `redirectedPermanently: false`. A cache hit is not a fresh redirect decision, and the fetch that stored the entry already persisted any permanent redirect. A 304 is a fresh answer, so it does report one: a feed first fetched by a preview has no source row to persist the redirect on yet.
+
+### Metadata is written last and removed first
+
+**Where:** `src/platform/http/http-cache-store.ts`, `HttpCacheStore.saveCached()`
+
+The entry is two keys. New metadata beside an old body would revalidate the old body with the new ETag, get 304 from then on and stick the feed, as in #1078. Written in this order, a failure part-way leaves an entry with no metadata, which is dropped on the next read. Both keys outlive the freshness by a week, so an entry with a long max-age can still be revalidated.
 
 ### The feed body cap is one global ceiling sized off the largest real feed
 

@@ -1,6 +1,9 @@
 import { createHmac, timingSafeEqual } from "node:crypto";
 import type { WebSubStatus } from "#platform/db/schemas/sources.ts";
-import { parseHttpUrl } from "#platform/http/http-native-transport.ts";
+import {
+  HttpPolicyError,
+  parseHttpUrl,
+} from "#platform/http/http-native-transport.ts";
 
 const supportedSignatureAlgorithms = new Set([
   "sha1",
@@ -92,7 +95,14 @@ export const webSubCallbackPath = <Token extends string>(
   token: Token,
 ): `/api/websub/callback/${Token}` => `/api/websub/callback/${token}`;
 
-type HubSubscriptionResult = { ok: true } | { error: string; ok: false };
+type HubSubscriptionResult =
+  | { ok: true }
+  | { error: string; ok: false; refused: boolean };
+
+const transientHubStatuses = new Set([408, 425, 429]);
+
+const isRefusal = (status: number) =>
+  status < 500 && !transientHubStatuses.has(status);
 
 export type HubPoster = {
   post(url: string, body: URLSearchParams): Promise<{ status: number }>;
@@ -108,7 +118,11 @@ export async function requestHubSubscription(params: {
 }): Promise<HubSubscriptionResult> {
   const hub = resolvePublicUrl(params.hubUrl);
   if (!hub)
-    return { error: "Hub URL is not a public http or https URL", ok: false };
+    return {
+      error: "Hub URL is not a public http or https URL",
+      ok: false,
+      refused: true,
+    };
 
   const body = new URLSearchParams({
     "hub.callback": new URL(
@@ -125,11 +139,16 @@ export async function requestHubSubscription(params: {
     const response = await params.hubPoster.post(hub, body);
     return response.status >= 200 && response.status < 300
       ? { ok: true }
-      : { error: `Hub responded with ${response.status}`, ok: false };
+      : {
+          error: `Hub responded with ${response.status}`,
+          ok: false,
+          refused: isRefusal(response.status),
+        };
   } catch (error) {
     return {
       error: error instanceof Error ? error.message : String(error),
       ok: false,
+      refused: error instanceof HttpPolicyError,
     };
   }
 }

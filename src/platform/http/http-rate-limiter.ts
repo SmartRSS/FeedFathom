@@ -8,6 +8,7 @@ const blockedPrefix = "http-blocked:";
 const lastRequestPrefix = "http-last-request:";
 const interactivePrefix = "http-interactive:";
 const fallbackBlockMs = 5 * 60_000;
+const maximumBlockMs = 7 * 24 * 60 * 60_000;
 const waiterGraceMs = 1_000;
 
 export type HostIntervals = { background: number; interactive: number };
@@ -27,6 +28,13 @@ end
 redis.call('SET', KEYS[1], now, 'PX', ARGV[2])
 return 0`;
 
+const blockScript = `
+local current = tonumber(redis.call('GET', KEYS[1])) or 0
+local longest = math.max(current, tonumber(ARGV[1]))
+local value = string.format('%d', longest)
+redis.call('SET', KEYS[1], value, 'PXAT', value)
+return longest`;
+
 const registerWaiterScript = `
 redis.call('INCR', KEYS[1])
 if redis.call('PTTL', KEYS[1]) < tonumber(ARGV[1]) then
@@ -42,18 +50,12 @@ return redis.call('DECR', KEYS[1])`;
 type RateLimitRedis = {
   get(key: string): Promise<null | string>;
   send(command: "EVAL", args: string[]): Promise<unknown>;
-  set(
-    key: string,
-    value: string,
-    ...options: Array<number | string>
-  ): Promise<null | string>;
 };
 
 export function retryAtFrom(
-  retryAfter: null | number | string,
+  retryAfter: null | string,
   now = Date.now(),
 ): number {
-  if (typeof retryAfter === "number") return retryAfter;
   if (!retryAfter?.trim()) return now + fallbackBlockMs;
 
   const seconds = Number(retryAfter);
@@ -63,11 +65,13 @@ export function retryAtFrom(
 }
 
 const resetEpochThresholdSeconds = 1e9;
+const resetEpochThresholdMilliseconds = 1e12;
 
 function resetInstant(reset: number, now: number): number | undefined {
   if (!Number.isFinite(reset) || reset < 0) return undefined;
-  const instant =
-    reset < resetEpochThresholdSeconds ? now + reset * 1_000 : reset * 1_000;
+  let instant = reset * 1_000;
+  if (reset < resetEpochThresholdSeconds) instant += now;
+  else if (reset >= resetEpochThresholdMilliseconds) instant = reset;
   return instant > now ? instant : undefined;
 }
 
@@ -86,6 +90,14 @@ export function rateLimitBlockUntil(
   return resetInstant(Number(resetHeader), now);
 }
 
+export function retryAtOfRefusal(headers: Headers, now = Date.now()): number {
+  const retryAfter = headers.get("retry-after");
+  const reset = rateLimitBlockUntil(headers, now);
+  if (reset === undefined) return retryAtFrom(retryAfter, now);
+  if (!retryAfter?.trim()) return reset;
+  return Math.max(reset, retryAtFrom(retryAfter, now));
+}
+
 export type Priority = "background" | "interactive";
 
 export class HttpRateLimiter {
@@ -99,15 +111,9 @@ export class HttpRateLimiter {
     priority: Priority,
     deadline: RequestDeadline,
   ): Promise<void> {
-    const until = await this.blockedUntil(hostname, deadline);
-    if (until > Date.now()) {
-      if (priority === "background" || until >= deadline.endsAt) {
-        throw new HttpDeferredError(until);
-      }
-      await deadline.sleep(until - Date.now());
-    }
-
     if (priority === "background") {
+      const until = await this.blockedUntil(hostname, deadline);
+      if (until > Date.now()) throw new HttpDeferredError(until);
       const waiters = Number(
         (await deadline.run(
           this.redis.get(`${interactivePrefix}${hostname}`),
@@ -126,6 +132,12 @@ export class HttpRateLimiter {
     try {
       /* eslint-disable no-await-in-loop -- Another waiter can take the clock between attempts. */
       for (;;) {
+        const until = await this.blockedUntil(hostname, deadline);
+        if (until >= deadline.endsAt) throw new HttpDeferredError(until);
+        if (until > Date.now()) {
+          await deadline.sleep(until - Date.now());
+          continue;
+        }
         const wait = await this.reserveGap(hostname, "interactive", deadline);
         if (wait === 0) return;
         if (Date.now() + wait >= deadline.endsAt) {
@@ -172,7 +184,7 @@ export class HttpRateLimiter {
     );
   }
 
-  async blockedUntil(
+  private async blockedUntil(
     hostname: string,
     deadline: RequestDeadline,
   ): Promise<number> {
@@ -183,29 +195,24 @@ export class HttpRateLimiter {
     );
   }
 
-  async applyRateLimitHeaders(
-    hostname: string,
-    headers: Headers,
-    deadline: RequestDeadline,
-  ): Promise<void> {
-    const until = rateLimitBlockUntil(headers);
-    if (until !== undefined) await this.block(hostname, until, deadline);
-  }
-
   async block(
     hostname: string,
-    retryAfter: string | number | null,
+    until: number,
     deadline: RequestDeadline,
   ): Promise<number> {
-    const retryAt = retryAtFrom(retryAfter);
-    await deadline.run(
-      this.redis.set(
-        `${blockedPrefix}${hostname}`,
-        retryAt.toString(),
-        "PX",
-        Math.max(1, retryAt - Date.now()),
+    const now = Date.now();
+    const retryAt = Math.ceil(
+      Math.min(Math.max(until, now), now + maximumBlockMs),
+    );
+    return Number(
+      await deadline.run(
+        this.redis.send("EVAL", [
+          blockScript,
+          "1",
+          `${blockedPrefix}${hostname}`,
+          retryAt.toString(),
+        ]),
       ),
     );
-    return retryAt;
   }
 }

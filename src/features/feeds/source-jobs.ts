@@ -1,4 +1,5 @@
 import type { HttpClient } from "#platform/http/http-client.ts";
+import type { RedirectMap } from "#features/feeds/redirect-map.ts";
 import type { SourceEnqueuer } from "#features/feeds/source-enqueue.ts";
 import { type } from "arktype";
 import { checked } from "#platform/worker-requests.ts";
@@ -53,6 +54,7 @@ export class SourceJobs {
 
 export type SourceJobHandlerServices = {
   httpClient: Pick<HttpClient, "seedCache">;
+  redirectMap: Pick<RedirectMap, "resolveUrl">;
   sourceEnqueuer: Pick<
     SourceEnqueuer,
     "enqueueSource" | "enqueueWebSubDiscovery"
@@ -61,6 +63,7 @@ export type SourceJobHandlerServices = {
 
 export function createSourceJobHandlers({
   httpClient,
+  redirectMap,
   sourceEnqueuer,
 }: SourceJobHandlerServices): [string, WorkerJobHandler][] {
   const refresh = async (data: unknown) => {
@@ -84,7 +87,7 @@ export function createSourceJobHandlers({
     if (pushed.byteLength > 0) {
       try {
         await httpClient.seedCache(
-          url,
+          await redirectMap.resolveUrl(url),
           pushed,
           new Headers(headers),
           pushedBodyFreshMs,

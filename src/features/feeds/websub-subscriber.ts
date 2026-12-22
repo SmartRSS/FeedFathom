@@ -15,6 +15,7 @@ export class WebSubSubscriber {
       WebSubStateService,
       | "claimWebSubSubscribeAttempt"
       | "getWebSubSubscriptionsNeedingRenewal"
+      | "lapseWebSub"
       | "markWebSubFailed"
       | "recordWebSubDiscovery"
     >,
@@ -57,10 +58,14 @@ export class WebSubSubscriber {
     if (!publicOrigin) return;
     const subscriptions =
       await this.websubStateService.getWebSubSubscriptionsNeedingRenewal();
+    const byHub = Map.groupBy(subscriptions, ({ hubUrl }) => hubUrl);
     await Promise.all(
-      subscriptions.map((subscription) =>
-        this.request(publicOrigin, subscription),
-      ),
+      [...byHub.values()].map(async (hubSubscriptions) => {
+        for (const subscription of hubSubscriptions) {
+          // eslint-disable-next-line no-await-in-loop -- One hub takes one request at a time.
+          await this.request(publicOrigin, subscription);
+        }
+      }),
     );
   }
 
@@ -83,6 +88,8 @@ export class WebSubSubscriber {
     console.error(
       `WebSub subscribe failed for source ${subscription.id}: ${result.error}`,
     );
-    await this.websubStateService.markWebSubFailed(subscription.id);
+    if (result.refused)
+      await this.websubStateService.markWebSubFailed(subscription.id);
+    else await this.websubStateService.lapseWebSub(subscription.id);
   }
 }

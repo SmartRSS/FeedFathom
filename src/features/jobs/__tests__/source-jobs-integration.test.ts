@@ -119,6 +119,7 @@ async function runWorker(parse: FeedParser["parseSource"]) {
     jobHandlers: new Map(
       createSourceJobHandlers({
         httpClient: { async seedCache() {} },
+        redirectMap: { resolveUrl: async (url) => url },
         sourceEnqueuer: new SourceEnqueuer(queue, connection),
       }),
     ),

@@ -57,11 +57,12 @@ export const sourceEnqueuer = /* @__PURE__ */ new SourceEnqueuer(
   bullmqRedis,
 );
 export const sourceJobs = /* @__PURE__ */ new SourceJobs(workerJobs);
+export const redirectMap = /* @__PURE__ */ new RedirectMap(redis);
 export const sourceJobHandlers = /* @__PURE__ */ createSourceJobHandlers({
   httpClient,
+  redirectMap,
   sourceEnqueuer,
 });
-export const redirectMap = /* @__PURE__ */ new RedirectMap(redis);
 export const outboundFetchBudget = /* @__PURE__ */ new OutboundFetchBudget(
   redis,
 );

@@ -20,6 +20,7 @@ const jobsFor = (services: Partial<SourceJobHandlerServices>) => {
         {},
         "httpClient",
       ),
+      redirectMap: { resolveUrl: async (url) => url },
       sourceEnqueuer: strictFake<SourceJobHandlerServices["sourceEnqueuer"]>(
         {},
         "sourceEnqueuer",
@@ -112,6 +113,27 @@ test("a pushed body crosses as bytes, seeds the cache for the poll floor, and qu
     ],
   ]);
   expect(enqueued).toEqual([[{ id: 4 }, "websub-push", false]]);
+});
+
+test("a push for a redirected source seeds the URL its parse will fetch", async () => {
+  const seeded: string[] = [];
+  const { jobs } = jobsFor({
+    httpClient: {
+      seedCache: async (url) => {
+        seeded.push(url);
+      },
+    },
+    redirectMap: { resolveUrl: async () => "https://cdn.example/rss" },
+    sourceEnqueuer: recordingEnqueuer([]),
+  });
+
+  await jobs.push(
+    { id: 4, url: "https://feed.example/rss" },
+    Buffer.from("<rss/>"),
+    new Headers(),
+  );
+
+  expect(seeded).toEqual(["https://cdn.example/rss"]);
 });
 
 test("a thin ping, or a body the cache refused, queues a parse that bypasses the cache", async () => {

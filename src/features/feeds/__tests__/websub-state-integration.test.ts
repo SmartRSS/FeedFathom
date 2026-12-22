@@ -84,3 +84,32 @@ test("renewal lists verified subscriptions whose lease ends within the renewal i
   });
   expect(due.some((row) => row.id === distant.id)).toBe(false);
 });
+
+const stateAfterLapse = async (leaseExpiresAt: Date) => {
+  const topic = `https://websub-state.test/${Bun.randomUUIDv7()}`;
+  const source = await sourcesDataService.addSource({
+    homeUrl: "https://websub-state.test/",
+    kind: "feed",
+    url: topic,
+  });
+  await websubStateService.recordWebSubDiscovery(
+    source.id,
+    "https://hub.websub-state.test/",
+    topic,
+  );
+  await websubStateService.markWebSubVerified(source.id, leaseExpiresAt);
+  await websubStateService.lapseWebSub(source.id);
+  const after = await sourcesDataService.findSourceById(source.id);
+  return [after?.kind, after?.websubStatus];
+};
+
+test("only a verified subscription whose lease ran out lapses to a pending polled feed", async () => {
+  expect(await stateAfterLapse(new Date(Date.now() + 60_000))).toEqual([
+    "websub",
+    "verified",
+  ]);
+  expect(await stateAfterLapse(new Date(Date.now() - 60_000))).toEqual([
+    "feed",
+    "pending",
+  ]);
+});

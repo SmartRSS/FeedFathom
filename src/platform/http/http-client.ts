@@ -1,6 +1,7 @@
 import {
   cacheable,
   type CachedResponse,
+  expiresAt,
   refresh,
   sharedCacheAllowed,
 } from "#platform/http/http-cache-policy.ts";
@@ -13,6 +14,8 @@ import {
   type HostIntervals,
   HttpRateLimiter,
   type Priority,
+  rateLimitBlockUntil,
+  retryAtOfRefusal,
 } from "#platform/http/http-rate-limiter.ts";
 import {
   HttpPolicyError,
@@ -35,6 +38,8 @@ import {
 import {
   type FetchResult,
   RedirectPolicy,
+  sameUrl,
+  type Validators,
 } from "#platform/http/redirect-policy.ts";
 
 const requestDeadlineMs = 30_000;
@@ -43,6 +48,8 @@ const maxAttempts = 3;
 const retryableStatuses = new Set([408, 425, 500, 502, 503, 504]);
 const rateLimitedStatus = 429;
 const notModifiedStatus = 304;
+
+const statusesReplacingStored = new Set([200, 404, 410]);
 
 const seededCacheHeaders = ["content-type", "link"];
 
@@ -196,13 +203,6 @@ export class HttpClient {
       "user-agent",
       buildUserAgent(this.userAgentPrefix, options.subscribers),
     );
-    if (cached) {
-      const cachedHeaders = new Headers(cached.headers);
-      const etag = cachedHeaders.get("etag");
-      const lastModified = cachedHeaders.get("last-modified");
-      if (etag) headers.set("if-none-match", etag);
-      if (lastModified) headers.set("if-modified-since", lastModified);
-    }
 
     const { permanent, response } = await this.fetchWithRetry(
       url,
@@ -210,36 +210,42 @@ export class HttpClient {
       hostname,
       options.priority ?? "interactive",
       deadline,
+      cached && validatorsOf(cached),
     );
-    if (response.status === notModifiedStatus && cached) {
+    if (
+      response.status === notModifiedStatus &&
+      cached &&
+      sameUrl(response.url || url, cached.url)
+    ) {
       response.destroy();
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
-      const retain = sharedCacheAllowed(refreshedHeaders);
-      if (retain) await this.cacheStore.saveCached(url, refreshed, deadline);
+      if (sharedCacheAllowed(refreshedHeaders))
+        await this.cacheStore.saveCached(url, refreshed, deadline);
       else await this.cacheStore.delete(url, deadline);
-      const result = this.fromCached(
-        retain ? refreshed : { ...refreshed, expiresAt: Date.now() },
-      );
+      const result = this.fromCached(refreshed);
       deadline.assertActive();
-      return result;
+      return { ...result, redirectedPermanently: permanent };
     }
     if (response.status === notModifiedStatus) {
       response.destroy();
+      await this.cacheStore.delete(url, deadline);
       throw new HttpPolicyError("Origin answered 304 with nothing cached");
     }
 
     const body = await this.readBody(response, deadline);
     const next = cacheable(response, body, url);
     if (next) await this.cacheStore.saveCached(url, next, deadline);
-    else await this.cacheStore.delete(url, deadline);
+    else if (statusesReplacingStored.has(response.status))
+      await this.cacheStore.delete(url, deadline);
 
     const data = copyBody(body);
+    const freshUntil = next?.expiresAt ?? expiresAt(response.headers) ?? 0;
     deadline.assertActive();
     return {
       cached: false,
       data,
-      freshUntil: next && next.expiresAt > Date.now() ? next.expiresAt : null,
+      freshUntil: freshUntil > Date.now() ? freshUntil : null,
       headers: response.headers,
       redirectedPermanently: permanent,
       status: response.status,
@@ -253,12 +259,19 @@ export class HttpClient {
     hostname: string,
     priority: Priority,
     deadline: RequestDeadline,
+    validators: undefined | Validators,
   ): Promise<FetchResult> {
     /* eslint-disable no-await-in-loop -- Each retry depends on its response and on re-reserving the host. */
     for (let attempt = 0; ; attempt++) {
       let result: FetchResult | undefined;
       try {
-        result = await this.redirects.follow(url, headers, priority, deadline);
+        result = await this.redirects.follow(
+          url,
+          headers,
+          priority,
+          deadline,
+          validators,
+        );
         const answeringHost =
           URL.parse(result.response.url)?.hostname ?? hostname;
         await this.deferIfLimited(answeringHost, result.response, deadline);
@@ -272,7 +285,7 @@ export class HttpClient {
         }
         result.response.destroy();
       } catch (error) {
-        result?.response.destroy(error instanceof Error ? error : undefined);
+        result?.response.destroy();
         if (
           error instanceof HttpDeferredError ||
           error instanceof HttpPolicyError ||
@@ -293,21 +306,23 @@ export class HttpClient {
     response: NativeHttpResponse,
     deadline: RequestDeadline,
   ): Promise<void> {
-    await this.rateLimiter.applyRateLimitHeaders(
-      hostname,
-      response.headers,
-      deadline,
-    );
-    const retryAfter = response.headers.get("retry-after");
+    const { headers, status } = response;
     if (
-      response.status === rateLimitedStatus ||
-      (retryAfter !== null && response.status >= 400)
+      status === rateLimitedStatus ||
+      (headers.has("retry-after") && status >= 400)
     ) {
       response.destroy();
       throw new HttpDeferredError(
-        await this.rateLimiter.block(hostname, retryAfter, deadline),
+        await this.rateLimiter.block(
+          hostname,
+          retryAtOfRefusal(headers),
+          deadline,
+        ),
       );
     }
+    const until = rateLimitBlockUntil(headers);
+    if (until !== undefined)
+      await this.rateLimiter.block(hostname, until, deadline);
   }
 
   private fromCached(response: CachedResponse): HttpResponse {
@@ -356,6 +371,16 @@ export class HttpClient {
       throw error;
     }
   }
+}
+
+function validatorsOf(cached: CachedResponse): Validators {
+  const stored = new Headers(cached.headers);
+  const headers = new Headers();
+  const etag = stored.get("etag");
+  const lastModified = stored.get("last-modified");
+  if (etag) headers.set("if-none-match", etag);
+  if (lastModified) headers.set("if-modified-since", lastModified);
+  return { headers, url: cached.url };
 }
 
 function copyBody(body: Buffer): ArrayBuffer {

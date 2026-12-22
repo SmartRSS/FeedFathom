@@ -19,6 +19,11 @@ export type FetchResult = {
   response: NativeHttpResponse;
 };
 
+export type Validators = { headers: Headers; url: string };
+
+export const sameUrl = (left: string, right: string): boolean =>
+  URL.parse(left)?.href === URL.parse(right)?.href;
+
 export class RedirectPolicy {
   constructor(
     private readonly rateLimiter: Pick<HttpRateLimiter, "reserve">,
@@ -30,6 +35,7 @@ export class RedirectPolicy {
     headers: Headers,
     priority: Priority,
     deadline: RequestDeadline,
+    validators?: Validators,
   ): Promise<FetchResult> {
     let next = url;
     let permanent = true;
@@ -40,8 +46,12 @@ export class RedirectPolicy {
         priority,
         deadline,
       );
+      const sent = new Headers(headers);
+      if (validators && sameUrl(next, validators.url)) {
+        for (const [name, value] of validators.headers) sent.set(name, value);
+      }
       const response = await deadline.run(
-        this.transport(next, headers, deadline.controller.signal),
+        this.transport(next, sent, deadline.controller.signal),
       );
       if (!redirectStatuses.has(response.status)) {
         return { permanent: redirects > 0 && permanent, response };

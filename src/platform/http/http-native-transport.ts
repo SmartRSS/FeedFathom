@@ -104,6 +104,7 @@ export function createNativeHttpTransport(
     }
     const requestHeaders = new Headers(headers);
     requestHeaders.set("host", url.host);
+    requestHeaders.set("accept-encoding", "gzip, br");
     return dependencies.dispatch({
       address: selected.address,
       body,
