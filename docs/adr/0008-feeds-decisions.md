@@ -77,7 +77,7 @@ The return value counts inserted rows, rows whose content or timestamps changed,
 
 **Where:** `src/features/feeds/article-data-service.ts`, `isUnstorableValue()`, `batchUpsertArticles()`; `src/features/feeds/article-import.ts`, `withoutNul()`
 
-PostgreSQL refuses text with over 1 MB of distinct lexemes and a guid too long for its index, and one such article failed the batch on every poll, so the feed stopped updating. When a batch fails with a data or limit error (SQLSTATE class 22 or 54), its articles are stored one by one and the refused ones are logged and skipped. A lone article still throws, so a newsletter is retried or bounced rather than lost. NUL characters, which PostgreSQL text cannot hold, are removed before storing.
+PostgreSQL refuses text with over 1 MB of distinct lexemes and a guid too long for its index, and one such article failed the batch on every poll, so the feed stopped updating. When a batch fails with a data or limit error (SQLSTATE class 22 or 54), its articles are stored one by one and the refused ones are logged and skipped. A lone article still throws, so a newsletter is retried or bounced rather than lost. NUL characters, which PostgreSQL text cannot hold, are removed before storing. Enclosure titles and types are stored as JSON, which also refuses a lone surrogate, so there it is replaced.
 
 ### An unchanged article is re-stamped only after the throttle, unless a newer subscription needs it
 

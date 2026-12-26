@@ -45,6 +45,26 @@ test("alwaysRecount recounts a retried import that changes no row", async () => 
   expect(recounted).toEqual([[1]]);
 });
 
+test("an enclosure keeps no text PostgreSQL refuses in JSON", async () => {
+  const { instance, stored } = importer(1);
+  const enclosure = {
+    medium: "audio" as const,
+    mimeType: "audio/mpeg\0",
+    thumbnail: null,
+    title: "Ep\0 1\ud800",
+    url: "https://example.com/a.mp3",
+  };
+  await instance.recordFetch(
+    5,
+    [{ ...article("episode"), enclosures: [enclosure] }],
+    { cached: false, trigger: "poll" },
+  );
+
+  expect(stored[0]?.enclosures).toEqual([
+    { ...enclosure, mimeType: "audio/mpeg", title: "Ep 1\ufffd" },
+  ]);
+});
+
 test("a recorded fetch leaves out an alert that has already expired", async () => {
   const { instance, stored } = importer(2);
   await instance.recordFetch(
