@@ -47,6 +47,12 @@ describe("discoverWebSub", () => {
       "https://hub.example/",
       "https://feed.example/",
     ],
+    [
+      "a rel and an angle bracket inside a title",
+      '<https://e.com/>; title="use rel=hub, a < b"; rel="alternate self", <https://hub.example/>; rel="hub"',
+      "https://hub.example/",
+      "https://e.com/",
+    ],
   ])("reads a Link header with %s", (_name, link, hubUrl, topicUrl) => {
     expect(
       discoverWebSub(new Headers({ link }), "", "https://feed.example/x"),

@@ -440,7 +440,7 @@ Plain RSS often advertises its hub with `atom:link`, so both `link` and `atom:li
 
 **Where:** `src/features/feeds/websub.ts`, `parseLinkHeaderRels()`
 
-A URL or a quoted title in a `Link` header may contain a comma, and splitting there lost the hub, so the feed was never subscribed. One link may also carry several relations (`rel="alternate self"`), and each counts.
+A URL or a quoted title in a `Link` header may contain a comma, and splitting there lost the hub, so the feed was never subscribed. One link may also carry several relations (`rel="alternate self"`), and each counts. Quoted text is skipped whole, because a title may contain `<` or `rel=`.
 
 ### Discovery answers first, and the dialog probes candidates one at a time
 

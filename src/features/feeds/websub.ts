@@ -14,13 +14,15 @@ const supportedSignatureAlgorithms = new Set([
 
 export type WebSubDiscovery = { hubUrl: string; topicUrl: string };
 
-const linkValue = /<([^<>]+)>([^<]*)/g;
+const linkValue = /<([^<>]+)>((?:"[^"]*"|[^<"])*)/g;
+const otherQuotedParameter = /(?<![\w*-])(?!rel\s*=)[\w*-]+\s*=\s*"[^"]*"/gi;
 const relParameter = /(?:^|[;\s])rel\s*=\s*(?:["']([^"']*)["']|([^\s"',;]+))/i;
 
 function parseLinkHeaderRels(value: string): Map<string, string> {
   const rels = new Map<string, string>();
   for (const [, url = "", parameters = ""] of value.matchAll(linkValue)) {
-    const [, quoted, token] = relParameter.exec(parameters) ?? [];
+    const [, quoted, token] =
+      relParameter.exec(parameters.replaceAll(otherQuotedParameter, "")) ?? [];
     for (const rel of (quoted ?? token ?? "").toLowerCase().split(/\s+/)) {
       if (rel && !rels.has(rel)) rels.set(rel, url);
     }
