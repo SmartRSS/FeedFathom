@@ -243,6 +243,13 @@ test("a list pages on after its last row was pruned", async () => {
 
   await client`DELETE FROM articles WHERE id = ${cursor}`;
   expect(await page(publishedAt)).toEqual(["next", "last"]);
+  for (const outOfRange of ["-010000-01-01T00:00:00.000Z", "not a date"]) {
+    // eslint-disable-next-line no-await-in-loop -- One request at a time.
+    expect(await page({ [cursorPublishedAtHeader]: outOfRange })).toEqual([]);
+  }
+  expect(
+    await page({ [cursorPublishedAtHeader]: "+275760-09-13T00:00:00.000Z" }),
+  ).toEqual(["newest", "next", "last"]);
 
   await client`DELETE FROM articles WHERE id = ${ids.get("newest")!}`;
   expect(await page(publishedAt)).toEqual(["next", "last"]);

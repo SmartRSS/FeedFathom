@@ -142,7 +142,13 @@ export class HttpCacheStore {
       return;
     }
     const ttlMs = retentionMs(meta);
-    await deadline.run(this.redis.send("PEXPIRE", [bodyKey, ttlMs.toString()]));
+    const kept = await deadline.run(
+      this.redis.send("PEXPIRE", [bodyKey, ttlMs.toString()]),
+    );
+    if (Number(kept) === 0) {
+      await this.delete(url, deadline);
+      return;
+    }
     await deadline.run(this.redis.set(metaKey, metaJson, "PX", ttlMs));
   }
 

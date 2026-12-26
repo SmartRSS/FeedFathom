@@ -199,7 +199,7 @@ The returned stop function sends the rows that had finished dwelling, because a 
 
 **Where:** `src/spa/dashboard.tsx`, `removeSelected()`, `removeNode()`; `src/spa/article-list.ts`, `withRowsReturned()`
 
-The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, to their old places: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
+The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, each above the row it used to precede, or by date when none of those is left, so two deletes that fail one after the other keep their order: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
 
 ### Opening the original does not mark the article read
 

@@ -1,3 +1,4 @@
+import { createServer } from "node:net";
 import { expect, test } from "bun:test";
 import { PassThrough, Readable } from "node:stream";
 import { HttpClient } from "#platform/http/http-client.ts";
@@ -568,6 +569,43 @@ test("a refused connection counts as an unreachable address", async () => {
   );
 });
 
+const rawServer = async (answer: string) => {
+  const server = createServer((socket) => {
+    socket.on("error", () => {});
+    socket.once("data", () => socket.end(answer));
+  });
+  await new Promise<void>((resolve) =>
+    server.listen(0, "127.0.0.1", () => resolve()),
+  );
+  const address = server.address();
+  if (address === null || typeof address === "string")
+    throw new Error("The server has no TCP address");
+  return { port: address.port, server };
+};
+
+test("a 304 that claims a gzip body survives until it is closed", async () => {
+  const { port, server } = await rawServer(
+    'HTTP/1.1 304 Not Modified\r\netag: "v1"\r\ncontent-encoding: gzip\r\nconnection: close\r\n\r\n',
+  );
+
+  const response = await dispatchTo(port, 1_000);
+  await Bun.sleep(100);
+  expect(response.status).toBe(304);
+  response.destroy();
+  server.close();
+});
+
+test("a truncated gzip body still fails its reader, however late", async () => {
+  const { port, server } = await rawServer(
+    "HTTP/1.1 200 OK\r\ncontent-encoding: gzip\r\ncontent-length: 0\r\nconnection: close\r\n\r\n",
+  );
+
+  const response = await dispatchTo(port, 1_000);
+  await Bun.sleep(100);
+  await expect(Array.fromAsync(response.body)).rejects.toThrow();
+  server.close();
+});
+
 test("the connect timeout spares a connected server that answers slowly", async () => {
   await using server = Bun.serve({
     async fetch() {
@@ -1051,6 +1089,40 @@ test("seedCache refuses an unsafe url", async () => {
       1_000,
     ),
   ).rejects.toBeInstanceOf(HttpPolicyError);
+});
+
+test.each([
+  ["before a fresh hit", "max-age=600", false],
+  ["during a revalidation", "max-age=0", true],
+])("a stored body lost %s is fetched again", async (_name, control, late) => {
+  const store = redis();
+  const conditional: boolean[] = [];
+  const client = new HttpClient(
+    {
+      ...store,
+      async getBuffer() {
+        store.buffers.clear();
+        return null;
+      },
+    },
+    {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: async (_url, headers) => {
+        const validated = new Headers(headers).has("if-none-match");
+        conditional.push(validated);
+        return validated
+          ? nativeResponse("", { status: 304 })
+          : nativeResponse("feed", {
+              headers: { "cache-control": control, etag: '"v1"' },
+            });
+      },
+    },
+  );
+  const url = "https://1.1.1.1/feed";
+  await client.get(url);
+
+  expect(text(await client.get(url))).toBe("feed");
+  expect(conditional).toEqual(late ? [false, true, false] : [false, false]);
 });
 
 test("a paced poll never loads the stored body, and a 304 never writes it again", async () => {

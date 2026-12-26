@@ -12,6 +12,9 @@ import type { UserSourcesDataService } from "#features/feeds/user-source-data-se
 
 const withoutNul = (text: string): string => text.replaceAll("\0", "");
 
+const jsonText = (text: string | null): string | null =>
+  text === null ? null : withoutNul(text).toWellFormed();
+
 export class ArticleImporter {
   constructor(
     private readonly articlesDataService: Pick<
@@ -64,7 +67,11 @@ export class ArticleImporter {
         content: withoutNul(
           extractArticle(article.content, article.contentBaseUrl),
         ),
-        enclosures: article.enclosures,
+        enclosures: article.enclosures.map((enclosure) => ({
+          ...enclosure,
+          mimeType: jsonText(enclosure.mimeType),
+          title: jsonText(enclosure.title),
+        })),
         guid: withoutNul(article.guid),
         publishedAt: article.publishedAt,
         sanitizedVersion: sanitizerVersion,

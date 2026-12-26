@@ -123,6 +123,14 @@ A host that publishes an unreachable IPv6 address, or one dead address among sev
 
 Every caller reads only a 200. A stored 304 has no body to serve and would be refreshed by every later 304, sticking the feed (#1078); a legacy entry with any other status fails the schema read and is deleted. Some CDNs answer an unconditional request with a 304: with nothing cached that is an origin failure (`HttpPolicyError`), not an empty success, and nothing is stored, so the next request goes out unconditional.
 
+The body is read only when it is needed, so Redis can evict it after the metadata was read. A 304 whose stored body is gone drops the entry and fetches once more without validators, instead of failing the feed for the cache's loss.
+
+### A response body may fail before anyone reads it
+
+**Where:** `src/platform/http/http-native-transport.ts`, `toNativeResponse()`
+
+Some origins send `Content-Encoding: gzip` on a 304, and the decoder then fails on the empty body. While the caller waits on Redis nothing listens for that error, and an unhandled stream error ends the process: it restarted production workers about 50 times an hour. Every stream therefore has a listener that ignores the error. A reader that comes later still gets it, because a failed stream rejects its iterator.
+
 ### An error response leaves the stored response alone
 
 **Where:** `src/platform/http/http-client.ts`, `statusesReplacingStored`

@@ -117,6 +117,18 @@ test("rows whose delete failed return to their places in the current list", () =
   ).toEqual([failed, kept, loadedSince]);
 });
 
+test("consecutive failed deletes return to their order", () => {
+  const [a, b, c, d, older] = [row(5), row(4), row(3), row(2), row(1)];
+  const all = [a, b, c, d];
+  const afterTop = withRowsReturned([c, d], all, new Set([a.id]));
+  expect(withRowsReturned(afterTop, [b, c, d], new Set([b.id]))).toEqual(all);
+  const afterEnd = withRowsReturned([a, b, older], all, new Set([c.id]));
+  expect(withRowsReturned(afterEnd, [a, b, d], new Set([d.id]))).toEqual([
+    ...all,
+    older,
+  ]);
+});
+
 describe("emptyListState", () => {
   const source = {
     favicon: null,

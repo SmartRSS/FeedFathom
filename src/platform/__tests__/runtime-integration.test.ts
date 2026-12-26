@@ -81,12 +81,16 @@ test("close() gives up on a Redis that stopped answering", async () => {
 }, 10_000);
 
 test("a provider that never answers is given up on", async () => {
+  const shortly = AbortSignal.timeout.bind(AbortSignal, 200);
   using timeout = spyOn(AbortSignal, "timeout").mockImplementation(() =>
-    AbortSignal.abort(new DOMException("Too slow", "TimeoutError")),
+    shortly(),
   );
+  muted = true;
+  const held = heldConnections;
 
   await expect(
     fetcher(`http://127.0.0.1:${proxied.port}/`, { method: "POST" }),
-  ).rejects.toThrow("Too slow");
-  expect(timeout).toHaveBeenCalledTimes(1);
+  ).rejects.toMatchObject({ name: "TimeoutError" });
+  expect(heldConnections).toBeGreaterThan(held);
+  expect(timeout.mock.calls).toEqual([[15_000]]);
 });

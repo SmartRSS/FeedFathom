@@ -187,7 +187,7 @@ export class HttpClient {
     deadline: RequestDeadline,
   ): Promise<HttpResponse> {
     const parsedUrl = parseHttpUrl(url);
-    const cached = await this.cacheStore.getCached(url, deadline);
+    let cached = await this.cacheStore.getCached(url, deadline);
     if (cached && isFresh(cached) && !options.skipCache) {
       const body = await this.cacheStore.getBody(url, deadline);
       if (body) {
@@ -195,6 +195,7 @@ export class HttpClient {
         deadline.assertActive();
         return response;
       }
+      cached = undefined;
     }
 
     const hostname = parsedUrl.hostname;
@@ -216,14 +217,17 @@ export class HttpClient {
       deadline,
       cached && validatorsOf(cached),
     );
-    const revalidated =
+    if (
       response.status === notModifiedStatus &&
       cached &&
       sameUrl(response.url || url, cached.url)
-        ? await this.cacheStore.getBody(url, deadline)
-        : undefined;
-    if (cached && revalidated) {
+    ) {
       response.destroy();
+      const revalidated = await this.cacheStore.getBody(url, deadline);
+      if (!revalidated) {
+        await this.cacheStore.delete(url, deadline);
+        return this.getWhileCacheLocked(url, options, deadline);
+      }
       const refreshed = refresh(cached, response.headers);
       const refreshedHeaders = new Headers(refreshed.headers);
       if (storageAllowed(refreshedHeaders))
