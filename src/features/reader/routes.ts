@@ -225,6 +225,8 @@ export async function getEventsHandler(
 }
 const MAX_TRACE_LOG_LENGTH = 4000;
 
+const earliestCursorDate = Date.parse("0001-01-01T00:00:00Z");
+
 export const createReaderRoutes = (services: ReaderRouteServices) => {
   const {
     articlesDataService,
@@ -288,7 +290,7 @@ export const createReaderRoutes = (services: ReaderRouteServices) => {
         if (
           articles.length === 0 &&
           body.cursor !== undefined &&
-          !Number.isNaN(cursorDate)
+          cursorDate >= earliestCursorDate
         ) {
           const cursor = await articlesDataService.survivingCursor(
             body.cursor,
