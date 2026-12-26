@@ -222,6 +222,8 @@ const contentDecoders = new Map<string, () => Transform>([
   ["x-gzip", createGunzip],
 ]);
 
+const ignoreUntilRead = () => {};
+
 function toNativeResponse(
   incoming: IncomingMessage,
   url: string,
@@ -250,6 +252,7 @@ function toNativeResponse(
     body = body.pipe(decoder);
     streams.push(decoder);
   }
+  for (const stream of streams) stream.on("error", ignoreUntilRead);
 
   return {
     body,
