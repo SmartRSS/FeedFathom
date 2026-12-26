@@ -24,14 +24,25 @@ export function withRowsReturned(
   before: readonly ArticleSummary[],
   returned: ReadonlySet<number>,
 ): ArticleSummary[] {
-  const current = new Map(rows.map((row) => [row.id, row]));
-  const listedBefore = new Set(before.map(({ id }) => id));
-  return [
-    ...before.flatMap(
-      (row) => current.get(row.id) ?? (returned.has(row.id) ? row : []),
-    ),
-    ...rows.filter(({ id }) => !listedBefore.has(id)),
-  ];
+  const listed = new Set(rows.map(({ id }) => id));
+  const returnedAbove = new Map<number, ArticleSummary[]>();
+  let waiting: ArticleSummary[] = [];
+  for (const row of before) {
+    if (listed.has(row.id)) {
+      returnedAbove.set(row.id, waiting);
+      waiting = [];
+    } else if (returned.has(row.id)) waiting.push(row);
+  }
+  const merged = rows.flatMap((row) => [
+    ...(returnedAbove.get(row.id) ?? []),
+    row,
+  ]);
+  const [last] = waiting;
+  const older = last
+    ? merged.findIndex(({ publishedAt }) => publishedAt < last.publishedAt)
+    : -1;
+  merged.splice(older === -1 ? merged.length : older, 0, ...waiting);
+  return merged;
 }
 
 export const indexesOf = (
