@@ -123,6 +123,8 @@ A host that publishes an unreachable IPv6 address, or one dead address among sev
 
 Every caller reads only a 200. A stored 304 has no body to serve and would be refreshed by every later 304, sticking the feed (#1078); a legacy entry with any other status fails the schema read and is deleted. Some CDNs answer an unconditional request with a 304: with nothing cached that is an origin failure (`HttpPolicyError`), not an empty success, and nothing is stored, so the next request goes out unconditional.
 
+The body is read only when it is needed, so Redis can evict it after the metadata was read. A 304 whose stored body is gone drops the entry and fetches once more without validators, instead of failing the feed for the cache's loss.
+
 ### An error response leaves the stored response alone
 
 **Where:** `src/platform/http/http-client.ts`, `statusesReplacingStored`

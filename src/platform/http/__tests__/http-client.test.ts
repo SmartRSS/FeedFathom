@@ -1053,6 +1053,40 @@ test("seedCache refuses an unsafe url", async () => {
   ).rejects.toBeInstanceOf(HttpPolicyError);
 });
 
+test.each([
+  ["before a fresh hit", "max-age=600", false],
+  ["during a revalidation", "max-age=0", true],
+])("a stored body lost %s is fetched again", async (_name, control, late) => {
+  const store = redis();
+  const conditional: boolean[] = [];
+  const client = new HttpClient(
+    {
+      ...store,
+      async getBuffer() {
+        store.buffers.clear();
+        return null;
+      },
+    },
+    {
+      intervalMs: { background: 0, interactive: 0 },
+      transport: async (_url, headers) => {
+        const validated = new Headers(headers).has("if-none-match");
+        conditional.push(validated);
+        return validated
+          ? nativeResponse("", { status: 304 })
+          : nativeResponse("feed", {
+              headers: { "cache-control": control, etag: '"v1"' },
+            });
+      },
+    },
+  );
+  const url = "https://1.1.1.1/feed";
+  await client.get(url);
+
+  expect(text(await client.get(url))).toBe("feed");
+  expect(conditional).toEqual(late ? [false, true, false] : [false, false]);
+});
+
 test("a paced poll never loads the stored body, and a 304 never writes it again", async () => {
   const store = redis();
   let bodyReads = 0;
