@@ -7,10 +7,8 @@ import { isSnoozed } from "#shared/util/snooze.ts";
 import type { Source } from "#platform/db/schemas/sources.ts";
 import { userFolders } from "#platform/db/schemas/user-folders.ts";
 import { userSources } from "#platform/db/schemas/user-sources.ts";
-import {
-  hasSqlState,
-  type SourcesDataService,
-} from "#features/feeds/source-data-service.ts";
+import { hasSqlState } from "#platform/db/connection.ts";
+import type { SourcesDataService } from "#features/feeds/source-data-service.ts";
 
 type SubscriptionResult = {
   initialized?: boolean;

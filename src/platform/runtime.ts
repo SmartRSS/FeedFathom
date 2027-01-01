@@ -2,7 +2,10 @@ import { Queue, QueueEvents } from "bullmq";
 import { RedisClient } from "bun";
 import Redis from "ioredis";
 import { config } from "#platform/config.ts";
-import { createDrizzleConnection } from "#platform/db/connection.ts";
+import {
+  createDrizzleConnection,
+  sessionTimeouts,
+} from "#platform/db/connection.ts";
 import { HttpClient } from "#platform/http/http-client.ts";
 import { UserEventPublisher } from "#platform/user-events.ts";
 import { WorkerJobs } from "#platform/worker-jobs.ts";
@@ -67,6 +70,7 @@ const closeWorkerRequestEvents = async () => {
   workerRequestEvents.connection.disconnect();
 };
 const drizzleConnection = createDrizzleConnection(config.DATABASE_URL, {
+  connection: sessionTimeouts,
   max: config.DB_POOL_MAX,
 });
 const httpClient = new HttpClient(redis, {

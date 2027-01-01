@@ -14,7 +14,10 @@ import {
 } from "drizzle-orm";
 import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
 import type { SourceSort } from "#shared/contracts/source-sort.ts";
-import type { DatabaseConnection } from "#platform/db/connection.ts";
+import {
+  type DatabaseConnection,
+  hasSqlState,
+} from "#platform/db/connection.ts";
 import type * as schema from "#platform/db/schema.ts";
 import {
   type FetchTrigger,
@@ -74,18 +77,6 @@ type AdminSourceRow = {
   subscriberCount: number;
   url: string;
   websubStatus: "failed" | "none" | "pending" | "verified";
-};
-
-export const hasSqlState = (
-  error: unknown,
-  state: "23503" | "23505",
-  depth = 0,
-): boolean => {
-  if (typeof error !== "object" || error === null || depth > 3) return false;
-  const code = "code" in error ? error.code : undefined;
-  const errno = "errno" in error ? error.errno : undefined;
-  if (code === state || errno === state) return true;
-  return "cause" in error && hasSqlState(error.cause, state, depth + 1);
 };
 
 export function failureReason(error: unknown): string {

@@ -4,6 +4,7 @@ import { migrate } from "drizzle-orm/bun-sql/migrator";
 import type { AppConfig } from "#platform/config.ts";
 import {
   createDrizzleConnection,
+  hasSqlState,
   isNotReady,
 } from "#platform/db/connection.ts";
 
@@ -155,6 +156,28 @@ async function reserveWhenReady(
   }
 }
 
+const lockRetryDeadline = 600_000;
+
+async function migrateWithoutBlockingTraffic(
+  client: ReservedSQL,
+  apply: () => Promise<void>,
+) {
+  await client`SET lock_timeout = '5s'`;
+  const giveUpAt = Date.now() + lockRetryDeadline;
+  for (;;) {
+    try {
+      // eslint-disable-next-line no-await-in-loop -- Retries are sequential by nature.
+      await apply();
+      return;
+    } catch (error) {
+      if (!hasSqlState(error, "55P03") || Date.now() >= giveUpAt) throw error;
+      console.log("A table is locked by another session; retrying");
+      // eslint-disable-next-line no-await-in-loop -- Retries are sequential by nature.
+      await Bun.sleep(connectRetryInterval);
+    }
+  }
+}
+
 const migrationLockKey = "feedfathom:migrations";
 
 export async function migrateDatabase(
@@ -177,11 +200,10 @@ export async function migrateDatabase(
         parseConcurrentIndexes(pending),
       );
       await predropIndexesConcurrently(reserved, parseConcurrentDrops(pending));
-      await migrate(
-        createDrizzleConnection(databaseUrl, { client: reserved }),
-        {
+      await migrateWithoutBlockingTraffic(reserved, () =>
+        migrate(createDrizzleConnection(databaseUrl, { client: reserved }), {
           migrationsFolder,
-        },
+        }),
       );
       console.log("Migrations complete");
     } finally {
