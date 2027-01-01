@@ -203,9 +203,9 @@ The DELETE is sent first so network time overlaps the local work, then the rows 
 
 ### The list never holds rows or a selection that are not on screen
 
-**Where:** `src/spa/dashboard.tsx`, `showList()`; `src/spa/article-list.ts`, `emptyListState()`
+**Where:** `src/spa/dashboard.tsx`, `showList()`, `markArticlesRead()`, `removeSelected()`; `src/spa/article-list.ts`, `emptyListState()`
 
-The previous list's rows and selection leave as soon as a different list starts to load. Kept behind the skeleton, or under the new selection after a failed load, they were another feed's articles, and Delete removed those. A failed reload of the same list keeps its rows but not the selection, so a lost connection does not take away what the user is reading. A failed list shows no empty state, because "All caught up." would be a guess.
+The previous list's rows and selection leave as soon as a different list starts to load. Kept behind the skeleton, or under the new selection after a failed load, they were another feed's articles, and Delete removed those. A failed reload of the same list keeps its rows but not the selection, so a lost connection does not take away what the user is reading. A failed list shows no empty state, because "All caught up." would be a guess. After a failed mark-read or delete, the error is reported last: restoring the selection reopens an article, and opening an article clears the alert.
 
 ### Opening the original does not mark the article read
 

@@ -3477,6 +3477,35 @@ test("a failed refresh keeps the articles already listed", async ({ page }) => {
   await expect(articleOptions(page)).toHaveCount(3);
 });
 
+for (const [key, method] of [
+  ["m", "PATCH"],
+  ["Delete", "DELETE"],
+] as const)
+  test(`a failed ${method} restores the unread count and says so`, async ({
+    page,
+  }) => {
+    await installApiFixture(page, { multipleArticles: true });
+    await page.route("**/api/articles", async (route) => {
+      if (route.request().method() === method)
+        await malformed(route, { error: "malformed" });
+      else await route.fallback();
+    });
+    await page.goto("/");
+    await selectSource(page);
+    await expect(articleOptions(page)).toHaveCount(3);
+    const badge = page.locator(
+      '[role="treeitem"][aria-selected="true"] .unread-count',
+    );
+    const unread = await badge.textContent();
+    await articleOptions(page).first().click();
+    await page.keyboard.press(key);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(articleOptions(page)).toHaveCount(3);
+    await expect(badge).toHaveText(unread!);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("alert")).toBeVisible();
+  });
+
 test("a failed delete leaves the feed switched to since alone", async ({
   page,
 }) => {

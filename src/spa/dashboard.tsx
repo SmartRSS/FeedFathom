@@ -881,9 +881,9 @@ export function Dashboard() {
       if (unreadCounts) applyTree(withUnreadCounts(tree(), unreadCounts));
       else await loadTree();
     } catch (cause) {
+      if (handleUnauthorized(cause)) return;
+      await Promise.allSettled([reloadList(), loadTree()]);
       reportError(cause, "Could not update read state");
-      const node = selectedNode();
-      if (node) void select(node);
     }
   }
   function removeSelected(trigger?: Event) {
@@ -920,7 +920,6 @@ export function Dashboard() {
         );
       })
       .catch((cause: unknown) => {
-        reportError(cause, "Could not delete articles");
         if (!listSignal.aborted) {
           const failed = new Set(ids);
           const restored = withRowsReturned(list.rows(), rows, failed);
@@ -930,6 +929,7 @@ export function Dashboard() {
           setFocusedIndex(Math.min(...returned));
           setSelectionAnchor(Math.min(...returned));
         }
+        reportError(cause, "Could not delete articles");
         loadTree().catch((reloadCause: unknown) =>
           reportError(reloadCause, "Could not refresh your feeds"),
         );
