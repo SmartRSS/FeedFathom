@@ -189,11 +189,19 @@ A start-first rollout runs each new task beside the one it replaces, so the node
 
 ## Deploy script
 
+### The deploy key may only run one checked program
+
+**Where:** `deploy/feedfathom-deploy`; `.github/workflows/deploy-production.yml`, `Deploy Swarm stack`
+
+The key in `SSH_PRIVATE_KEY` used to open a shell for a user with docker and passwordless sudo, so a leaked secret or a compromised action was root on a machine that runs more than FeedFathom. On the manager, `authorized_keys` now forces the key to `/usr/local/bin/feedfathom-deploy`, which answers only `live-image` and `deploy`.
+
+A forced command alone would not help, because a stack file can mount `/`. The program therefore refuses any service key, image, volume, port or network outside its allow-lists, before and after docker renders the files, deploys exactly the rendered file it checked, and parses `deployment.env` instead of sourcing what CI sent. It never runs a script from CI: `deploy.sh` and the program itself are installed on the manager, owned by root, and a deploy whose copies differ stops with a message. Whoever holds the key can still deploy any published FeedFathom image and read FeedFathom's own data.
+
 ### The deploy reuses one SSH connection
 
-**Where:** `.github/workflows/deploy-production.yml`, `Configure trusted SSH hosts`; `deploy/deploy.sh`
+**Where:** `.github/workflows/deploy-production.yml`, `Configure trusted SSH hosts`
 
-The ancestry check, the file transfer and the deploy script each open SSH to the same manager, and each handshake cost about two seconds on the deploy's critical path. The runner's `~/.ssh/config` sets `ControlMaster`, so they share the first connection.
+The ancestry check and the deploy each open SSH to the same manager, and each handshake cost about two seconds on the deploy's critical path. The runner's `~/.ssh/config` sets `ControlMaster`, so they share the first connection.
 
 ### The deploy requires FEEDFATHOM_PORT
 
