@@ -390,11 +390,7 @@ const signedInRoutes = (services: FeedRouteServices) =>
             reply.invalid === "file" ? "Invalid file" : "Invalid OPML";
           return jsonError(message, 400);
         }
-        await services.opmlImportService.insertTree(
-          user.id,
-          reply.tree,
-          reply.contentHash,
-        );
+        await services.opmlImportService.insertTree(user.id, reply.tree);
         return json(successResponse, { success: true });
       },
     )

@@ -1,72 +1,11 @@
 import crypto from "node:crypto";
-import { and, eq, exists, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
-import type { BunSQLDatabase } from "drizzle-orm/bun-sql";
+import { and, eq, gt, isNull, lt, ne, or, sql } from "drizzle-orm";
 import type { DatabaseConnection } from "#platform/db/connection.ts";
-import type * as schema from "#platform/db/schema.ts";
 import type { UserEventPublisher } from "#platform/user-events.ts";
 import { SESSION_TTL_DAYS, sessions } from "#platform/db/schemas/sessions.ts";
 import { users } from "#platform/db/schemas/users.ts";
 import { digestToken, issueToken } from "#features/auth/account-tokens.ts";
 import { passwordResetLifetime } from "#shared/contracts/limits.ts";
-
-export function authenticateStatement(
-  db: Pick<
-    BunSQLDatabase<typeof schema>,
-    "$with" | "select" | "update" | "with"
-  >,
-  sid: string,
-  userAgent: null | string,
-  touch = true,
-) {
-  const resolve = db
-    .select({
-      email: users.email,
-      id: users.id,
-      isAdmin: users.isAdmin,
-      name: users.name,
-      status: users.status,
-    })
-    .from(sessions)
-    .innerJoin(users, eq(users.id, sessions.userId))
-    .where(
-      and(
-        eq(sessions.sid, sid),
-        gt(sessions.expiresAt, sql`NOW()`),
-        eq(users.status, "active"),
-      ),
-    );
-  if (!touch) return resolve;
-
-  const resolved = db.$with("resolved").as(resolve);
-  const nextUserAgent = sql`COALESCE(${userAgent}, ${sessions.userAgent})`;
-  const touchSession = db.$with("touch_session").as(
-    db
-      .update(sessions)
-      .set({ lastUsedAt: sql`NOW()`, userAgent: nextUserAgent })
-      .where(
-        and(
-          eq(sessions.sid, sid),
-          exists(db.select({ id: resolved.id }).from(resolved)),
-          or(
-            lt(sessions.lastUsedAt, sql`NOW() - INTERVAL '1 minute'`),
-            sql`${sessions.userAgent} IS DISTINCT FROM ${nextUserAgent}`,
-          ),
-        ),
-      ),
-  );
-  const touchUser = db.$with("touch_user").as(
-    db
-      .update(users)
-      .set({ lastSeenAt: sql`NOW()` })
-      .where(
-        and(
-          eq(users.id, db.select({ id: resolved.id }).from(resolved)),
-          lt(users.lastSeenAt, sql`NOW() - INTERVAL '1 day'`),
-        ),
-      ),
-  );
-  return db.with(resolved, touchSession, touchUser).select().from(resolved);
-}
 
 const unknownUserAgent = "UNKNOWN";
 

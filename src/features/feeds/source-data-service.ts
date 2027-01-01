@@ -4,6 +4,7 @@ import {
   eq,
   getTableColumns,
   gt,
+  inArray,
   isNotNull,
   isNull,
   lt,
@@ -79,6 +80,13 @@ type AdminSourceRow = {
   websubStatus: "failed" | "none" | "pending" | "verified";
 };
 
+const insertBatchSize = 1_000;
+
+export const inInsertBatches = <T>(rows: readonly T[]): T[][] =>
+  Array.from({ length: Math.ceil(rows.length / insertBatchSize) }, (_, index) =>
+    rows.slice(index * insertBatchSize, (index + 1) * insertBatchSize),
+  );
+
 export function failureReason(error: unknown): string {
   let root = error;
   while (root instanceof Error && root.cause instanceof Error)
@@ -91,25 +99,21 @@ type SourceUrlUpdateResult = "conflict" | "not-found" | "updated";
 export class SourcesDataService {
   constructor(private readonly drizzleConnection: DatabaseConnection) {}
 
-  public async addSource(
-    {
-      homeUrl,
-      kind,
-      reservedBy,
-      url,
-    }:
-      | { homeUrl: string; kind: "email"; reservedBy?: number; url: string }
-      | {
-          homeUrl?: string | undefined;
-          kind?: "feed" | undefined;
-          reservedBy?: undefined;
-          url: string;
-        },
-    db: Pick<BunSQLDatabase<typeof schema>, "insert" | "select"> = this
-      .drizzleConnection,
-  ): Promise<Source> {
+  public async addSource({
+    homeUrl,
+    kind,
+    reservedBy,
+    url,
+  }:
+    | { homeUrl: string; kind: "email"; reservedBy?: number; url: string }
+    | {
+        homeUrl?: string | undefined;
+        kind?: "feed" | undefined;
+        reservedBy?: undefined;
+        url: string;
+      }): Promise<Source> {
     const inserted = (
-      await db
+      await this.drizzleConnection
         .insert(sources)
         .values({
           homeUrl: homeUrl ?? new URL(url).origin,
@@ -123,10 +127,42 @@ export class SourcesDataService {
     if (inserted) return inserted;
 
     const existing = (
-      await db.select().from(sources).where(eq(sources.url, url))
+      await this.drizzleConnection
+        .select()
+        .from(sources)
+        .where(eq(sources.url, url))
     ).at(0);
     if (!existing) throw new Error("Source conflict resolved without a row");
     return existing;
+  }
+
+  public async addSources(
+    feeds: readonly { homeUrl: string; url: string }[],
+    db: Pick<BunSQLDatabase<typeof schema>, "insert" | "select">,
+  ): Promise<Map<string, number>> {
+    const idsByUrl = new Map<string, number>();
+    /* eslint-disable no-await-in-loop -- Sources are locked in the caller's order. */
+    for (const batch of inInsertBatches(feeds)) {
+      const inserted = await db
+        .insert(sources)
+        .values(batch)
+        .onConflictDoNothing({ target: sources.url })
+        .returning({ id: sources.id, url: sources.url });
+      for (const { id, url } of inserted) idsByUrl.set(url, id);
+
+      const stored = batch
+        .map(({ url }) => url)
+        .filter((url) => !idsByUrl.has(url));
+      if (stored.length === 0) continue;
+      const existing = await db
+        .select({ id: sources.id, url: sources.url })
+        .from(sources)
+        .where(inArray(sources.url, stored))
+        .for("key share");
+      for (const { id, url } of existing) idsByUrl.set(url, id);
+    }
+    /* eslint-enable no-await-in-loop */
+    return idsByUrl;
   }
 
   public async findSourceById(

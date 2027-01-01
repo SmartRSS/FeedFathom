@@ -1,4 +1,4 @@
-import { and, eq } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import {
   type DatabaseConnection,
   hasSqlState,
@@ -43,7 +43,7 @@ export class FoldersDataService {
     return (
       await this.drizzleConnection
         .update(userFolders)
-        .set({ name })
+        .set({ name, updatedAt: sql`NOW()` })
         .where(
           and(eq(userFolders.id, folderId), eq(userFolders.userId, userId)),
         )

@@ -26,9 +26,6 @@ export const users = pgTable(
       .defaultNow(),
     name: varchar("name").notNull(),
     password: varchar("password").notNull(),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
     status: varchar("status", { enum: userStatuses })
       .notNull()
       .default("inactive"),

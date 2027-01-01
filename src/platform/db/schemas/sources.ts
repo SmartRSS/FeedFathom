@@ -42,9 +42,6 @@ export const sources = pgTable(
     reservedBy: integer("reserved_by").references(() => users.id, {
       onDelete: "set null",
     }),
-    updatedAt: timestamp("updated_at", { withTimezone: true })
-      .notNull()
-      .defaultNow(),
     url: varchar("url").notNull(),
     websubCallbackToken: varchar("websub_callback_token"),
     websubHubUrl: varchar("websub_hub_url"),

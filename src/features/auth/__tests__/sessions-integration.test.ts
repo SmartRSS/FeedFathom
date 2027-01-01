@@ -1,11 +1,7 @@
 import { expect, test } from "bun:test";
 import { SQL } from "bun";
-import { sql } from "drizzle-orm";
 import { createDrizzleConnection } from "#platform/db/connection.ts";
-import {
-  authenticateStatement,
-  UsersDataService,
-} from "#features/auth/user-data-service.ts";
+import { UsersDataService } from "#features/auth/user-data-service.ts";
 import { requireDisposableDatabaseUrl } from "#platform/db/__tests__/disposable-database-url.ts";
 import { resetDisposableDatabase } from "../../../__tests__/reset-disposable-database.ts";
 
@@ -209,12 +205,38 @@ test("authenticate stamps an active session at most once per guard window", asyn
     expect(relabelled.session).not.toBe(stamped.session);
     expect(relabelled.user).toBe(stamped.user);
 
-    const plan = await drizzleConnection.transaction(async (transaction) => {
-      await transaction.execute(sql`SET LOCAL enable_seqscan = off`);
-      const rows: unknown = await transaction.execute(
-        sql`EXPLAIN ${authenticateStatement(transaction, sid, "Browser").getSQL()}`,
-      );
-      return JSON.stringify(rows);
+    await client`
+      UPDATE sessions SET last_used_at = NOW() - INTERVAL '2 minutes'
+      WHERE sid = ${sid}`;
+    await client`
+      UPDATE users SET last_seen_at = NOW() - INTERVAL '2 days'
+      WHERE id = ${userId}`;
+    const issued: { text: string; values: unknown[] }[] = [];
+    const recordingClient = new Proxy(drizzleConnection.$client, {
+      apply(target, self, args: [TemplateStringsArray, ...unknown[]]) {
+        const [strings, ...values] = args;
+        issued.push({
+          text: strings.reduce(
+            (text, part, index) => `${text}$${index}${part}`,
+          ),
+          values,
+        });
+        return Reflect.apply(target, self, args);
+      },
+    });
+    await new UsersDataService(
+      Object.assign(Object.create(drizzleConnection), {
+        $client: recordingClient,
+      }),
+    ).authenticate(sid, "Browser 3");
+    expect(issued).toHaveLength(3);
+    const plan = await client.begin(async (transaction) => {
+      await transaction`SET LOCAL enable_seqscan = off`;
+      const plans: unknown[] = [];
+      for (const { text, values } of issued)
+        // eslint-disable-next-line no-await-in-loop -- One transaction runs one statement at a time.
+        plans.push(await transaction.unsafe(`EXPLAIN ${text}`, values));
+      return JSON.stringify(plans);
     });
     expect(plan.match(/Index Scan using sessions_sid_unique/gu)).toHaveLength(
       2,
