@@ -40,14 +40,13 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
       type: "folder" as const,
     },
   ];
-  const hash = "a".repeat(64);
   try {
     await resetDisposableDatabase();
     const [user] = await client<
       { id: number }[]
     >`INSERT INTO users (email, name, password) VALUES ('import@example.test', 'import', 'x') RETURNING id`;
     const userId = user!.id;
-    await importer.insertTree(userId, tree, hash);
+    await importer.insertTree(userId, tree);
     const [kept] = await client<
       { source_id: number }[]
     >`SELECT source_id FROM user_sources WHERE name = 'Keep'`;
@@ -62,8 +61,8 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
     await client`DELETE FROM user_sources WHERE name = 'Restore'`;
     queued.length = 0;
     await Promise.all([
-      importer.insertTree(userId, tree, hash),
-      importer.insertTree(userId, tree, hash),
+      importer.insertTree(userId, tree),
+      importer.insertTree(userId, tree),
     ]);
     expect(await client`SELECT * FROM user_sources`).toHaveLength(2);
     expect(
@@ -75,13 +74,13 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
     const [restored] =
       await client`SELECT f.name FROM user_sources s JOIN user_folders f ON f.id = s.parent_id WHERE s.name = 'Restore'`;
     expect(restored!.name).toBe("Backup");
-    await importer.insertTree(userId, tree, "b".repeat(64));
+    await importer.insertTree(userId, tree);
     expect(await client`SELECT * FROM user_sources`).toHaveLength(2);
     expect(await client`SELECT * FROM user_folders`).toHaveLength(2);
     expect(queued).toHaveLength(1);
     await client`DELETE FROM user_sources WHERE name = 'Restore'`;
     await client`DELETE FROM user_folders WHERE name = 'Backup'`;
-    await importer.insertTree(userId, tree, hash);
+    await importer.insertTree(userId, tree);
     expect(await client`SELECT * FROM user_sources`).toHaveLength(2);
     expect(await client`SELECT * FROM user_folders`).toHaveLength(2);
     expect(await client`SELECT * FROM user_articles`).toEqual(readState);
@@ -142,26 +141,22 @@ test("importing a different tree merges same-named folders and leaves existing s
       { source_id: number }[]
     >`SELECT * FROM user_sources ORDER BY source_id`;
 
-    await importer.insertTree(
-      userId,
-      [
-        {
-          children: [
-            {
-              children: [feed("news"), feed("fresh")],
-              name: "News",
-              type: "folder",
-            },
-            feed("misc"),
-            feed("loose"),
-            feed("tech"),
-          ],
-          name: "Tech",
-          type: "folder",
-        },
-      ],
-      "b".repeat(64),
-    );
+    await importer.insertTree(userId, [
+      {
+        children: [
+          {
+            children: [feed("news"), feed("fresh")],
+            name: "News",
+            type: "folder",
+          },
+          feed("misc"),
+          feed("loose"),
+          feed("tech"),
+        ],
+        name: "Tech",
+        type: "folder",
+      },
+    ]);
 
     expect(
       (
@@ -228,17 +223,66 @@ test("overlapping imports by different users do not deadlock", async () => {
       // eslint-disable-next-line no-await-in-loop -- Each round needs feeds nobody has stored yet.
       await Promise.all(
         users.map(({ id }, index) =>
-          importer.insertTree(
-            id,
-            index % 2 === 0 ? tree : tree.toReversed(),
-            String(round).repeat(64),
-          ),
+          importer.insertTree(id, index % 2 === 0 ? tree : tree.toReversed()),
         ),
       );
     }
     const [subscriptions] = await client<{ total: number }[]>`
       SELECT COUNT(*)::int AS total FROM user_sources`;
     expect(subscriptions!.total).toBe(4 * 3 * 40);
+  } finally {
+    await connection.$client.close();
+    await client.close();
+  }
+});
+
+test("an import larger than one batch files every feed once, under its first folder", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const connection = createDrizzleConnection(databaseUrl);
+  const queued: number[] = [];
+  const importer = new OpmlImportService(
+    connection,
+    {
+      async fetchSubscribed(ids) {
+        queued.push(...ids);
+      },
+    },
+    new SourcesDataService(connection),
+  );
+  try {
+    await resetDisposableDatabase();
+    const [user] = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      VALUES ('import@example.test', 'import', 'x') RETURNING id`;
+    await client`
+      INSERT INTO sources (url, home_url)
+      SELECT 'https://feed' || n || '.test/feed', 'https://feed.test'
+      FROM generate_series(0, 2499, 3) n`;
+    const feeds = Array.from({ length: 2_500 }, (_, index) =>
+      feed(`feed${index}`),
+    );
+    await importer.insertTree(user!.id, [
+      { children: feeds.slice(0, 1_500), name: "First", type: "folder" },
+      { children: feeds.slice(1_000), name: "Second", type: "folder" },
+      feed("feed7"),
+    ]);
+
+    const folders = await client<{ name: string; total: number }[]>`
+      SELECT f.name, COUNT(*)::int AS total
+      FROM user_sources s JOIN user_folders f ON f.id = s.parent_id
+      GROUP BY f.name ORDER BY f.name`;
+    expect([...folders]).toEqual([
+      { name: "First", total: 1_500 },
+      { name: "Second", total: 1_000 },
+    ]);
+    const [mismatched] = await client<{ total: number }[]>`
+      SELECT COUNT(*)::int AS total
+      FROM user_sources us JOIN sources s ON s.id = us.source_id
+      WHERE s.url <> 'https://' || us.name || '.test/feed'`;
+    expect(mismatched!.total).toBe(0);
+    expect(new Set(queued).size).toBe(2_500);
+    expect(queued).toHaveLength(2_500);
   } finally {
     await connection.$client.close();
     await client.close();

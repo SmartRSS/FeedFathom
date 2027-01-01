@@ -90,7 +90,7 @@ const opmlTree = scope({
   },
   node: "folder | source",
   reply: [
-    { "+": "reject", contentHash: "string", tree: "node[]" },
+    { "+": "ignore", tree: "node[]" },
     "|",
     { "+": "reject", invalid: "'file' | 'opml'" },
   ],

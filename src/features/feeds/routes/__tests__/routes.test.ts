@@ -43,7 +43,6 @@ const subscriptionSource = {
   recentFailureDetails: "",
   recentFailures: 0,
   reservedBy: null,
-  updatedAt: new Date("2026-07-20T12:00:00.000Z"),
   url: "https://feed.example/rss",
   websubCallbackToken: null,
   websubHubUrl: null,
@@ -1278,14 +1277,8 @@ test("validates OPML files and checks plain-text content before parsing", async 
   const trees: Parameters<
     ServerServices["opmlImportService"]["insertTree"]
   >[1][] = [];
-  const hashes: (string | undefined)[] = [];
-  dependencies.opmlImportService.insertTree = async (
-    _userId,
-    tree,
-    contentHash,
-  ) => {
+  dependencies.opmlImportService.insertTree = async (_userId, tree) => {
     trees.push(tree);
-    hashes.push(contentHash);
   };
   const app = await appFor(dependencies);
   const upload = (file?: File) => {
@@ -1320,11 +1313,6 @@ test("validates OPML files and checks plain-text content before parsing", async 
   expect(await malformed.json()).toEqual({ error: "Invalid OPML" });
   expect(missing.status).toBe(422);
   expect(trees).toEqual([[]]);
-  expect(hashes).toEqual([
-    new Bun.CryptoHasher("sha256")
-      .update("<opml><body /></opml>")
-      .digest("hex"),
-  ]);
 });
 
 test("OPML import answers 504 and imports nothing when no worker parses it in time", async () => {

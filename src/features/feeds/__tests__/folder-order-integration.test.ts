@@ -31,6 +31,10 @@ test("folders come back by name, including after a rename", async () => {
 
     await foldersDataService.renameFolder(user!.id, alpha.id, "Delta");
     expect(await names()).toEqual(["Beta", "Delta", "Gamma"]);
+    const [renamed] = await client<{ touched: boolean }[]>`
+      SELECT updated_at > created_at AS touched
+      FROM user_folders WHERE id = ${alpha.id}`;
+    expect(renamed!.touched).toBe(true);
   } finally {
     await drizzleConnection.$client.close();
     await client.close();

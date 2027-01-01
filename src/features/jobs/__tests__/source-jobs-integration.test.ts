@@ -47,7 +47,6 @@ const source = (id: number) => ({
   recentFailures: 0,
   reservedBy: null,
   subscriberCount: 1,
-  updatedAt: new Date("2026-07-20T12:00:00.000Z"),
   url: `https://example.com/feed/${id}`,
   websubCallbackToken: null,
   websubHubUrl: null,
