@@ -361,6 +361,9 @@ export function Dashboard() {
     untrack(() => void exitSearch());
   });
 
+  const [listFailed, setListFailed] = createSignal(false);
+  let listedRequest: string | undefined;
+
   const [selectedIndexes, setSelectedIndexes] = createSignal(new Set<number>());
   const [focusedIndex, setFocusedIndex] = createSignal(0);
   const [selectionAnchor, setSelectionAnchor] = createSignal<number>();
@@ -688,6 +691,8 @@ export function Dashboard() {
     );
   }
   function emptyList() {
+    listedRequest = undefined;
+    setListFailed(false);
     list.clear();
     selectRows(new Set());
     setFocusedIndex(0);
@@ -695,16 +700,21 @@ export function Dashboard() {
   }
 
   async function showList(scope: ListScope, snapshot?: AppSnapshot) {
-    reader.close();
+    const request = JSON.stringify([scope, articleFilter()]);
+    if (request !== listedRequest) emptyList();
+    selectRows(new Set());
+    setListFailed(false);
     let rows: ArticleSummary[] | undefined;
     try {
       rows = await list.load(scope, snapshot?.loadedCount);
     } catch (cause) {
+      setListFailed(true);
       reportError(cause, "Could not load articles");
       if (snapshot) restore.abandon();
       return;
     }
     if (!rows) return;
+    listedRequest = request;
     const resumed = snapshot && restoredSelection(rows, snapshot);
     if (snapshot && resumed) {
       const indexes = new Set(resumed.indexes);
@@ -1454,6 +1464,7 @@ export function Dashboard() {
     };
     const emptyState = () =>
       emptyListState({
+        failed: listFailed(),
         feedsFailed: Boolean(treeFailed()),
         loading: list.loading(),
         rows: list.rows().length,

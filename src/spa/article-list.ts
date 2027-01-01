@@ -163,6 +163,7 @@ export type EmptyListState =
   | "pickFeed";
 
 export function emptyListState(state: {
+  failed: boolean;
   feedsFailed: boolean;
   loading: boolean;
   rows: number;
@@ -170,7 +171,7 @@ export function emptyListState(state: {
   selected: ListNode | undefined;
   signedIn: boolean;
 }): EmptyListState | undefined {
-  if (state.loading || state.rows > 0) return undefined;
+  if (state.loading || state.failed || state.rows > 0) return undefined;
   if (state.searching) return "noMatches";
   const node = state.selected;
   if (node?.type === "source" && node.failing) return "failing";

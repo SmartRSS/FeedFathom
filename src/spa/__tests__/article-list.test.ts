@@ -141,6 +141,7 @@ describe("emptyListState", () => {
     xmlUrl: "",
   };
   const base = {
+    failed: false,
     feedsFailed: false,
     loading: false,
     rows: 0,
@@ -152,6 +153,12 @@ describe("emptyListState", () => {
   test("says nothing over rows or while they load", () => {
     expect(emptyListState({ ...base, rows: 3 })).toBeUndefined();
     expect(emptyListState({ ...base, loading: true })).toBeUndefined();
+  });
+
+  test("does not call a list that failed to load caught up", () => {
+    expect(
+      emptyListState({ ...base, failed: true, selected: source }),
+    ).toBeUndefined();
   });
 
   test("an empty search is no match, whatever is selected", () => {
