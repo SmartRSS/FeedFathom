@@ -8,7 +8,12 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { enumCheck } from "#platform/db/schemas/enum-check.ts";
 import { users } from "#platform/db/schemas/users.ts";
+
+const sourceKinds = ["feed", "email", "websub"] as const;
+const fetchTriggers = ["poll", "manual", "websub-push", "email"] as const;
+const websubStatuses = ["none", "pending", "verified", "failed"] as const;
 
 export const sources = pgTable(
   "sources",
@@ -20,13 +25,11 @@ export const sources = pgTable(
     faviconHash: varchar("favicon_hash").generatedAlwaysAs(sql`md5("favicon")`),
     homeUrl: varchar("home_url").notNull(),
     id: serial("id").primaryKey(),
-    kind: varchar("kind", { enum: ["feed", "email", "websub"] })
-      .notNull()
-      .default("feed"),
+    kind: varchar("kind", { enum: sourceKinds }).notNull().default("feed"),
     lastAttempt: timestamp("last_attempt", { withTimezone: true }),
     lastBodyHash: varchar("last_body_hash"),
     lastFetchTrigger: varchar("last_fetch_trigger", {
-      enum: ["poll", "manual", "websub-push", "email"],
+      enum: fetchTriggers,
     }),
     lastSuccess: timestamp("last_success", { withTimezone: true }),
     notBefore: timestamp("not_before", { withTimezone: true })
@@ -53,13 +56,24 @@ export const sources = pgTable(
       withTimezone: true,
     }),
     websubStatus: varchar("websub_status", {
-      enum: ["none", "pending", "verified", "failed"],
+      enum: websubStatuses,
     })
       .notNull()
       .default("none"),
     websubTopicUrl: varchar("websub_topic_url"),
   },
   (table) => [
+    enumCheck("sources_kind_valid", table.kind, sourceKinds),
+    enumCheck(
+      "sources_last_fetch_trigger_valid",
+      table.lastFetchTrigger,
+      fetchTriggers,
+    ),
+    enumCheck(
+      "sources_websub_status_valid",
+      table.websubStatus,
+      websubStatuses,
+    ),
     index("kind_idx").on(table.kind),
     index("last_attempt_idx").on(table.lastAttempt),
     index("sources_not_before_idx").on(table.notBefore),

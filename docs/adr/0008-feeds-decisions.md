@@ -646,7 +646,7 @@ The dashboard renders folders in arrival order, and an OPML export of an unchang
 
 **Where:** `src/features/feeds/folder-data-service.ts`, `FoldersDataService.removeEmptyUserFolder()`; `src/platform/db/schemas/user-sources.ts`, `userSources.parentId`
 
-The foreign key is `NO ACTION` and its violation (SQLSTATE 23503) means "not empty". With `CASCADE` and a `NOT EXISTS` check, a feed filed into the folder while the delete ran was deleted with it. `NO ACTION`, unlike `RESTRICT`, is checked at the end of the statement, so deleting a user still cascades to both tables.
+The foreign key covers `(parent_id, user_id)`, so a subscription cannot be filed in another user's folder whatever the caller checked. It is `NO ACTION` and its violation (SQLSTATE 23503) means "not empty". With `CASCADE` and a `NOT EXISTS` check, a feed filed into the folder while the delete ran was deleted with it. `NO ACTION`, unlike `RESTRICT`, is checked at the end of the statement, so deleting a user still cascades to both tables.
 
 ### OPML import merges into one level of folders and only adds what is missing
 

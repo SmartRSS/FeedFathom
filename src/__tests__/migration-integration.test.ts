@@ -667,3 +667,35 @@ test("a migration retries while another session holds a table it needs", async (
     await rm(olderMigrationsFolder, { force: true, recursive: true });
   }
 }, 20_000);
+
+test("upgrading moves a feed out of another user's folder and keeps the others", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const olderMigrationsFolder = await migrationsFolderBefore(
+    "0021_enum_checks_and_own_folder_key",
+  );
+
+  try {
+    await resetDatabase(client);
+    await migrateDatabase(databaseUrl, olderMigrationsFolder);
+    await client`INSERT INTO users (email, name, password)
+      VALUES ('a@example.test', 'a', 'x'), ('b@example.test', 'b', 'x')`;
+    await client`INSERT INTO user_folders (name, user_id) VALUES ('News', 1)`;
+    await client`INSERT INTO sources (url, home_url)
+      VALUES ('https://a.test/feed', 'https://a.test')`;
+    await client`INSERT INTO user_sources (name, source_id, user_id, parent_id)
+      VALUES ('own', 1, 1, 1), ('foreign', 1, 2, 1)`;
+
+    await migrateDatabase(databaseUrl, currentMigrationsFolder);
+
+    expect([
+      ...(await client`SELECT name, parent_id FROM user_sources ORDER BY id`),
+    ]).toEqual([
+      { name: "own", parent_id: 1 },
+      { name: "foreign", parent_id: null },
+    ]);
+  } finally {
+    await client.close();
+    await rm(olderMigrationsFolder, { force: true, recursive: true });
+  }
+});

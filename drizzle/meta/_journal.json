@@ -148,6 +148,13 @@
       "when": 1798824371974,
       "tag": "0020_lowercase_emails_and_folder_key",
       "breakpoints": true
+    },
+    {
+      "idx": 21,
+      "version": "7",
+      "when": 1798825057299,
+      "tag": "0021_enum_checks_and_own_folder_key",
+      "breakpoints": true
     }
   ]
 }
