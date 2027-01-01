@@ -1,11 +1,13 @@
 import {
   boolean,
+  check,
   pgTable,
   serial,
   timestamp,
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
+import { sql } from "drizzle-orm";
 
 export const users = pgTable(
   "users",
@@ -37,6 +39,7 @@ export const users = pgTable(
     }),
   },
   (table) => [
+    check("users_email_lowercase", sql`${table.email} = lower(${table.email})`),
     unique().on(table.activationToken),
     unique().on(table.passwordResetTokenHash),
   ],

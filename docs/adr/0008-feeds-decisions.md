@@ -642,6 +642,12 @@ The handler drops media-type parameters and refuses anything but `image/*`, but 
 
 The dashboard renders folders in arrival order, and an OPML export of an unchanged tree should be byte-identical. A rename is an UPDATE that writes the new row at the end of the heap, so an unordered select would move it to the bottom.
 
+### A folder's foreign key decides whether it is empty
+
+**Where:** `src/features/feeds/folder-data-service.ts`, `FoldersDataService.removeEmptyUserFolder()`; `src/platform/db/schemas/user-sources.ts`, `userSources.parentId`
+
+The foreign key is `NO ACTION` and its violation (SQLSTATE 23503) means "not empty". With `CASCADE` and a `NOT EXISTS` check, a feed filed into the folder while the delete ran was deleted with it. `NO ACTION`, unlike `RESTRICT`, is checked at the end of the statement, so deleting a user still cascades to both tables.
+
 ### OPML import merges into one level of folders and only adds what is missing
 
 **Where:** `src/features/feeds/opml-import-service.ts`, `OpmlImportService`

@@ -141,6 +141,13 @@
       "when": 1796855142355,
       "tag": "0019_aromatic_gunslinger",
       "breakpoints": true
+    },
+    {
+      "idx": 20,
+      "version": "7",
+      "when": 1798824371974,
+      "tag": "0020_lowercase_emails_and_folder_key",
+      "breakpoints": true
     }
   ]
 }

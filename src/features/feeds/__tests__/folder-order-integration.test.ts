@@ -81,3 +81,51 @@ test("a subscription goes only into the root or one of the user's own folders", 
     await client.close();
   }
 });
+
+test("deleting a folder never takes a subscription filed into it meanwhile", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const drizzleConnection = createDrizzleConnection(databaseUrl);
+  const foldersDataService = new FoldersDataService(drizzleConnection);
+
+  try {
+    await resetDisposableDatabase();
+
+    const [user] = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      VALUES ('folders@example.test', 'folders', 'x') RETURNING id`;
+    const [source] = await client<{ id: number }[]>`
+      INSERT INTO sources (url, home_url)
+      VALUES ('https://folders.test/feed', 'https://folders.test') RETURNING id`;
+    const folder = await foldersDataService.createFolder(user!.id, "News");
+    const remove = () =>
+      foldersDataService.removeEmptyUserFolder(user!.id, folder.id);
+
+    let removal: ReturnType<typeof remove> | undefined;
+    await client.begin(async (transaction) => {
+      await transaction`
+        INSERT INTO user_sources (user_id, source_id, name, parent_id)
+        VALUES (${user!.id}, ${source!.id}, 'Feed', ${folder.id})`;
+      removal = remove();
+      await Promise.race([removal, Bun.sleep(300)]);
+    });
+
+    expect(await removal).toBe("not-empty");
+    expect(await client`SELECT id FROM user_sources`).toHaveLength(1);
+
+    await client`DELETE FROM user_sources`;
+    expect(await remove()).toBe("removed");
+    expect(await remove()).toBe("not-found");
+
+    const kept = await foldersDataService.createFolder(user!.id, "Kept");
+    await client`
+      INSERT INTO user_sources (user_id, source_id, name, parent_id)
+      VALUES (${user!.id}, ${source!.id}, 'Feed', ${kept.id})`;
+    await client`DELETE FROM users WHERE id = ${user!.id}`;
+    expect(await client`SELECT id FROM user_folders`).toHaveLength(0);
+    expect(await client`SELECT id FROM user_sources`).toHaveLength(0);
+  } finally {
+    await drizzleConnection.$client.close();
+    await client.close();
+  }
+});

@@ -49,6 +49,12 @@ Each provider is selected by setting its own variables, with no separate selecto
 
 ## Registration and activation
 
+### Account emails are stored and compared in lowercase
+
+**Where:** `src/shared/validation/arktype-policy.ts`, `normalizedEmailAddress`; `src/platform/config.ts`, `ALLOWED_EMAILS`; `src/platform/db/schemas/users.ts`, `users_email_lowercase`
+
+A phone keyboard that capitalises the first letter must not fail a sign-in or create a second account. Requests are lowercased on arrival and the `CHECK` holds every writer to it, so the plain unique constraint and plain equality are enough. Migration 0020 lowercases the stored emails; two accounts that differ only by case fail it with a unique violation, because only the operator can say which one to keep.
+
 ### The insert settles a same-address registration race and has the last word on open registration
 
 **Where:** `src/features/auth/user-data-service.ts`, `UsersDataService.createUser()`; `src/features/auth/routes.ts`, `createAuthRoutes()`

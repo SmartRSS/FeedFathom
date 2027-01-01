@@ -23,7 +23,7 @@ export const userSources = pgTable(
     initializingAt: timestamp("initializing_at", { withTimezone: true }),
     name: varchar("name").notNull(),
     parentId: integer("parent_id").references(() => userFolders.id, {
-      onDelete: "cascade",
+      onDelete: "no action",
     }),
     sourceId: integer("source_id")
       .notNull()

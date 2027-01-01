@@ -55,7 +55,7 @@ const configSchema = type({
   ALLOWED_EMAILS: type("string").pipe((value) =>
     value
       .split(",")
-      .map((entry) => entry.trim())
+      .map((entry) => entry.trim().toLowerCase())
       .filter(Boolean),
   ),
   ENABLE_REGISTRATION: booleanString,
