@@ -201,6 +201,12 @@ The returned stop function sends the rows that had finished dwelling, because a 
 
 The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, each above the row it used to precede, or by date when none of those is left, so two deletes that fail one after the other keep their order: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
 
+### The list never holds rows or a selection that are not on screen
+
+**Where:** `src/spa/dashboard.tsx`, `showList()`, `markArticlesRead()`, `removeSelected()`; `src/spa/article-list.ts`, `emptyListState()`
+
+The previous list's rows and selection leave as soon as a different list starts to load. Kept behind the skeleton, or under the new selection after a failed load, they were another feed's articles, and Delete removed those. A failed reload of the same list keeps its rows but not the selection, so a lost connection does not take away what the user is reading. A failed list shows no empty state, because "All caught up." would be a guess. After a failed mark-read or delete, the error is reported last: restoring the selection reopens an article, and opening an article clears the alert.
+
 ### Opening the original does not mark the article read
 
 **Where:** `src/spa/dashboard.tsx`, `openOriginalInNewTab()`

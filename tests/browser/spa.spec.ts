@@ -3406,6 +3406,106 @@ test("switching feeds does not wait on the old feed's next page", async ({
   expect(pageRequests).toEqual([[3], [9]]);
 });
 
+test("a feed that fails to load does not list the previous feed's articles", async ({
+  page,
+}) => {
+  const state = await installApiFixture(page, { multipleArticles: true });
+  await routeTwoSourceTree(page, state);
+  let failing = false;
+  await page.route("**/api/articles", async (route) => {
+    if (failing) await malformed(route, { error: "malformed" });
+    else await route.fallback();
+  });
+  await page.goto("/");
+  await selectSource(page);
+  await expect(articleOptions(page)).toHaveCount(3);
+
+  failing = true;
+  await selectSource(page, "Tech Preview");
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(articleOptions(page)).toHaveCount(0);
+  await expect(page.getByText("All caught up.")).toHaveCount(0);
+
+  failing = false;
+  await page.getByRole("alert").getByRole("button", { name: "Retry" }).click();
+  await expect(articleOptions(page)).toHaveText([/Subscribed article/]);
+});
+
+test("nothing of the previous feed can be deleted while the next one loads", async ({
+  page,
+}) => {
+  const state = await installApiFixture(page, { multipleArticles: true });
+  await routeTwoSourceTree(page, state);
+  let release: (() => void) | undefined;
+  let hold = false;
+  await page.route("**/api/articles", async (route) => {
+    if (hold) await new Promise<void>((resolve) => (release = resolve));
+    await route.fallback();
+  });
+  await page.goto("/");
+  await selectSource(page);
+  await expect(articleOptions(page)).toHaveCount(3);
+  await articleOptions(page).first().click();
+
+  hold = true;
+  await selectSource(page, "Tech Preview");
+  await expect.poll(() => release).toBeDefined();
+  const button = (name: string) =>
+    page.getByRole("button", { exact: true, name });
+  await expect(button("delete articles")).toBeDisabled();
+  await expect(button("Mark read")).toBeDisabled();
+  await expect(button("select all")).toBeDisabled();
+
+  hold = false;
+  release!();
+  await expect(articleOptions(page)).toHaveText([/Subscribed article/]);
+});
+
+test("a failed refresh keeps the articles already listed", async ({ page }) => {
+  await installApiFixture(page, { multipleArticles: true });
+  let failing = false;
+  await page.route("**/api/articles", async (route) => {
+    if (failing) await malformed(route, { error: "malformed" });
+    else await route.fallback();
+  });
+  await page.goto("/");
+  await selectSource(page);
+  await expect(articleOptions(page)).toHaveCount(3);
+  failing = true;
+  await selectSource(page);
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(articleOptions(page)).toHaveCount(3);
+});
+
+for (const [key, method] of [
+  ["m", "PATCH"],
+  ["Delete", "DELETE"],
+] as const)
+  test(`a failed ${method} restores the unread count and says so`, async ({
+    page,
+  }) => {
+    await installApiFixture(page, { multipleArticles: true });
+    await page.route("**/api/articles", async (route) => {
+      if (route.request().method() === method)
+        await malformed(route, { error: "malformed" });
+      else await route.fallback();
+    });
+    await page.goto("/");
+    await selectSource(page);
+    await expect(articleOptions(page)).toHaveCount(3);
+    const badge = page.locator(
+      '[role="treeitem"][aria-selected="true"] .unread-count',
+    );
+    const unread = await badge.textContent();
+    await articleOptions(page).first().click();
+    await page.keyboard.press(key);
+    await expect(page.getByRole("alert")).toBeVisible();
+    await expect(articleOptions(page)).toHaveCount(3);
+    await expect(badge).toHaveText(unread!);
+    await page.waitForTimeout(500);
+    await expect(page.getByRole("alert")).toBeVisible();
+  });
+
 test("a failed delete leaves the feed switched to since alone", async ({
   page,
 }) => {

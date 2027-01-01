@@ -361,6 +361,9 @@ export function Dashboard() {
     untrack(() => void exitSearch());
   });
 
+  const [listFailed, setListFailed] = createSignal(false);
+  let listedRequest: string | undefined;
+
   const [selectedIndexes, setSelectedIndexes] = createSignal(new Set<number>());
   const [focusedIndex, setFocusedIndex] = createSignal(0);
   const [selectionAnchor, setSelectionAnchor] = createSignal<number>();
@@ -688,6 +691,8 @@ export function Dashboard() {
     );
   }
   function emptyList() {
+    listedRequest = undefined;
+    setListFailed(false);
     list.clear();
     selectRows(new Set());
     setFocusedIndex(0);
@@ -695,16 +700,21 @@ export function Dashboard() {
   }
 
   async function showList(scope: ListScope, snapshot?: AppSnapshot) {
-    reader.close();
+    const request = JSON.stringify([scope, articleFilter()]);
+    if (request !== listedRequest) emptyList();
+    selectRows(new Set());
+    setListFailed(false);
     let rows: ArticleSummary[] | undefined;
     try {
       rows = await list.load(scope, snapshot?.loadedCount);
     } catch (cause) {
+      setListFailed(true);
       reportError(cause, "Could not load articles");
       if (snapshot) restore.abandon();
       return;
     }
     if (!rows) return;
+    listedRequest = request;
     const resumed = snapshot && restoredSelection(rows, snapshot);
     if (snapshot && resumed) {
       const indexes = new Set(resumed.indexes);
@@ -871,9 +881,9 @@ export function Dashboard() {
       if (unreadCounts) applyTree(withUnreadCounts(tree(), unreadCounts));
       else await loadTree();
     } catch (cause) {
+      if (handleUnauthorized(cause)) return;
+      await Promise.allSettled([reloadList(), loadTree()]);
       reportError(cause, "Could not update read state");
-      const node = selectedNode();
-      if (node) void select(node);
     }
   }
   function removeSelected(trigger?: Event) {
@@ -910,7 +920,6 @@ export function Dashboard() {
         );
       })
       .catch((cause: unknown) => {
-        reportError(cause, "Could not delete articles");
         if (!listSignal.aborted) {
           const failed = new Set(ids);
           const restored = withRowsReturned(list.rows(), rows, failed);
@@ -920,6 +929,7 @@ export function Dashboard() {
           setFocusedIndex(Math.min(...returned));
           setSelectionAnchor(Math.min(...returned));
         }
+        reportError(cause, "Could not delete articles");
         loadTree().catch((reloadCause: unknown) =>
           reportError(reloadCause, "Could not refresh your feeds"),
         );
@@ -1454,6 +1464,7 @@ export function Dashboard() {
     };
     const emptyState = () =>
       emptyListState({
+        failed: listFailed(),
         feedsFailed: Boolean(treeFailed()),
         loading: list.loading(),
         rows: list.rows().length,
