@@ -61,13 +61,45 @@ async function run(command: string, changes: Sent = {}) {
     new Response(process_.stderr).text(),
     new Response(process_.stdout).text(),
   ]);
-  return { exitCode, stderr, stdout };
+  const read = (name: string) =>
+    Bun.file(join(home, "FeedFathom", name))
+      .text()
+      .catch(() => "");
+  const [checked, again] = await Promise.all([
+    read("checked.yml"),
+    read("again.yml"),
+  ]);
+  return { again, checked, exitCode, stderr, stdout };
 }
 
 test("the repo's own stack deploys, with its values taken literally", async () => {
   const result = await run("feedfathom-deploy deploy");
   expect(result.stderr).toBe("");
   expect(result.stdout).toBe("deployed with space$(id)");
+  expect(result.exitCode).toBe(0);
+});
+
+test("docker deploys the checked file unchanged, dollars included", async () => {
+  const { again, checked } = await run("feedfathom-deploy deploy");
+  expect(again).toContain("with space$(id)");
+  expect(checked).toBe(again.replaceAll("$", "$$$$"));
+});
+
+test("a variable only the deploy script has cannot change a checked volume", async () => {
+  const { again } = await run("feedfathom-deploy deploy", {
+    "compose.yml": compose.replace(
+      "- redis_storage:/data",
+      "- ${PWD:-redis_storage}:/data",
+    ),
+  });
+  expect(again).toContain("source: redis_storage");
+  expect(again).not.toContain("type: bind");
+});
+
+test("an older commit with an untagged redis still deploys", async () => {
+  const result = await run("feedfathom-deploy deploy", {
+    "compose.yml": compose.replace("image: redis:8", "image: redis"),
+  });
   expect(result.exitCode).toBe(0);
 });
 
