@@ -58,7 +58,7 @@ against:
 
 ```bash
 docker run -d --rm --name feedfathom-test-db -p 55432:5432 \
-  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=feedfathom_migration_test postgres:17-alpine
+  -e POSTGRES_PASSWORD=postgres -e POSTGRES_DB=feedfathom_migration_test postgres:17-bookworm
 docker run -d --rm --name feedfathom-test-redis -p 56379:6379 redis:7-alpine
 DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/feedfathom_migration_test \
 MIGRATION_TEST_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:55432/feedfathom_migration_test \
