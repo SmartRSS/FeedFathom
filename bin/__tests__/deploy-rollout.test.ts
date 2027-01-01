@@ -139,6 +139,13 @@ test("a rollback left by an earlier deploy does not fail a service this deploy l
   expect(result.ticks).toBe(0);
 });
 
+test("the wait fails when docker cannot list the stack's services", async () => {
+  const result = await waitForRollout({});
+
+  expect(result.exitCode).toBe(1);
+  expect(result.stderr).toContain("The stack lists no services");
+});
+
 test("a redeploy that changes nothing ends at once", async () => {
   const result = await waitForRollout({
     services: "ff_server",

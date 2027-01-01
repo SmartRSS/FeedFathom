@@ -102,9 +102,14 @@ service_converged() {
 
 wait_for_rollout() {
   local deadline=$((SECONDS + 600))
-  local service state pending
+  local service state pending listed
   local -a services
-  mapfile -t services < <(docker stack services --format '{{.Name}}' "$STACK_NAME")
+  listed=$(docker stack services --format '{{.Name}}' "$STACK_NAME")
+  if [[ -z "$listed" ]]; then
+    printf '%s\n' 'The stack lists no services' >&2
+    return 1
+  fi
+  mapfile -t services <<< "$listed"
   while ((SECONDS < deadline)); do
     pending=false
     for service in "${services[@]}"; do
