@@ -121,7 +121,22 @@ export class RetentionService {
       isNotNull(sources.reservedBy),
       isNotNull(sources.lastSuccess),
     )!;
-    await db.delete(sources).where(and(subscriberless, not(tombstone)));
+    await db.transaction(async (transaction) => {
+      const orphans = await transaction
+        .select({ id: sources.id })
+        .from(sources)
+        .where(and(subscriberless, not(tombstone)))
+        .for("update", { skipLocked: true });
+      await transaction.delete(sources).where(
+        and(
+          inArray(
+            sources.id,
+            orphans.map((orphan) => orphan.id),
+          ),
+          subscriberless,
+        ),
+      );
+    });
     await db
       .delete(articles)
       .where(

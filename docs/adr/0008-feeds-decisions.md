@@ -147,6 +147,8 @@ An email source has no feed to drop an item from, and every delivery stamps `las
 
 With `user_sources` empty, "delete sources nobody subscribes to" deletes every source: right after the last unsubscribe, a disaster after a transient wipe or a partial restore. The rule requires the table to have any row, in the same statement so there is no check-then-delete race. A source younger than a day is kept regardless: it covers a newsletter address reserved before anyone subscribes (#1116) and the gap between `addSourceToUser` creating a source and subscribing to it, at the cost of a day of polling for an abandoned new feed.
 
+The delete first locks the orphans, then repeats the condition in a second statement. An uncommitted subscription holds only a key-share lock on its source, and PostgreSQL does not recheck a DELETE's condition after waiting for one, so a single statement deleted the source and cascaded away the subscription that had just been committed. `SKIP LOCKED` leaves a source someone is subscribing to for the next prune, and keeps the prune from deadlocking with an OPML import that locks sources in another order.
+
 ### An expired owner's newsletter address passes to the earliest active subscriber
 
 **Where:** `src/features/feeds/retention.ts`, `RetentionService.prune()`; `src/features/feeds/user-source-data-service.ts`, `UserSourcesDataService`
