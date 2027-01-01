@@ -1,0 +1,164 @@
+#!/usr/bin/python3 -I
+"""The only program the CI deploy key may run on the manager (ADR 0015).
+
+feedfathom-deploy live-image         print the image production runs
+feedfathom-deploy deploy < tar       check the sent stack, then deploy it
+"""
+
+import io
+import os
+import re
+import shlex
+import subprocess
+import sys
+import tarfile
+
+import yaml
+
+DEPLOY_DIR = os.path.expanduser("~/FeedFathom")
+DEPLOY_SCRIPT = "/usr/local/lib/feedfathom/deploy.sh"
+SENT_FILES = {"compose.yml", "stack.yml", "deployment.env", "deploy.sh", "feedfathom-deploy"}
+MAX_SENT_BYTES = 1024 * 1024
+
+STACK = "feedfathom2sw"
+IMAGE_PREFIX = "ghcr.io/smartrss/feedfathom"
+VOLUMES = {"feedfathom2_postgres_storage_17", "feedfathom2_redis_storage"}
+PORT = {"mode": "ingress", "target": 3000, "published": 3458, "protocol": "tcp"}
+
+PINNED = {
+    "IMAGE_PREFIX": IMAGE_PREFIX,
+    "STACK_NAME": STACK,
+    "POSTGRES_VOLUME_NAME": "feedfathom2_postgres_storage_17",
+    "REDIS_VOLUME_NAME": "feedfathom2_redis_storage",
+    "FEEDFATHOM_PORT": "3458",
+}
+FREE = set(
+    "FEEDFATHOM_TAG DATABASE_URL POSTGRES_DB POSTGRES_USER POSTGRES_PASSWORD"
+    " FEED_FATHOM_DOMAIN FEED_FATHOM_ALT_DOMAIN ALLOWED_EMAILS ENABLE_REGISTRATION"
+    " APP_REPLICAS WORKER_REPLICAS WORKER_CONCURRENCY LOCK_DURATION CLEANUP_INTERVAL"
+    " GATHER_JOBS_INTERVAL WORKER_CPU_LIMIT WORKER_MEM_LIMIT WORKER_CPU_RESERVATION"
+    " WORKER_MEM_RESERVATION MAIL_ENABLED MAIL_DOMAIN MAIL_RELAY_SECRET MAILJET_API_KEY"
+    " MAILJET_API_SECRET TURNSTILE_SITE_KEY TURNSTILE_SECRET_KEY".split()
+)
+
+SERVICE_KEYS = set(
+    "command depends_on deploy environment healthcheck image init networks ports"
+    " read_only restart stop_grace_period tmpfs volumes".split()
+)
+DEPLOY_KEYS = {"replicas", "resources", "restart_policy", "rollback_config", "update_config"}
+
+
+def require(condition, message):
+    if not condition:
+        sys.exit(f"feedfathom-deploy: refused: {message}")
+
+
+def read_sent_files():
+    data = sys.stdin.buffer.read(MAX_SENT_BYTES + 1)
+    require(len(data) <= MAX_SENT_BYTES, "the sent files are too large")
+    files = {}
+    with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
+        for member in archive:
+            require(member.isreg() and member.name in SENT_FILES, f"unexpected file {member.name!r}")
+            files[member.name] = archive.extractfile(member).read()
+    require(files.keys() == SENT_FILES, f"missing files {sorted(SENT_FILES - files.keys())}")
+    return files
+
+
+def require_installed(sent, path):
+    with open(path, "rb") as installed:
+        require(
+            sent == installed.read(),
+            f"{path} differs from the repository; install the new version by hand (AGENTS.md, Deploying)",
+        )
+
+
+def read_environment(text):
+    values = {}
+    for line in text.splitlines():
+        words = shlex.split(line)
+        require(len(words) == 1 and "=" in words[0] and "=$'" not in line, "unreadable line in deployment.env")
+        name, value = words[0].split("=", 1)
+        require(name in FREE or name in PINNED, f"unexpected variable {name!r}")
+        require(value == PINNED.get(name, value), f"{name} must be {PINNED.get(name)}")
+        values[name] = value
+    require(PINNED.keys() <= values.keys(), "a required variable is missing")
+    require(re.fullmatch(r"[0-9a-f]{40}", values.get("FEEDFATHOM_TAG", "")), "FEEDFATHOM_TAG is not a commit")
+    require(re.fullmatch(r"[a-z0-9.-]+", values.get("FEED_FATHOM_DOMAIN", "")), "FEED_FATHOM_DOMAIN is not a host name")
+    return values
+
+
+def check_keys(stack):
+    """Runs before docker reads the files: env_file, configs and secrets would
+    make docker read files of this machine, and deploy labels could take over
+    another site's route in Traefik."""
+    for key in stack:
+        require(key in ("version", "services", "volumes", "networks") or key.startswith("x-"), f"top-level {key!r}")
+    for name, service in stack["services"].items():
+        unknown = (service.keys() - SERVICE_KEYS) | (service.get("deploy", {}).keys() - DEPLOY_KEYS)
+        require(not unknown, f"service {name} uses {sorted(unknown)}")
+
+
+def check_rendered(stack, tag):
+    check_keys(stack)
+    images = {
+        "server": f"{IMAGE_PREFIX}/feedfathom-server:{tag}",
+        "worker": f"{IMAGE_PREFIX}/feedfathom-worker:{tag}",
+        "migrator": f"{IMAGE_PREFIX}/feedfathom-migrator:{tag}",
+    }
+    official = {"redis": r"redis:[\w.-]+", "postgres": r"pgautoupgrade/pgautoupgrade:[\w.-]+"}
+    for name, service in stack["services"].items():
+        image = service.get("image", "")
+        require(
+            image == images.get(name) or re.fullmatch(official.get(name, r"(?!)"), image),
+            f"service {name} with image {image!r}",
+        )
+        require(service.get("networks") == {"backend": None}, f"networks of {name}")
+        for port in service.get("ports", []):
+            require(name == "server" and port == PORT, f"port {port} of {name}")
+        for volume in service.get("volumes", []):
+            require(volume.keys() == {"type", "source", "target"} and volume["type"] == "volume", f"volume {volume} of {name}")
+            require(volume["source"] in stack["volumes"], f"volume {volume} of {name}")
+    for name, volume in stack["volumes"].items():
+        require(volume.keys() == {"name", "external"} and volume["external"] is True, f"volume {name}")
+        require(volume["name"] in VOLUMES, f"volume {name}")
+    require(stack["networks"] == {"backend": {"driver": "overlay"}}, "networks")
+
+
+def deploy():
+    files = read_sent_files()
+    require_installed(files["feedfathom-deploy"], os.path.abspath(__file__))
+    require_installed(files["deploy.sh"], DEPLOY_SCRIPT)
+    values = read_environment(files["deployment.env"].decode())
+    for name in ("compose.yml", "stack.yml"):
+        check_keys(yaml.safe_load(files[name]))
+
+    os.umask(0o077)
+    os.chdir(DEPLOY_DIR)
+    for name in ("compose.yml", "stack.yml"):
+        with open(name, "wb") as file:
+            file.write(files[name])
+    with open("deployment.env", "w") as file:
+        file.writelines(f"{name}={shlex.quote(value)}\n" for name, value in values.items())
+
+    environment = {"PATH": "/usr/bin:/bin", "HOME": os.environ["HOME"]}
+    rendered = subprocess.run(
+        ["docker", "stack", "config", "-c", "compose.yml", "-c", "stack.yml"],
+        env=environment | values, stdout=subprocess.PIPE, check=True,
+    )
+    check_rendered(yaml.safe_load(rendered.stdout), values["FEEDFATHOM_TAG"])
+    sys.stdout.flush()
+    os.execve("/usr/bin/bash", ["bash", DEPLOY_SCRIPT, DEPLOY_DIR], environment)
+
+
+def main():
+    asked = os.environ.get("SSH_ORIGINAL_COMMAND") if len(sys.argv) == 1 else " ".join(sys.argv[1:])
+    action = (asked or "").removeprefix("feedfathom-deploy ")
+    if action == "live-image":
+        template = "{{.Spec.TaskTemplate.ContainerSpec.Image}}"
+        sys.exit(subprocess.run(["/usr/bin/docker", "service", "inspect", "--format", template, f"{STACK}_server"]).returncode)
+    require(action == "deploy", "this key may only run live-image or deploy")
+    deploy()
+
+
+main()

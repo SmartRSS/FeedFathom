@@ -34,6 +34,13 @@ it and push without asking. Find your run by `headSha`: other sessions merge
 too, and "Wait for older merges to finish" queues behind their deploys. A
 change only to `docs/` skips `release.yml` and goes live through `pages.yml`.
 
+The manager runs its own root-owned copies of `deploy/deploy.sh` and
+`deploy/feedfathom-deploy`, and refuses a deploy when they differ from the
+repo's (ADR 0015). After a change to either, or to what the stack files may
+contain, install them right before merging:
+`ssh <manager> 'sudo install -D -m 755 /dev/stdin /usr/local/lib/feedfathom/deploy.sh' < deploy/deploy.sh`
+and the same for `/usr/local/bin/feedfathom-deploy`.
+
 ## Agent skills
 
 ### Issue tracker

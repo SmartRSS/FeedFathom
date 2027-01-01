@@ -33,7 +33,6 @@ jobs:
       group: production
       cancel-in-progress: false
     env:
-      DEPLOY_PATH: ${{ secrets.DEPLOY_PATH }}
       SSH_HOST: ${{ secrets.SSH_HOST }}
       SSH_USER: ${{ secrets.SSH_USER }}
       SSH_KNOWN_HOSTS: ${{ secrets.SSH_KNOWN_HOSTS }}
@@ -82,7 +81,9 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: pipeline
-          sparse-checkout: deploy/deploy.sh
+          sparse-checkout: |
+            deploy/deploy.sh
+            deploy/feedfathom-deploy
           sparse-checkout-cone-mode: false
 
       - name: Add SSH key
@@ -107,12 +108,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          [[ "$STACK_NAME" =~ ^[a-z0-9][a-z0-9_-]*$ ]]
           SSH_DEST="${SSH_USER}@${SSH_HOST}"
           SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
-          LIVE=$(ssh "${SSH_OPTS[@]}" "$SSH_DEST" \
-            "docker service inspect --format '{{.Spec.TaskTemplate.ContainerSpec.Image}}' ${STACK_NAME}_server" \
-            || true)
+          LIVE=$(ssh "${SSH_OPTS[@]}" "$SSH_DEST" "feedfathom-deploy live-image" || true)
           LIVE="${LIVE%@*}"
           LIVE="${LIVE##*:}"
           if [[ ! "$LIVE" =~ ^[0-9a-f]{40}$ ]]; then
@@ -144,21 +142,14 @@ jobs:
           done > deployment.env
           chmod 600 deployment.env
 
-      - name: Transfer deployment files
+      - name: Deploy Swarm stack
         if: steps.ancestry.outputs.skip != 'true'
         run: |
           set -euo pipefail
-          [[ "$DEPLOY_PATH" =~ ^/[A-Za-z0-9._/-]+$ ]]
           SSH_DEST="${SSH_USER}@${SSH_HOST}"
           SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts" -o ServerAliveInterval=30 -o ServerAliveCountMax=3)
-          printf -v DEPLOY_PATH_Q '%q' "$DEPLOY_PATH"
-          ssh "${SSH_OPTS[@]}" "$SSH_DEST" "install -d -m 700 -- $DEPLOY_PATH_Q"
-          scp "${SSH_OPTS[@]}" compose.yml deploy/stack.yml deployment.env "$SSH_DEST:$DEPLOY_PATH/"
-          ssh "${SSH_OPTS[@]}" "$SSH_DEST" "chmod 600 -- $DEPLOY_PATH_Q/deployment.env"
-
-      - name: Deploy Swarm stack
-        if: steps.ancestry.outputs.skip != 'true'
-        run: pipeline/deploy/deploy.sh
+          tar -cf - compose.yml deployment.env -C deploy stack.yml -C ../pipeline/deploy deploy.sh feedfathom-deploy \
+            | ssh "${SSH_OPTS[@]}" "$SSH_DEST" "feedfathom-deploy deploy"
 
   deploy_email_worker:
     name: Deploy Cloudflare email Worker
