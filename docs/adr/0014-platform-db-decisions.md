@@ -149,7 +149,13 @@ drizzle's `enum` option on a `varchar` is a TypeScript type only, so raw SQL and
 
 **Where:** `drizzle/0007_salty_salo.sql`; `src/platform/db/schemas/sources.ts`; `src/platform/db/schemas/user-articles.ts`; `src/platform/db/schemas/user-sources.ts`
 
-The UNIQUE(user_id, source_id) constraint's own index covers both `(user_id, source_id)` and leading-column `(user_id)` lookups, so `user_sources_user_source_idx` and `user_sources_user_id_idx` were redundant and dropped. `recent_failures_idx` (no query filters on it) and `user_articles_deleted_idx` (which matched 99.7% of `user_articles` rows) recorded zero scans in production while adding index write amplification and are dropped via `DROP INDEX IF EXISTS` so the migrator runs `DROP INDEX CONCURRENTLY`.
+The UNIQUE(user_id, source_id) constraint's own index covers both `(user_id, source_id)` and leading-column `(user_id)` lookups, so `user_sources_user_source_idx` and `user_sources_user_id_idx` were redundant and dropped. `recent_failures_idx` (no query filters on it) and `user_articles_deleted_idx` (which matched 99.7% of `user_articles` rows) recorded zero scans in production while adding index write amplification and are dropped via `DROP INDEX IF EXISTS` so the migrator runs `DROP INDEX CONCURRENTLY`. `articles_published_id_idx` went the same way: `articles_published_covering_idx` starts with its two columns.
+
+### Columns and tables are dropped one release after the code stops using them
+
+**Where:** `drizzle/0022_drop_dead_schema.sql`
+
+The migrator runs before the new replicas start, and drizzle's `select()` names every column it knows, so a replica of the previous release fails on a column dropped under it. The first release removes the column from the schema files without a migration, and the next one generates the drop.
 
 ## Sessions and users
 

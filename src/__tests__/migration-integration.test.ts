@@ -13,7 +13,7 @@ const currentMigrationsFolder = fileURLToPath(
   new URL("../../drizzle", import.meta.url),
 );
 const expectedIndexNames = [
-  "articles_published_id_idx",
+  "articles_published_covering_idx",
   "articles_source_published_covering_idx",
   "articles_source_last_seen_idx",
   "user_sources_source_id_idx",
@@ -86,12 +86,10 @@ test("applies the baseline to an empty database, idempotently", async () => {
     expect(tables.map((table) => table.name).toSorted()).toEqual(
       [
         "articles",
-        "opml_imports",
         "sessions",
         "sources",
         "user_articles",
         "user_folders",
-        "user_source_settings",
         "user_sources",
         "users",
       ].toSorted(),

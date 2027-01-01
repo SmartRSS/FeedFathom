@@ -140,10 +140,7 @@ const parseOpmlUpload = async (data: unknown) => {
   } catch {
     return { invalid: "opml" };
   }
-  const contentHash = new Bun.CryptoHasher("sha256")
-    .update(bytes)
-    .digest("hex");
-  return { contentHash, tree };
+  return { tree };
 };
 
 export type WebSubProbe = {
