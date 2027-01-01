@@ -113,6 +113,12 @@ Bun SQL encodes a bound object as JSON itself. drizzle's `jsonb()` stringifies t
 
 A per-user removal is keyed on the article's natural identity, `(user, source, guid)`, not on `articles.id`. A cascade from articles would forget a removal as soon as pruning misjudged a feed window once: the next fetch listing that guid would bring it back unread under a fresh id. Keyed this way the removal outlives the article row, and every read is "this user's state for these articles", so the primary key serves all of them. A removal for a guid the feed never lists again is kept until its source or user goes (about 66 bytes a row, thousands a year); add a sweep if that ever grows large.
 
+### Every enum column has a CHECK built from its own value list
+
+**Where:** `src/platform/db/schemas/enum-check.ts`, `enumCheck()`
+
+drizzle's `enum` option on a `varchar` is a TypeScript type only, so raw SQL and a mistaken cast could store any string. The `CHECK` is generated from the same list, so adding a value changes the schema and `generate-migrations` emits the new constraint. Old replicas keep running during a rollout, so remove a value only once nothing writes it.
+
 ## Sources
 
 ### sources.kind is the explicit delivery mechanism, last_fetch_trigger the observed one

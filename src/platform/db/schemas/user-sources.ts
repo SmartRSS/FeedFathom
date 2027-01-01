@@ -1,5 +1,6 @@
 import { sql } from "drizzle-orm";
 import {
+  foreignKey,
   index,
   integer,
   pgTable,
@@ -22,9 +23,7 @@ export const userSources = pgTable(
     initializationSnapshot: text("initialization_snapshot"),
     initializingAt: timestamp("initializing_at", { withTimezone: true }),
     name: varchar("name").notNull(),
-    parentId: integer("parent_id").references(() => userFolders.id, {
-      onDelete: "no action",
-    }),
+    parentId: integer("parent_id"),
     sourceId: integer("source_id")
       .notNull()
       .references(() => sources.id, { onDelete: "cascade" }),
@@ -38,6 +37,11 @@ export const userSources = pgTable(
     pausedUntil: timestamp("paused_until", { withTimezone: true }),
   },
   (table) => [
+    foreignKey({
+      columns: [table.parentId, table.userId],
+      foreignColumns: [userFolders.id, userFolders.userId],
+      name: "user_sources_own_folder_fk",
+    }),
     unique().on(table.userId, table.sourceId),
     index("user_sources_source_id_idx").on(table.sourceId),
     index("user_sources_parent_id_idx")

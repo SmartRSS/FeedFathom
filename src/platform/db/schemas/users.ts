@@ -8,6 +8,9 @@ import {
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { enumCheck } from "#platform/db/schemas/enum-check.ts";
+
+const userStatuses = ["active", "inactive"] as const;
 
 export const users = pgTable(
   "users",
@@ -26,7 +29,7 @@ export const users = pgTable(
     updatedAt: timestamp("updated_at", { withTimezone: true })
       .notNull()
       .defaultNow(),
-    status: varchar("status", { enum: ["active", "inactive"] })
+    status: varchar("status", { enum: userStatuses })
       .notNull()
       .default("inactive"),
     activationToken: varchar("activation_token"),
@@ -40,6 +43,7 @@ export const users = pgTable(
   },
   (table) => [
     check("users_email_lowercase", sql`${table.email} = lower(${table.email})`),
+    enumCheck("users_status_valid", table.status, userStatuses),
     unique().on(table.activationToken),
     unique().on(table.passwordResetTokenHash),
   ],

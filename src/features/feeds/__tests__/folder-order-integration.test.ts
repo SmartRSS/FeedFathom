@@ -75,6 +75,9 @@ test("a subscription goes only into the root or one of the user's own folders", 
         { name: "Feed", parentId },
       );
     expect(await move(foreign.id)).toBeUndefined();
+    await expect(
+      client`UPDATE user_sources SET parent_id = ${foreign.id}`.execute(),
+    ).rejects.toThrow("user_sources_own_folder_fk");
     expect(await move(null)).toBeDefined();
   } finally {
     await drizzleConnection.$client.close();
