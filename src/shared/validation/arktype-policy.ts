@@ -42,7 +42,7 @@ export const normalizedEmailAddress = nonblankString
       (isEmailAddress(value) && value.trim().length <= maxEmailAddressLength) ||
       ctx.mustBe("an email address"),
   )
-  .pipe((value) => value.trim());
+  .pipe((value) => value.trim().toLowerCase());
 
 export const normalizedSubscriptionTarget = nonblankString
   .narrow(

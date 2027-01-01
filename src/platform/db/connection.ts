@@ -8,19 +8,42 @@ export type DatabaseConnection = BunSQLDatabase<typeof schema> & {
   $client: SQL;
 };
 
+export const sessionTimeouts = {
+  idle_in_transaction_session_timeout: "60s",
+  statement_timeout: "60s",
+};
+
 export function createDrizzleConnection(
   databaseUrl: AppConfig["DATABASE_URL"],
   {
+    connection,
     max,
     client = new SQL(databaseUrl, {
       idleTimeout: 360,
+      ...(connection === undefined ? {} : { connection }),
       ...(max === undefined ? {} : { max }),
       maxLifetime: 1_800,
     }),
-  }: { client?: SQL; max?: number } = {},
+  }: {
+    client?: SQL;
+    connection?: Record<string, string>;
+    max?: number;
+  } = {},
 ): DatabaseConnection {
   return drizzle(client, { schema });
 }
+
+export const hasSqlState = (
+  error: unknown,
+  state: "23503" | "23505" | "55P03",
+  depth = 0,
+): boolean => {
+  if (typeof error !== "object" || error === null || depth > 3) return false;
+  const code = "code" in error ? error.code : undefined;
+  const errno = "errno" in error ? error.errno : undefined;
+  if (code === state || errno === state) return true;
+  return "cause" in error && hasSqlState(error.cause, state, depth + 1);
+};
 
 const latestMigration = Math.max(...journal.entries.map((entry) => entry.when));
 

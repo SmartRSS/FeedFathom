@@ -79,6 +79,7 @@ test("repeat OPML imports restore missing subscriptions and preserve existing st
     expect(await client`SELECT * FROM user_sources`).toHaveLength(2);
     expect(await client`SELECT * FROM user_folders`).toHaveLength(2);
     expect(queued).toHaveLength(1);
+    await client`DELETE FROM user_sources WHERE name = 'Restore'`;
     await client`DELETE FROM user_folders WHERE name = 'Backup'`;
     await importer.insertTree(userId, tree, hash);
     expect(await client`SELECT * FROM user_sources`).toHaveLength(2);

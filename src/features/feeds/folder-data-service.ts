@@ -1,7 +1,9 @@
-import { and, eq, notExists } from "drizzle-orm";
-import type { DatabaseConnection } from "#platform/db/connection.ts";
+import { and, eq } from "drizzle-orm";
+import {
+  type DatabaseConnection,
+  hasSqlState,
+} from "#platform/db/connection.ts";
 import { userFolders } from "#platform/db/schemas/user-folders.ts";
-import { userSources } from "#platform/db/schemas/user-sources.ts";
 
 type UserFolderRow = {
   createdAt: Date;
@@ -53,28 +55,17 @@ export class FoldersDataService {
     userId: number,
     folderId: number,
   ): Promise<"not-empty" | "not-found" | "removed"> {
-    const removed = await this.drizzleConnection
-      .delete(userFolders)
-      .where(
-        and(
-          eq(userFolders.id, folderId),
-          eq(userFolders.userId, userId),
-          notExists(
-            this.drizzleConnection
-              .select({ id: userSources.id })
-              .from(userSources)
-              .where(eq(userSources.parentId, folderId)),
-          ),
-        ),
-      )
-      .returning({ id: userFolders.id });
-    if (removed.length > 0) return "removed";
-
-    const [existing] = await this.drizzleConnection
-      .select({ id: userFolders.id })
-      .from(userFolders)
-      .where(and(eq(userFolders.id, folderId), eq(userFolders.userId, userId)))
-      .limit(1);
-    return existing ? "not-empty" : "not-found";
+    try {
+      const removed = await this.drizzleConnection
+        .delete(userFolders)
+        .where(
+          and(eq(userFolders.id, folderId), eq(userFolders.userId, userId)),
+        )
+        .returning({ id: userFolders.id });
+      return removed.length > 0 ? "removed" : "not-found";
+    } catch (error) {
+      if (hasSqlState(error, "23503")) return "not-empty";
+      throw error;
+    }
   }
 }

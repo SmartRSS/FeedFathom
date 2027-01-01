@@ -600,3 +600,70 @@ afterAll(async () => {
     await client.close();
   }
 });
+
+test("upgrading lowercases account emails, and refuses two that differ only by case", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const olderMigrationsFolder = await migrationsFolderBefore(
+    "0020_lowercase_emails_and_folder_key",
+  );
+  const emails = async () =>
+    (
+      await client<{ email: string }[]>`SELECT email FROM users ORDER BY id`
+    ).map((row) => row.email);
+
+  try {
+    await resetDatabase(client);
+    await migrateDatabase(databaseUrl, olderMigrationsFolder);
+    await client`INSERT INTO users (email, name, password)
+      VALUES ('Reader@Example.test', 'a', 'x'), ('reader@example.test', 'b', 'x')`;
+    await expect(
+      migrateDatabase(databaseUrl, currentMigrationsFolder),
+    ).rejects.toThrow();
+    expect(await emails()).toEqual([
+      "Reader@Example.test",
+      "reader@example.test",
+    ]);
+
+    await client`DELETE FROM users WHERE name = 'b'`;
+    await migrateDatabase(databaseUrl, currentMigrationsFolder);
+    expect(await emails()).toEqual(["reader@example.test"]);
+    await expect(
+      client`INSERT INTO users (email, name, password)
+        VALUES ('Other@example.test', 'c', 'x')`.execute(),
+    ).rejects.toThrow("users_email_lowercase");
+  } finally {
+    await client.close();
+    await rm(olderMigrationsFolder, { force: true, recursive: true });
+  }
+});
+
+test("a migration retries while another session holds a table it needs", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const olderMigrationsFolder = await migrationsFolderBefore(
+    "0020_lowercase_emails_and_folder_key",
+  );
+  const log = spyOn(console, "log").mockImplementation(() => {});
+
+  try {
+    await resetDatabase(client);
+    await migrateDatabase(databaseUrl, olderMigrationsFolder);
+    let migrating: Promise<void> | undefined;
+    await client.begin(async (transaction) => {
+      await transaction`SELECT id FROM users`;
+      migrating = migrateDatabase(databaseUrl, currentMigrationsFolder);
+      await Promise.race([migrating, Bun.sleep(6_000)]);
+    });
+    await migrating;
+
+    expect(log.mock.calls.flat()).toContain(
+      "A table is locked by another session; retrying",
+    );
+    await expectMigrationJournaledOnce(client, journal.entries.at(-1)?.when);
+  } finally {
+    log.mockRestore();
+    await client.close();
+    await rm(olderMigrationsFolder, { force: true, recursive: true });
+  }
+}, 20_000);

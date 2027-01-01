@@ -69,6 +69,18 @@ A process can outrace the migrator on a cold start: Compose orders starts, not c
 
 `idleTimeout` (360 s, exceeding the 5-minute poll floor so worker pools stay warm across poll waves instead of tearing down and re-forking every 5 minutes) and `maxLifetime` (30 min) recycle a dead connection, for example after a PostgreSQL restart, instead of letting it wedge the pool. Raise the bounds if connection churn ever shows up as a bottleneck.
 
+### Server and worker sessions time out after a minute, and the migrator does not
+
+**Where:** `src/platform/db/connection.ts`, `sessionTimeouts`; `src/platform/runtime.ts`
+
+A stuck statement or an abandoned transaction would otherwise hold its locks and its pool slot forever. The slowest application statement on production took 2.1 s in January 2027. Raise `statement_timeout` if a retention delete on a larger instance reaches it. The migrator sets neither, because an index build may take longer.
+
+### A migration gives up a lock after five seconds and tries again
+
+**Where:** `src/migrator.ts`, `migrateWithoutBlockingTraffic()`
+
+An `ALTER TABLE` waiting behind a long reader, such as a nightly dump, makes every later query on that table wait behind it. `lock_timeout` ends that wait, the migration transaction rolls back, and the migrator retries for up to ten minutes. The timeout is set after the `CONCURRENTLY` pass, which waits for old transactions without blocking anyone.
+
 ## Articles
 
 ### articles.id is a bigserial

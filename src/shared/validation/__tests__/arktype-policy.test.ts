@@ -14,6 +14,9 @@ test("checks URL and email policies", () => {
   expect(webUrl.allows("https://user:pw@feed.example/")).toBe(false);
   expect(normalizedEmailAddress.allows("reader@example.com")).toBe(true);
   expect(normalizedEmailAddress.allows("reader@localhost")).toBe(false);
+  expect(normalizedEmailAddress.assert(" Reader@Example.com ")).toBe(
+    "reader@example.com",
+  );
 });
 
 test("plain text allows markup, Unicode and text whitespace", () => {

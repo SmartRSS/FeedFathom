@@ -264,3 +264,45 @@ test("prunes articles last seen before a source's earliest subscription", async 
     await client.close();
   }
 });
+
+test("keeps an orphaned source that is being subscribed to during the prune", async () => {
+  const databaseUrl = requireDisposableDatabaseUrl();
+  const client = new SQL(databaseUrl);
+  const drizzleConnection = createDrizzleConnection(databaseUrl);
+
+  try {
+    await resetDisposableDatabase();
+    const [user] = await client<{ id: number }[]>`
+      INSERT INTO users (email, name, password)
+      VALUES ('reader@example.test', 'reader', 'x') RETURNING id`;
+    const sources = await client<{ id: number }[]>`
+      INSERT INTO sources (url, home_url, created_at)
+      SELECT 'https://' || name || '.test/feed', 'https://' || name || '.test',
+             NOW() - INTERVAL '3 days'
+      FROM unnest(ARRAY['kept', 'joined', 'orphan']) AS name
+      RETURNING id`;
+    const [kept, joined] = sources;
+    await client`
+      INSERT INTO user_sources (user_id, source_id, name)
+      VALUES (${user!.id}, ${kept!.id}, 'kept')`;
+
+    let pruning: Promise<void> | undefined;
+    await client.begin(async (transaction) => {
+      await transaction`
+        INSERT INTO user_sources (user_id, source_id, name)
+        VALUES (${user!.id}, ${joined!.id}, 'joined')`;
+      pruning = prune(drizzleConnection);
+      await Promise.race([pruning, Bun.sleep(1_000)]);
+    });
+    await pruning;
+
+    const remaining = await client<{ name: string }[]>`
+      SELECT user_sources.name FROM sources
+      LEFT JOIN user_sources ON user_sources.source_id = sources.id
+      ORDER BY sources.id`;
+    expect(remaining.map((row) => row.name)).toEqual(["kept", "joined"]);
+  } finally {
+    await drizzleConnection.$client.close();
+    await client.close();
+  }
+});
