@@ -28,7 +28,7 @@ async function run(command: string, changes: Sent = {}) {
   const installedScript = join(home, "deploy.sh");
   const installedProgram = join(home, "feedfathom-deploy");
   const deployScript =
-    'cd "$1"; source ./deployment.env; printf "deployed %s" "$POSTGRES_PASSWORD"\n';
+    'cd "$1"; source ./deployment.env; env PWD=/ docker stack config -c checked.yml > again.yml; printf "deployed %s" "$POSTGRES_PASSWORD"\n';
   const localProgram = program.replace(
     "/usr/local/lib/feedfathom/deploy.sh",
     installedScript,

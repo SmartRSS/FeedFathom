@@ -131,7 +131,6 @@ wait_for_rollout() {
   return 1
 }
 
-docker stack config -c compose.yml -c stack.yml >/dev/null
 docker pull "$MIGRATOR_IMAGE"
 MIGRATOR_REPOSITORY="${MIGRATOR_IMAGE%:*}"
 MIGRATOR_DIGEST=$(docker image inspect --format '{{index .RepoDigests 0}}' "$MIGRATOR_IMAGE")
@@ -153,7 +152,7 @@ MIGRATION_CREATED=true
 wait_for_migration
 
 ROLLOUT_STARTED=$(date +%s)
-timeout -k 15s 600s docker stack deploy --quiet --detach=true --with-registry-auth --prune -c compose.yml -c stack.yml "$STACK_NAME"
+timeout -k 15s 600s docker stack deploy --quiet --detach=true --with-registry-auth --prune -c checked.yml "$STACK_NAME"
 wait_for_rollout
 
 for specification in \

@@ -110,7 +110,7 @@ jobs:
           set -euo pipefail
           SSH_DEST="${SSH_USER}@${SSH_HOST}"
           SSH_OPTS=(-o BatchMode=yes -o StrictHostKeyChecking=yes -o UserKnownHostsFile="$HOME/.ssh/known_hosts")
-          LIVE=$(ssh "${SSH_OPTS[@]}" "$SSH_DEST" "feedfathom-deploy live-image" || true)
+          LIVE=$(ssh "${SSH_OPTS[@]}" "$SSH_DEST" "feedfathom-deploy live-image")
           LIVE="${LIVE%@*}"
           LIVE="${LIVE##*:}"
           if [[ ! "$LIVE" =~ ^[0-9a-f]{40}$ ]]; then
