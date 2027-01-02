@@ -11,6 +11,7 @@ import { articlePageSize } from "#shared/contracts/limits.ts";
 import {
   accountHeader,
   accountMismatchStatus,
+  unreadCountsHeader,
 } from "#shared/contracts/headers.ts";
 import {
   articleResponse,
@@ -3535,6 +3536,116 @@ test("a failed delete leaves the feed switched to since alone", async ({
   await expect(articleOptions(page)).toHaveText([/Subscribed article/]);
   await expectSelectedRow(page, /Tech Preview/);
 });
+
+const holdArticleChange = async (page: Page, method: "DELETE" | "PATCH") => {
+  const held: Array<(answer?: "fail") => void> = [];
+  await page.route("**/api/articles", async (route) => {
+    if (route.request().method() !== method) return await route.fallback();
+    const answer = await new Promise<"fail" | undefined>((release) =>
+      held.push(release),
+    );
+    if (answer === "fail") await malformed(route, { error: "malformed" });
+    else await route.fallback();
+  });
+  return async (answer?: "fail") => {
+    await expect.poll(() => held.length).toBe(1);
+    held[0]!(answer);
+  };
+};
+
+test("a list loaded while a delete is pending leaves the article out", async ({
+  page,
+}) => {
+  await installApiFixture(page, { multipleArticles: true });
+  const release = await holdArticleChange(page, "DELETE");
+  await page.goto("/");
+  await selectSource(page);
+  await articleOptions(page).first().click();
+  await page.keyboard.press("Delete");
+  await page.getByRole("combobox", { name: "Show" }).selectOption("all");
+  await expect(articleOptions(page)).toHaveText([/Second/, /Third/]);
+  await release();
+  await expect(page.getByRole("status")).toHaveText("Article deleted.");
+  await expect(articleOptions(page)).toHaveText([/Second/, /Third/]);
+});
+
+test("a failed delete returns the article to a list loaded since", async ({
+  page,
+}) => {
+  await installApiFixture(page, { multipleArticles: true });
+  const release = await holdArticleChange(page, "DELETE");
+  await page.goto("/");
+  await selectSource(page);
+  await articleOptions(page).first().click();
+  await page.keyboard.press("Delete");
+  await page.getByRole("combobox", { name: "Show" }).selectOption("all");
+  await expect(articleOptions(page)).toHaveText([/Second/, /Third/]);
+  await release("fail");
+  await expect(articleOptions(page)).toHaveText([/First/, /Second/, /Third/]);
+  await expect(page.getByRole("alert")).toBeVisible();
+});
+
+test("the Read list waits for a pending mark-read", async ({ page }) => {
+  await installApiFixture(page, { multipleArticles: true });
+  const release = await holdArticleChange(page, "PATCH");
+  await page.goto("/");
+  await selectSource(page);
+  await articleOptions(page).first().click();
+  await page.keyboard.press("m");
+  await expect(articleOptions(page)).toHaveCount(2);
+  await page.getByRole("combobox", { name: "Show" }).selectOption("read");
+  await expect(page.getByRole("listbox", { name: "Articles" })).toHaveAttribute(
+    "aria-busy",
+    "true",
+  );
+  await release();
+  await expect(articleOptions(page)).toHaveText([/First/]);
+});
+
+for (const [key, method] of [
+  ["m", "PATCH"],
+  ["Delete", "DELETE"],
+] as const)
+  test(`a tree answered before a ${method} keeps the count it set`, async ({
+    page,
+  }) => {
+    await installApiFixture(page, { multipleArticles: true });
+    await page.route("**/api/articles", async (route) => {
+      if (route.request().method() !== method) return await route.fallback();
+      await route.fulfill({
+        headers: { [unreadCountsHeader]: JSON.stringify({ 3: 1 }) },
+        json: [11],
+      });
+    });
+    let hold = false;
+    const held: Array<() => void> = [];
+    await page.route("**/api/tree", async (route) => {
+      if (hold) await new Promise<void>((release) => held.push(release));
+      await route.fallback();
+    });
+    await page.goto("/");
+    await selectSource(page);
+    await expect(articleOptions(page)).toHaveCount(3);
+    const badge = page.locator(
+      '[role="treeitem"][aria-selected="true"] .unread-count',
+    );
+    await expect(badge).toHaveText("2");
+    await articleOptions(page).first().click();
+    hold = true;
+    await page.keyboard.press("r");
+    await expect.poll(() => held.length).toBe(1);
+    await page.keyboard.press(key);
+    await expect(page.getByRole("status")).toHaveText(/^Article /);
+    await expect(badge).toHaveText("1");
+    const listed = page.waitForResponse(
+      (response) =>
+        response.url().endsWith("/api/articles") &&
+        response.request().method() === "POST",
+    );
+    for (const release of held) release();
+    await listed;
+    await expect(badge).toHaveText("1");
+  });
 
 test("a failed delete returns its own article, not one deleted meanwhile", async ({
   page,

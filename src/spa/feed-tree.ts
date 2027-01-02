@@ -75,6 +75,14 @@ export function treeTabStopKey(
   return first ? treeNodeKey(first) : undefined;
 }
 
+export function sourcesIn(
+  nodes: TreeNode[],
+): Extract<TreeNode, { type: "source" }>[] {
+  return nodes.flatMap((node) =>
+    node.type === "source" ? [node] : sourcesIn(node.children),
+  );
+}
+
 function withSourceUnread(
   nodes: TreeNode[],
   unread: (source: Extract<TreeNode, { type: "source" }>) => number,

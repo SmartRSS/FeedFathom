@@ -79,6 +79,7 @@ import {
   soleSelectedIndex,
   transitionArticleSelection,
 } from "./article-selection.ts";
+import { ArticleChanges, withChangedCounts } from "./article-changes.ts";
 import {
   ArticleList,
   emptyListState,
@@ -88,6 +89,7 @@ import {
   indexesOf,
   withRowsReturned,
 } from "./article-list.ts";
+import { articlePageSize } from "#shared/contracts/limits.ts";
 import { readerHidden } from "./panes.ts";
 import { api, failureDetails, messageOf, requestSession } from "./api.ts";
 import {
@@ -336,18 +338,27 @@ export function Dashboard() {
   const [activeSearch, setActiveSearch] = createSignal("");
   const [articleFilter, setArticleFilter] =
     createSignal<ArticleFilter>("unread");
-  const list = new ArticleList((scope, cursor, signal) =>
-    api("/articles", articlesResponse, {
-      headers: cursor ? { [cursorPublishedAtHeader]: cursor.publishedAt } : {},
-      json: {
-        filter: articleFilter(),
-        ...scope,
-        ...(cursor ? { cursor: cursor.id } : {}),
-      },
-      method: "POST",
-      request: articlesRequest,
-      signal,
-    }),
+  const changes = new ArticleChanges();
+  const list = new ArticleList(
+    async (scope, cursor, signal) => {
+      const filter = articleFilter();
+      await changes.marksSettled(filter);
+      return api("/articles", articlesResponse, {
+        headers: cursor
+          ? { [cursorPublishedAtHeader]: cursor.publishedAt }
+          : {},
+        json: {
+          filter,
+          ...scope,
+          ...(cursor ? { cursor: cursor.id } : {}),
+        },
+        method: "POST",
+        request: articlesRequest,
+        signal,
+      });
+    },
+    changes,
+    articleFilter,
   );
   createEffect(
     () => !feedFilterBox.get() && Boolean(treeFilter()),
@@ -547,10 +558,12 @@ export function Dashboard() {
     treeAbortController?.abort();
     const controller = new AbortController();
     treeAbortController = controller;
-    const attempt: Promise<TreeNode[]> = (async () => {
+    const attempt: Promise<TreeNode[]> = changes.watchDuring(async (watch) => {
       try {
-        return (await api("/tree", treeResponse, { signal: controller.signal }))
-          .tree;
+        const { tree: loaded } = await api("/tree", treeResponse, {
+          signal: controller.signal,
+        });
+        return withChangedCounts(loaded, tree(), watch);
       } catch (cause) {
         if (
           cause instanceof DOMException &&
@@ -561,7 +574,7 @@ export function Dashboard() {
         }
         throw cause;
       }
-    })();
+    });
     treeRequestPromise = attempt;
     const nextTree = await attempt;
     if (controller.signal.aborted) return nextTree;
@@ -715,6 +728,7 @@ export function Dashboard() {
     }
     if (!rows) return;
     listedRequest = request;
+    if (rows.length < articlePageSize) topUpArticles();
     const resumed = snapshot && restoredSelection(rows, snapshot);
     if (snapshot && resumed) {
       const indexes = new Set(resumed.indexes);
@@ -815,9 +829,9 @@ export function Dashboard() {
       return;
     try {
       const count = await list.loadMore();
-      if (!count) return;
+      if (count === undefined) return;
       topUpArticles();
-      announce(`Loaded ${count} more articles.`);
+      if (count) announce(`Loaded ${count} more articles.`);
     } catch (cause) {
       reportError(cause, "Could not load more articles");
     }
@@ -858,7 +872,8 @@ export function Dashboard() {
   ) {
     const rows = list.rows();
     const affected = new Set(ids);
-    applyUnreadDeltas(readStateDeltas(rows, ids, read));
+    const deltas = readStateDeltas(rows, ids, read);
+    applyUnreadDeltas(deltas);
     if (articleFilter() === "all")
       list.setRows(
         rows.map((article) =>
@@ -868,14 +883,21 @@ export function Dashboard() {
     else dropRows(indexesOf(rows, affected));
     try {
       let unreadCounts: Map<string, number> | undefined;
-      await api("/articles", removedArticlesResponse, {
-        json: { articleIdList: ids, read },
-        method: "PATCH",
-        onResponse: (response) => {
-          unreadCounts = parseUnreadCountsHeader(response);
+      await changes.track(
+        {
+          ids,
+          result: read ? "read" : "unread",
+          sourceUids: [...deltas.keys()],
         },
-        request: readArticlesRequest,
-      });
+        api("/articles", removedArticlesResponse, {
+          json: { articleIdList: ids, read },
+          method: "PATCH",
+          onResponse: (response) => {
+            unreadCounts = parseUnreadCountsHeader(response);
+          },
+          request: readArticlesRequest,
+        }),
+      );
       if (announcement) announce(announcement);
       if (read) restore.store.clearReaderScrolls(ids);
       if (unreadCounts) applyTree(withUnreadCounts(tree(), unreadCounts));
@@ -896,16 +918,20 @@ export function Dashboard() {
     clearProblem();
     const listSignal = list.signal;
     let unreadCounts: Map<string, number> | undefined;
-    const deletion = api("/articles", removedArticlesResponse, {
-      headers: { [deleteTraceHeader]: deleteTrace(trigger) },
-      json: { removedArticleIdList: ids },
-      method: "DELETE",
-      onResponse: (response) => {
-        unreadCounts = parseUnreadCountsHeader(response);
-      },
-      request: removeArticlesRequest,
-    });
-    applyUnreadDeltas(readStateDeltas(rows, ids, true));
+    const deltas = readStateDeltas(rows, ids, true);
+    const deletion = changes.track(
+      { ids, result: "removed", sourceUids: [...deltas.keys()] },
+      api("/articles", removedArticlesResponse, {
+        headers: { [deleteTraceHeader]: deleteTrace(trigger) },
+        json: { removedArticleIdList: ids },
+        method: "DELETE",
+        onResponse: (response) => {
+          unreadCounts = parseUnreadCountsHeader(response);
+        },
+        request: removeArticlesRequest,
+      }),
+    );
+    applyUnreadDeltas(deltas);
     dropRows(indexes);
     deletion
       .then(() => {
@@ -919,7 +945,7 @@ export function Dashboard() {
           reportError(cause, "Could not refresh your feeds"),
         );
       })
-      .catch((cause: unknown) => {
+      .catch(async (cause: unknown) => {
         if (!listSignal.aborted) {
           const failed = new Set(ids);
           const restored = withRowsReturned(list.rows(), rows, failed);
@@ -928,7 +954,7 @@ export function Dashboard() {
           selectRows(returned, restored);
           setFocusedIndex(Math.min(...returned));
           setSelectionAnchor(Math.min(...returned));
-        }
+        } else if (list.withheld(ids)) await reloadList();
         reportError(cause, "Could not delete articles");
         loadTree().catch((reloadCause: unknown) =>
           reportError(reloadCause, "Could not refresh your feeds"),

@@ -2,6 +2,11 @@ import { createSignal, type Accessor } from "solid-js";
 import { articleFilter } from "#shared/contracts/requests.ts";
 import { articlePageSize } from "#shared/contracts/limits.ts";
 import type { ArticleSummary } from "#shared/contracts/responses.ts";
+import {
+  withChangedRows,
+  type ArticleChanges,
+  type ChangeWatch,
+} from "./article-changes.ts";
 import { isEmptyFolder, type ListNode, type ListScope } from "./feed-tree.ts";
 
 export type ArticleFilter = typeof articleFilter.infer;
@@ -53,16 +58,25 @@ export const indexesOf = (
 
 export class ArticleList {
   readonly #request: PageRequest;
+  readonly #changes: ArticleChanges;
+  readonly #filter: Accessor<ArticleFilter>;
   readonly #rows = createSignal<ArticleSummary[]>([]);
   readonly #loading = createSignal(false);
   #controller = new AbortController();
   #scope: ListScope | undefined;
   #cursor: Cursor | undefined;
   #more = false;
+  #withheld = new Set<number>();
   #loadingMore: AbortController | undefined;
 
-  constructor(request: PageRequest) {
+  constructor(
+    request: PageRequest,
+    changes: ArticleChanges,
+    filter: Accessor<ArticleFilter>,
+  ) {
     this.#request = request;
+    this.#changes = changes;
+    this.#filter = filter;
   }
 
   readonly rows: Accessor<ArticleSummary[]> = () => this.#rows[0]();
@@ -76,15 +90,29 @@ export class ArticleList {
     this.#rows[1](rows);
   }
 
+  withheld(ids: readonly number[]): boolean {
+    return ids.some((id) => this.#withheld.has(id));
+  }
+
   clear(): void {
     this.#start(undefined);
     this.#rows[1]([]);
     this.#loading[1](false);
   }
 
-  async load(
+  load(
     scope: ListScope,
     restoreRows = 0,
+  ): Promise<ArticleSummary[] | undefined> {
+    return this.#changes.watchDuring((watch) =>
+      this.#load(scope, restoreRows, watch),
+    );
+  }
+
+  async #load(
+    scope: ListScope,
+    restoreRows: number,
+    watch: ChangeWatch,
   ): Promise<ArticleSummary[] | undefined> {
     const { signal } = this.#start(scope);
     this.#loading[1](true);
@@ -105,10 +133,11 @@ export class ArticleList {
         rows.push(...page);
       }
       if (signal.aborted) return undefined;
-      this.#rows[1](rows);
+      const shown = this.#withChanges(rows, watch);
+      this.#rows[1](shown);
       this.#more = page.length === articlePageSize;
       this.#cursor = rows.at(-1);
-      return rows;
+      return shown;
     } catch (cause) {
       if (signal.aborted) return undefined;
       throw cause;
@@ -117,7 +146,11 @@ export class ArticleList {
     }
   }
 
-  async loadMore(): Promise<number | undefined> {
+  loadMore(): Promise<number | undefined> {
+    return this.#changes.watchDuring((watch) => this.#loadMore(watch));
+  }
+
+  async #loadMore(watch: ChangeWatch): Promise<number | undefined> {
     const scope = this.#scope;
     const cursor = this.#cursor;
     const controller = this.#controller;
@@ -134,8 +167,10 @@ export class ArticleList {
       if (controller.signal.aborted) return undefined;
       this.#more = page.length === articlePageSize;
       this.#cursor = page.at(-1) ?? cursor;
-      if (page.length) this.#rows[1]((rows) => [...rows, ...page]);
-      return page.length;
+      if (!page.length) return undefined;
+      const shown = this.#withChanges(page, watch);
+      this.#rows[1]((rows) => [...rows, ...shown]);
+      return shown.length;
     } catch (cause) {
       if (controller.signal.aborted) return undefined;
       throw cause;
@@ -144,12 +179,20 @@ export class ArticleList {
     }
   }
 
+  #withChanges(rows: ArticleSummary[], watch: ChangeWatch): ArticleSummary[] {
+    const shown = withChangedRows(rows, watch, this.#filter());
+    const ids = new Set(shown.map(({ id }) => id));
+    for (const { id } of rows) if (!ids.has(id)) this.#withheld.add(id);
+    return shown;
+  }
+
   #start(scope: ListScope | undefined): AbortController {
     this.#controller.abort();
     this.#controller = new AbortController();
     this.#scope = scope;
     this.#more = false;
     this.#cursor = undefined;
+    this.#withheld = new Set();
     return this.#controller;
   }
 }
