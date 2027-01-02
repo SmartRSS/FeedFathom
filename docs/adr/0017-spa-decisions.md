@@ -199,7 +199,15 @@ The returned stop function sends the rows that had finished dwelling, because a 
 
 **Where:** `src/spa/dashboard.tsx`, `removeSelected()`, `removeNode()`; `src/spa/article-list.ts`, `withRowsReturned()`
 
-The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted): a list loaded since already shows what the server holds, and clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, each above the row it used to precede, or by date when none of those is left, so two deletes that fail one after the other keep their order: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
+The DELETE is sent first so network time overlaps the local work, then the rows leave and their unread counts come off the badges without waiting for the round trip. On failure the rows go back only if the same list is still on screen (its signal is not aborted). A list loaded since is loaded again if it left those rows out (next entry); otherwise it already shows what the server holds. Clearing the list, as removing its source does, is what stops a pending delete from rolling back. Only the failed rows go back, each above the row it used to precede, or by date when none of those is left, so two deletes that fail one after the other keep their order: restoring the list as it was before the delete brought back rows deleted since and dropped pages loaded since. The tree reload undoes the optimistic counts either way.
+
+### A tree or list load keeps the article changes it overlaps
+
+**Where:** `src/spa/article-changes.ts`; `src/spa/article-list.ts`, `ArticleList#load()`, `withheld()`; `src/spa/dashboard.tsx`, `loadTree()`, `removeSelected()`
+
+A mark or delete that was pending at any time during a load may or may not be in the answer, and the page cannot tell which (#1290, #1291). So each load watches the changes it overlaps and reapplies them to what arrives; a failed change leaves the watch. The tree keeps the shown count of each feed such a change touched, because the change's own response sets the exact count. A feed whose snooze changed takes the loaded count, because snoozing zeroes it.
+
+Rows can be dropped or re-marked locally, but a row missing from the Read list cannot be added without knowing whether it matches the folder or search. So a list waits for pending marks that would add rows to it, and for nothing else.
 
 ### The list never holds rows or a selection that are not on screen
 

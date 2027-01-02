@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { articlePageSize } from "#shared/contracts/limits.ts";
 import type { ArticleSummary } from "#shared/contracts/responses.ts";
+import { ArticleChanges } from "../article-changes.ts";
 import {
   ArticleList,
   emptyListState,
@@ -33,10 +34,13 @@ function server(total: number) {
   return { cursors, request };
 }
 
+const listOf = (request: ConstructorParameters<typeof ArticleList>[0]) =>
+  new ArticleList(request, new ArticleChanges(), () => "all");
+
 describe("ArticleList", () => {
   test("pages on from the last row received", async () => {
     const { cursors, request } = server(articlePageSize + 3);
-    const list = new ArticleList(request);
+    const list = listOf(request);
     await list.load({ sources: [1] });
     expect(list.rows()).toHaveLength(articlePageSize);
     expect(await list.loadMore()).toBe(3);
@@ -47,7 +51,7 @@ describe("ArticleList", () => {
 
   test("a deleted page leaves the cursor where it was", async () => {
     const { cursors, request } = server(articlePageSize * 2);
-    const list = new ArticleList(request);
+    const list = listOf(request);
     await list.load({ sources: [1] });
     list.setRows([]);
     await list.loadMore();
@@ -57,7 +61,7 @@ describe("ArticleList", () => {
 
   test("a restore pages as far as it had loaded, at most five pages", async () => {
     const { request } = server(articlePageSize * 10);
-    const list = new ArticleList(request);
+    const list = listOf(request);
     await list.load({ sources: [1] }, articlePageSize + 1);
     expect(list.rows()).toHaveLength(articlePageSize * 2);
     await list.load({ sources: [1] }, articlePageSize * 9);
@@ -66,7 +70,7 @@ describe("ArticleList", () => {
 
   test("a superseded list resolves to nothing and leaves the new one loading", async () => {
     let release: (() => void) | undefined;
-    const list = new ArticleList(async (_scope, _cursor, signal) => {
+    const list = listOf(async (_scope, _cursor, signal) => {
       await new Promise<void>((resolve) => {
         release = resolve;
       });
@@ -85,15 +89,32 @@ describe("ArticleList", () => {
   });
 
   test("a failure that nothing superseded reaches the caller", async () => {
-    const list = new ArticleList(async () => {
+    const list = listOf(async () => {
       throw new Error("offline");
     });
     await expect(list.load({ sources: [1] })).rejects.toThrow("offline");
   });
 
+  test("a page emptied by a pending delete still pages on", async () => {
+    const { request } = server(articlePageSize + 3);
+    const changes = new ArticleChanges();
+    const list = new ArticleList(request, changes, () => "all");
+    const ids = page(0, articlePageSize).map(({ id }) => id);
+    const deletion = Promise.withResolvers<void>();
+    const tracked = changes.track(
+      { ids, result: "removed", sourceUids: ["1"] },
+      deletion.promise,
+    );
+    expect(await list.load({ sources: [1] })).toEqual([]);
+    expect(list.withheld([0])).toBe(true);
+    expect(await list.loadMore()).toBe(3);
+    deletion.resolve();
+    await tracked;
+  });
+
   test("clearing stops paging", async () => {
     const { request } = server(articlePageSize * 2);
-    const list = new ArticleList(request);
+    const list = listOf(request);
     await list.load({ sources: [1] });
     list.clear();
     expect(list.rows()).toEqual([]);
